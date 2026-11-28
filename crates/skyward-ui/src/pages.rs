@@ -1693,8 +1693,13 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
     let m = &t.m;
     // 关于本机压在壁纸上：卡片与字都取页面色并压成不透明，否则半透明的
     // hero 卡在深壁纸上糊成一片，字和底分不开（2026-11-29 真机）。
+    // 卡片跟别的页一样半透明（透壁纸），只有字与箭头压成不透明；
+    // 整块压不透明会把壁纸挡住，用户要的是「也透明」（2026-11-29）。
     let mut tone = Tone::page(t);
-    tone.card = tone.card.with_alpha(255);
+    // 卡片半透明但留一截不透明度：跟页面同透明度（`fg` 只有 0.25）时整张卡
+    // 和壁纸一个颜色，看着没有卡片（2026-11-29 真机实测 `(55,58,63)` 与
+    // 卡片外 `(56,57,66)` 一样）。150 是「透得出壁纸、又看得见卡」的那一档。
+    tone.card = tone.card.with_alpha(150);
     tone.text = tone.text.with_alpha(255);
     tone.value = tone.value.with_alpha(255);
     tone.sub = tone.sub.with_alpha(255);

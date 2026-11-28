@@ -484,6 +484,9 @@ impl App {
         // 「矩形 + 两枚圆盘」拼出来的圆角，接缝在深色下看不出来，换成浅色
         // 面板就会露出更亮的一道弧（2026-11-19 真机）；现在一次画完。
         out.glass_round_rect_cheap(0.0, 0.0, w, sheet, m.dp(30.0), m.dp(20.0), pane);
+        // 面板自己的圆角边缘会混进底下的壁纸（蓝），描一圈实色把那条蓝边盖住
+        // （2026-11-29 主人截图：下边左右两个圆角有蓝色底）。
+        out.stroke_round_rect(0.6, 0.6, w - 1.2, sheet - 1.2, m.dp(30.0), m.dp(1.4), pane.with_alpha(255));
         // A grabber at the foot of the sheet.
         out.fill_round_rect(w / 2.0 - m.dp(18.0), sheet - m.dp(13.0), m.dp(36.0), m.dp(5.0), m.dp(2.5), ink.with_alpha(80));
         // The time and the date share one line: the clock at the left, the
@@ -1107,10 +1110,14 @@ impl App {
                 let from = offset as i32 + first as i32;
                 out.put_rows(&frame.canvas, from, from + (last - first) as i32, first as i32);
             }
-            out.fill_rect(0.0, 0.0, out.w as f32, first as f32, frame.bg);
-            out.fill_rect(0.0, last as f32, out.w as f32, list_top - last as f32, frame.bg);
+            // 有壁纸时一律不补白：`frame.bg` 的 rgb 是「壁纸 + 薄纱」的平均色，
+            // 一旦某处 alpha 不是 0，补出来就是整块实色 —— 分区管理页第一行
+            // 透壁纸、往下全成 (55,58,63) 就是这么来的（2026-11-29 真机）。
+            let fill = if self.state.wallpaper_paper.is_some() { frame.bg.with_alpha(0) } else { frame.bg };
+            out.fill_rect(0.0, 0.0, out.w as f32, first as f32, fill);
+            out.fill_rect(0.0, last as f32, out.w as f32, list_top - last as f32, fill);
             let below = list_end.max(last as f32);
-            out.fill_rect(0.0, below, out.w as f32, h - below, frame.bg);
+            out.fill_rect(0.0, below, out.w as f32, h - below, fill);
             if let Some(rows) = &frame.rows {
                 // A long list's rows on screen, each drawn when it first
                 // shows. Those more than half a screen away are let go, and

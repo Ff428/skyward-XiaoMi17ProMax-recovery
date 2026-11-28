@@ -1907,10 +1907,25 @@ pub fn account_card(
             // 深色卡上分不出边界，看着像「糊在遮罩里」；有底与描边就跟旁边
             // 那些图标一样清楚（2026-11-29）。
             c.fill_circle(acx, cy, av / 2.0, t.pal.card.with_alpha(255));
-            c.stroke_circle(acx, cy, av / 2.0 - m.dp(0.7), m.dp(1.3), t.pal.outline.with_alpha(170));
             let mut small = Canvas::new(picture.size, picture.size);
             small.data.copy_from_slice(&picture.rgba);
+            // 按圆裁一遍再叠：方形图直接 lay 上去，四角与圆边对不齐，边上就是
+            // 一圈毛（2026-11-29 主人截图）。圆外置透明，圆边按覆盖率抗锯齿。
+            let side = picture.size as f32;
+            let (mid, rad) = (side / 2.0, side / 2.0);
+            for py in 0..picture.size as i32 {
+                for px in 0..picture.size as i32 {
+                    let dx = px as f32 + 0.5 - mid;
+                    let dy = py as f32 + 0.5 - mid;
+                    let cov = (rad - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+                    let at = ((py as u32 * picture.size + px as u32) * 4) as usize;
+                    if at + 3 < small.data.len() {
+                        small.data[at + 3] = (f32::from(small.data[at + 3]) * cov).round() as u8;
+                    }
+                }
+            }
             c.lay(&small, (acx - av / 2.0) as i32, (cy - av / 2.0) as i32, 1.0);
+            c.stroke_circle(acx, cy, av / 2.0 - m.dp(0.7), m.dp(1.3), t.pal.outline.with_alpha(170));
         }
         None => {
             // 圆底用卡面的实色、图标用页面的墨色：`pal.avatar` 是「底色与墨色
