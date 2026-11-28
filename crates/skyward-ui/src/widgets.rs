@@ -1903,15 +1903,21 @@ pub fn account_card(
         // Laid over the card as it is: what the picture leaves clear is
         // transparent, and the card shows through where the circle is not.
         Some(picture) => {
+            // 先铺一枚实色圆再描一道淡边：主人挑的那张图多半偏暗，直接压在
+            // 深色卡上分不出边界，看着像「糊在遮罩里」；有底与描边就跟旁边
+            // 那些图标一样清楚（2026-11-29）。
+            c.fill_circle(acx, cy, av / 2.0, t.pal.card.with_alpha(255));
+            c.stroke_circle(acx, cy, av / 2.0 - m.dp(0.7), m.dp(1.3), t.pal.outline.with_alpha(170));
             let mut small = Canvas::new(picture.size, picture.size);
             small.data.copy_from_slice(&picture.rgba);
             c.lay(&small, (acx - av / 2.0) as i32, (cy - av / 2.0) as i32, 1.0);
         }
         None => {
-            // 圆底与图标都压成不透明：卡本身在壁纸上是半透明的，头像跟着半透明
-            // 就糊在云上 —— 要像文件管理那种图标一样始终看得清（2026-11-29）。
-            c.fill_circle(acx, cy, av / 2.0, t.pal.avatar.with_alpha(255));
-            icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.avatar_glyph.with_alpha(255));
+            // 圆底用卡面的实色、图标用页面的墨色：`pal.avatar` 是「底色与墨色
+            // 之间 12%」的淡色，和卡面几乎同色，头像就糊成一团 —— 要像文件
+            // 管理那种图标一样始终看得清（2026-11-29）。
+            c.fill_circle(acx, cy, av / 2.0, t.pal.card.with_alpha(255));
+            icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.text.with_alpha(235));
         }
     }
     let tx = card_x + m.inner + m.icon + m.icon_gap;

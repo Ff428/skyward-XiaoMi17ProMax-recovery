@@ -6611,7 +6611,7 @@ pub fn wlan(cx: &Ctx) -> Frame {
     // hand past the end of the canvas, where no scrolling reaches them
     // (2026-11-25, what the user saw pulling the list to its end).
     let nearby_rows = w.networks.iter().filter(|n| w.joined.as_ref().is_none_or(|j| j.ssid != n.ssid)).count();
-    let laid = 3 + usize::from(w.joined.is_some()) + s.wlan_saved.len() + nearby_rows + 1;
+    let laid = 4 + usize::from(w.joined.is_some()) + s.wlan_saved.len() + nearby_rows + 1;
     let mut c = long_page_rows(cx, laid);
     let mut out = Vec::new();
     let top = t.m.content_top;
@@ -6625,6 +6625,22 @@ pub fn wlan(cx: &Ctx) -> Frame {
     ]);
     out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wlan), Action::Toggle(Switch::WlanAuto), Action::Toggle(Switch::WlanKeep)]));
     let mut y = switch.bottom;
+    // 手动 IP 紧跟在「记住密码」那张卡下面，一行，右侧写现在用的是哪一边
+    // （2026-11-29 照 0.5.15 的位置）。
+    let mode = if s.static_on {
+        l.pick(["手动", "手動", "Manual"])
+    } else {
+        l.pick(["自动获取（DHCP）", "自動取得（DHCP）", "Automatic (DHCP)"])
+    };
+    let manual = widgets::list(
+        &mut c,
+        t,
+        f,
+        y + t.m.card_gap,
+        &[Row::new(l.pick(["手动 IP", "手動 IP", "Manual IP"])).trail(Trail::Value(mode))],
+    );
+    out.extend(hits(&manual.rows, &[Action::OpenWlanStatic]));
+    y = manual.bottom;
     match &w.power {
         Power::Off => {
             let note = l.pick([
@@ -6922,26 +6938,11 @@ pub fn wlan_network(cx: &Ctx) -> Frame {
         }
     }
     let y = widgets::detail_grid(&mut c, t, f, y, &items);
-    // 「手动 IP」：改地址不再只能靠 DHCP。右侧写着现在用的是哪一边
-    // （2026-11-29 加回来，照 0.5.15 的详情页）。
-    let mode = if s.static_on {
-        l.pick(["手动", "手動", "Manual"])
-    } else {
-        l.pick(["自动获取（DHCP）", "自動取得（DHCP）", "Automatic (DHCP)"])
-    };
-    let manual = widgets::list(
-        &mut c,
-        t,
-        f,
-        y + t.m.card_gap,
-        &[Row::new(l.pick(["手动 IP", "手動 IP", "Manual IP"])).trail(Trail::Value(mode))],
-    );
-    out.extend(hits(&manual.rows, &[Action::OpenWlanStatic]));
     let forget = widgets::list(
         &mut c,
         t,
         f,
-        manual.bottom + t.m.card_gap,
+        y + t.m.card_gap,
         &[Row::new(l.pick(["删除网络", "刪除網路", "Forget network"])).tint(t.pal.danger).trail(Trail::None)],
     );
     out.extend(hits(&forget.rows, &[Action::LeaveNetwork]));

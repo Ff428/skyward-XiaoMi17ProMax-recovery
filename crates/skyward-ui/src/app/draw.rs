@@ -618,8 +618,12 @@ impl App {
             out.fill_round_rect(cap.x, cap.y, cap.w, cap.h, cap.h / 2.0, white.with_alpha(26));
             // The fill keeps the capsule's own ends: narrow, it is still a
             // capsule, not a bar with one round corner.
-            let filled = (cap.w * value).max(cap.h);
-            out.fill_round_rect(cap.x, cap.y, filled, cap.h, cap.h / 2.0, t.pal.accent.with_alpha(210));
+            // 严格按值填：以前至少留一个圆宽，值小的时候左端总挂着一枚蓝圆，
+            // 看着像「胶囊底下多了一条蓝边」（2026-11-29）。
+            let filled = cap.w * value;
+            if filled > 0.5 {
+                out.fill_round_rect(cap.x, cap.y, filled.max(cap.h * 0.5), cap.h, cap.h / 2.0, t.pal.accent.with_alpha(210));
+            }
             // The mark stands at the capsule's left end, level with its
             // middle, as a control's own icon does; the rest of the capsule is
             // the level it is set to.
@@ -628,7 +632,9 @@ impl App {
             let ink = white.with_alpha(235);
             let stroke = (size * 0.075).max(m.dp(1.6));
             match which {
-                Slider::ThermalLimit | Slider::Vibration => {}
+                // 只有温度上限不在这里画（它在充电页）；震动要三根竖条，
+                // 原来这一行把震动一起吞了，右边那根胶囊就空着（2026-11-29）。
+                Slider::ThermalLimit => {}
                 Slider::Brightness => {
                     // A sun: its disc and eight rays.
                     out.fill_circle(mx, my, size * 0.19, ink);
@@ -692,7 +698,7 @@ impl App {
 
         // 编辑时滑条底下：还没摆上去的磁贴，点一下就上来。
         if editing {
-            let add_top = row + cap_h + m.dp(16.0);
+            let add_top = row + cap_h + m.dp(STATE_CARD_GAP) + m.dp(STATE_CARD_H) + m.dp(16.0);
             let left = self.state.tiles_left();
             if left.is_empty() {
                 let said = l.pick(["磁贴都摆上了", "磁貼都擺上了", "Every tile is on the sheet"]);
@@ -1173,7 +1179,10 @@ impl App {
         let bar = view.bar;
         let strip = frame.pinned.as_ref().map(|p| (p, pinned_top(t, p, offset)));
         shine(out, Group::Page);
-        if bar > 0.0 {
+        // 带壁纸的页面（`frame.bg` 的 alpha 是 0）不铺遮罩：那一条实色带就是
+        // 用户说的「上滑时顶上两条黑/灰」。顶栏直接压壁纸，图标与标题照样清楚
+        // （2026-11-29）。
+        if bar > 0.0 && frame.bg.a > 0 {
             match strip {
                 // The strip under the bar is veiled with it, and the list
                 // thins out below the strip.

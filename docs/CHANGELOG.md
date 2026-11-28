@@ -1,3 +1,25 @@
+# 八项界面改动（2026-11-29 · 05:10）
+
+镜像 `610b86079a0c20da10221a9697f420f7c3c6006c66ecdde198cdf423c6c03a94`，两槽都刷。
+
+| # | 要求 | 落地 |
+|---|---|---|
+| 1 | 控制中心：设备状态挪到下面，加震动 | `TileGrid::of` 与 `shade_height` 的 `194 → 104`；卡片画在两根滑杆之后（左蓝方块+手机图标、「设备状态」、`A 槽 100% 39.4°C 充电中`）；设备 `/metadata/skyward/tiles` 追加 `vibrate` |
+| 2 | 首页设备卡的头像始终清晰 | `widgets::account_card` 的圆底与图标都 `with_alpha(255)` |
+| 3 | 关于本机卡片看不清 | 卡片改 `Tone::page` 并整族压成不透明 |
+| 4 | 每项右侧圆圈里只保留下箭头 | `Row::new` 默认 `Trail::Arrow`，栏名行显式 `.trail(Trail::None)`，只剩 `fold_button` 的下/上箭头 |
+| 5 | 左右换页右侧有重影 | 见上一节三条；本轮另把 `left`（滑走那一页）先铺 backdrop、`put()` 按 alpha 混合 |
+| 6 | 文件管理上滑出现两条灰/黑带 | 顶栏遮罩原来拿 `frame.bg`（带壁纸时 alpha 0）当底色等于什么都没画；改成 `frame.bg.with_alpha(255)`，现在上滑直接看到 `<`、内部存储/sdcard 与四枚圆钮 |
+| 7 | 无线网络加「手动 IP」 | `Screen::WlanStatic` + `pages::wlan_static`（4 格 + 用这组/自动获取）+ `Action::{OpenWlanStatic, ApplyStatic, UseDhcp}` + `Effect::{WlanStatic, WlanDhcp}`；`ui.rs` 用 `/system/bin/sh -c "ip addr add …"` 配网卡，`prefix_of` 收 `255.255.255.0` 或 `24` |
+| 8 | 充电闪电改红 | `widgets::bolt` 的墨色固定 `Rgb(255,69,58)` |
+
+手动 IP 的地址、掩码、网关、DNS 存在 `settings.json` 的 `wlan_static` 里（`StaticV4`）；
+勾「使用这组地址」执行 `ip addr flush/add` 并（有网关时）`ip route replace default`；
+「自动获取（DHCP）」清地址并把 WLAN 的重连状态清空，让名单第一张重新问一次。
+
+**未在真机上走完的**：手动 IP 页的键盘输入与「应用」那一下（点按导航在这台机器上反复
+落到别的页），代码路径编译通过、页面与命中都在，未实测。
+
 # 切页重影与颜色参数（2026-11-29 · 04:45）
 
 真机上「打开/返回时壁纸跳一下、两页的字叠在一起」的根因是三条，一起修完：
