@@ -67,6 +67,8 @@ pub enum Icon {
     Systems,
     /// A ring with a dot in it: record.
     Record,
+    /// 一个相机：挑壁纸那一页用。
+    Camera,
     /// 一支斜着的笔：控制中心那枚「编辑磁贴」（2026-11-22）。
     Pencil,
     /// 三条由长到短的线加一个小箭头：文件管理的「排序」（2026-11-24）。
@@ -82,16 +84,16 @@ pub enum Icon {
 }
 
 /// 全部图标，按上面的顺序：给「选个图标」那页用。
-pub const ALL: [Icon; 29] = [Icon::Install, Icon::Backup, Icon::Restore, Icon::Mount, Icon::Wipe, Icon::Gear, Icon::Power, Icon::Globe, Icon::Clock, Icon::Terminal, Icon::Usb, Icon::UsbDrive, Icon::Layers, Icon::Phone, Icon::Lock, Icon::More, Icon::Folder, Icon::Log, Icon::Shield, Icon::Wlan, Icon::Battery, Icon::Systems, Icon::Record, Icon::Pencil, Icon::Sort, Icon::SortUp, Icon::SortDown, Icon::Choose, Icon::Search];
+pub const ALL: [Icon; 30] = [Icon::Install, Icon::Backup, Icon::Restore, Icon::Mount, Icon::Wipe, Icon::Gear, Icon::Power, Icon::Globe, Icon::Clock, Icon::Terminal, Icon::Usb, Icon::UsbDrive, Icon::Layers, Icon::Phone, Icon::Lock, Icon::More, Icon::Folder, Icon::Log, Icon::Shield, Icon::Wlan, Icon::Battery, Icon::Systems, Icon::Record, Icon::Camera, Icon::Pencil, Icon::Sort, Icon::SortUp, Icon::SortDown, Icon::Choose, Icon::Search];
 
 impl Icon {
     /// 写进设置文件用的短名字。
     pub fn id(self) -> &'static str {
-        match self { Icon::Install => "install", Icon::Backup => "backup", Icon::Restore => "restore", Icon::Mount => "mount", Icon::Wipe => "wipe", Icon::Gear => "gear", Icon::Power => "power", Icon::Globe => "globe", Icon::Clock => "clock", Icon::Terminal => "terminal", Icon::Usb => "usb", Icon::UsbDrive => "usb_drive", Icon::Layers => "layers", Icon::Phone => "phone", Icon::Lock => "lock", Icon::More => "more", Icon::Folder => "folder", Icon::Log => "log", Icon::Shield => "shield", Icon::Wlan => "wlan", Icon::Battery => "battery", Icon::Systems => "systems", Icon::Record => "record", Icon::Pencil => "pencil", Icon::Sort => "sort", Icon::SortUp => "sort_up", Icon::SortDown => "sort_down", Icon::Choose => "choose", Icon::Search => "search", }
+        match self { Icon::Install => "install", Icon::Backup => "backup", Icon::Restore => "restore", Icon::Mount => "mount", Icon::Wipe => "wipe", Icon::Gear => "gear", Icon::Power => "power", Icon::Globe => "globe", Icon::Clock => "clock", Icon::Terminal => "terminal", Icon::Usb => "usb", Icon::UsbDrive => "usb_drive", Icon::Layers => "layers", Icon::Phone => "phone", Icon::Lock => "lock", Icon::More => "more", Icon::Folder => "folder", Icon::Log => "log", Icon::Shield => "shield", Icon::Wlan => "wlan", Icon::Battery => "battery", Icon::Systems => "systems", Icon::Record => "record", Icon::Camera => "camera", Icon::Pencil => "pencil", Icon::Sort => "sort", Icon::SortUp => "sort_up", Icon::SortDown => "sort_down", Icon::Choose => "choose", Icon::Search => "search", }
     }
 
     pub fn from_id(id: &str) -> Option<Icon> {
-        Some(match id { "install" => Icon::Install, "backup" => Icon::Backup, "restore" => Icon::Restore, "mount" => Icon::Mount, "wipe" => Icon::Wipe, "gear" => Icon::Gear, "power" => Icon::Power, "globe" => Icon::Globe, "clock" => Icon::Clock, "terminal" => Icon::Terminal, "usb" => Icon::Usb, "usb_drive" => Icon::UsbDrive, "layers" => Icon::Layers, "phone" => Icon::Phone, "lock" => Icon::Lock, "more" => Icon::More, "folder" => Icon::Folder, "log" => Icon::Log, "shield" => Icon::Shield, "wlan" => Icon::Wlan, "battery" => Icon::Battery, "systems" => Icon::Systems, "record" => Icon::Record, "pencil" => Icon::Pencil, "sort" => Icon::Sort, "sort_up" => Icon::SortUp, "sort_down" => Icon::SortDown, "choose" => Icon::Choose, "search" => Icon::Search, _ => return None })
+        Some(match id { "install" => Icon::Install, "backup" => Icon::Backup, "restore" => Icon::Restore, "mount" => Icon::Mount, "wipe" => Icon::Wipe, "gear" => Icon::Gear, "power" => Icon::Power, "globe" => Icon::Globe, "clock" => Icon::Clock, "terminal" => Icon::Terminal, "usb" => Icon::Usb, "usb_drive" => Icon::UsbDrive, "layers" => Icon::Layers, "phone" => Icon::Phone, "lock" => Icon::Lock, "more" => Icon::More, "folder" => Icon::Folder, "log" => Icon::Log, "shield" => Icon::Shield, "wlan" => Icon::Wlan, "battery" => Icon::Battery, "systems" => Icon::Systems, "record" => Icon::Record, "camera" => Icon::Camera, "pencil" => Icon::Pencil, "sort" => Icon::Sort, "sort_up" => Icon::SortUp, "sort_down" => Icon::SortDown, "choose" => Icon::Choose, "search" => Icon::Search, _ => return None })
     }
 }
 
@@ -367,6 +369,13 @@ const BATTERY: &[Part] = &[add(Shape::EvenOdd(
 ))];
 
 /// Material Design 的 edit 图形，按 28 的框放大。
+/// 一个相机：机身加一枚镜头。
+const CAMERA: &[Part] = &[
+    add(Shape::Fill("M3,8 H9.2 L10.8,5 H17.2 L18.8,8 H25 V22 H3 Z")),
+    cut(Shape::Fill("M14,10.6A4.5,4.5 0 1 0 14,19.6A4.5,4.5 0 1 0 14,10.6Z")),
+    add(Shape::Fill("M14,12.4A2.7,2.7 0 1 0 14,17.8A2.7,2.7 0 1 0 14,12.4Z")),
+];
+
 const PENCIL: &[Part] = &[
     add(Shape::Fill("M4,20.5 L4,24 L7.5,24 L19.4,12.1 L15.9,8.6 Z")),
     add(Shape::Fill("M21.5,10 L24,7.5 C24.6,6.9 24.6,5.9 24,5.3 L22.7,4 C22.1,3.4 21.1,3.4 20.5,4 L18,6.5 Z")),
@@ -433,6 +442,7 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Battery => (BATTERY, 1.0),
         Icon::Systems => (SYSTEMS, 1.0),
         Icon::Record => (RECORD, 1.0),
+        Icon::Camera => (CAMERA, 1.0),
         Icon::Pencil => (PENCIL, 1.0),
         Icon::Sort => (SORT, 1.0),
         Icon::SortUp => (SORT_UP, 1.0),

@@ -385,6 +385,11 @@ impl App {
             Screen::Layout => vec![Effect::ReadLayouts],
             // 挑位置那一页：进来先列一次当前目录。
             Screen::LayoutBrowse => vec![Effect::ReadDir(self.state.layout_dir.path.clone())],
+            // 挑壁纸那一页：进来先列一遍壁纸文件夹里的图（2026-11-28）。
+            Screen::WallpaperBrowse => vec![Effect::ListWallpapers],
+            // 主题颜色页也列一次：那一页顶上就是「挑一张图」，进来看见的就是
+            // 文件夹里有什么（2026-11-28）。
+            Screen::Accent => vec![Effect::ListWallpapers],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
             Screen::Systems => vec![Effect::ReadSystems],

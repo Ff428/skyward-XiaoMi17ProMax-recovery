@@ -180,6 +180,30 @@ impl App {
     /// Draw what the panel shows now: the page, the charging screen over it
     /// while a cable has just gone in, both as dark as the content stands
     /// as the panel goes off or comes up.
+    /// 页面底下那一层：壁纸（有就铺）加上主人定厚薄的前景薄纱。页面上
+    /// 直接画的字（大标题、分区名）压的就是这一层，所以它的厚薄直接决定
+    /// 字看不看得清（2026-11-28）。
+    ///
+    /// 切页时两页画布也要先铺这一层：页面自己不带底色，不铺的话滑过去那
+    /// 几帧两页的空白处会把壁纸打掉，看着就是闪一下。
+    pub(super) fn paint_backdrop(&self, out: &mut Canvas) {
+        let Some(paper) = self.state.wallpaper_paper.as_ref() else { return };
+        // 压暗和薄纱一起算在壁纸的缓存里：每帧只剩一次 memcpy（2026-11-28）。
+        let veil = self.theme().veil;
+        // 把底色留空，由这一层透出来。
+        //
+        // 挑图与挑布局这两页不铺：它们要看的是文件名，铺一层整屏图只会拖慢
+        // 每次刷新，而且挑图时壁纸本来就在换（2026-11-28 真机卡死）。
+        let painting = !matches!(self.screen(), Screen::WallpaperBrowse | Screen::LayoutBrowse);
+        if painting {
+            out.paint_wallpaper(paper, self.state.wallpaper_dim, veil);
+        } else {
+            // 挑图那两页不铺壁纸，页面自己也就没有底色了：给一层实心的壁纸
+            // 暗色垫底，不然会看到上一页的残影。
+            out.fill_rect(0.0, 0.0, out.w as f32, out.h as f32, crate::color::Rgba::rgb(20, 23, 31));
+        }
+    }
+
     pub fn compose(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64) {
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
         if charge < 1.0 {
@@ -445,23 +469,23 @@ impl App {
         let w = m.w as f32;
         let l = self.state.lang;
         let white = Rgba::rgb(255, 255, 255);
+        // 下拉面板以前是硬编码的深色 + 白字，四套主题共用一个样子；现在按
+        // 主题取底色与墨色（2026-11-28）。
+        let (pane, ink) = match self.state.theme {
+            3 => (Rgba::rgb(30, 32, 44).with_alpha(244), t.pal.text),
+            2 => (Rgba::rgb(224, 234, 250).with_alpha(244), t.pal.text),
+            0 => (Rgba::rgb(246, 246, 248).with_alpha(244), t.pal.text),
+            _ => (Rgba::rgb(20, 20, 26).with_alpha(244), white),
+        };
         let tall = shade_height(&t, &self.state.tiles, self.shade_editing);
         let sheet = tall * self.shade;
         let top = sheet - tall;
-        // Opaque: the foot is a rectangle with a disc at each corner, and the
-        // discs lie over the rectangle, so a sheet that let the page through
-        // was laid twice in those corners and stood a shade apart from the
-        // rest of itself -- an arc of lighter panel across each bottom corner
-        // (2026-11-19). Opaque, the overlap cannot be seen, and the whole
-        // sheet is one colour over whatever is under it.
-        let pane = Rgba::rgb(20, 20, 26);
-        // The sheet itself, its foot rounded off.
-        out.fill_rect(0.0, 0.0, w, sheet - m.dp(30.0), pane);
-        out.fill_circle(m.dp(30.0), sheet - m.dp(30.0), m.dp(30.0), pane);
-        out.fill_circle(w - m.dp(30.0), sheet - m.dp(30.0), m.dp(30.0), pane);
-        out.fill_rect(m.dp(30.0), sheet - m.dp(30.0), w - m.dp(60.0), m.dp(30.0), pane);
+        // 一整块毛玻璃：只在顶上一条带子做模糊，按行重复下去。以前是
+        // 「矩形 + 两枚圆盘」拼出来的圆角，接缝在深色下看不出来，换成浅色
+        // 面板就会露出更亮的一道弧（2026-11-19 真机）；现在一次画完。
+        out.glass_round_rect_cheap(0.0, 0.0, w, sheet, m.dp(30.0), m.dp(20.0), pane);
         // A grabber at the foot of the sheet.
-        out.fill_round_rect(w / 2.0 - m.dp(18.0), sheet - m.dp(13.0), m.dp(36.0), m.dp(5.0), m.dp(2.5), white.with_alpha(80));
+        out.fill_round_rect(w / 2.0 - m.dp(18.0), sheet - m.dp(13.0), m.dp(36.0), m.dp(5.0), m.dp(2.5), ink.with_alpha(80));
         // The time and the date share one line: the clock at the left, the
         // date right after it, both standing on the same baseline. 日期跟在
         // 时间右边固定间隔处，最右端留给「编辑磁贴」那枚圆钮（2026-11-22）。
@@ -469,17 +493,17 @@ impl App {
         let line = top + m.dp(86.0);
         let clock_px = m.dp(42.0);
         let clock_x = m.margin + inset;
-        out.text(&f.heading, clock, clock_x, line, clock_px, white, None);
+        out.text(&f.heading, clock, clock_x, line, clock_px, ink, None);
         if !self.state.date.is_empty() {
             let px = m.dp(14.0);
             let wide = out.text_width(&f.heading, clock, clock_px);
-            out.text(&f.body, &self.state.date, clock_x + wide + m.dp(12.0), line, px, white.with_alpha(150), None);
+            out.text(&f.body, &self.state.date, clock_x + wide + m.dp(12.0), line, px, ink.with_alpha(150), None);
         }
         // The device's own card: what it is, the system it runs and the slot
         // it runs from, and what is left in the battery.
         let card = Rect::new(m.margin, top + m.dp(104.0), w - m.margin * 2.0, m.dp(72.0));
-        out.fill_round_rect(card.x, card.y, card.w, card.h, m.dp(20.0), white.with_alpha(16));
-        out.text(&f.body, &info.model, card.x + m.dp(18.0), card.y + m.dp(30.0), m.row_title_px, white.with_alpha(240), None);
+        out.fill_round_rect(card.x, card.y, card.w, card.h, m.dp(20.0), ink.with_alpha(16));
+        out.text(&f.body, &info.model, card.x + m.dp(18.0), card.y + m.dp(30.0), m.row_title_px, ink.with_alpha(240), None);
         let mut under = info.os_version.clone().unwrap_or_default();
         if let Some(slot) = info.slot {
             if !under.is_empty() {
@@ -489,7 +513,7 @@ impl App {
             under.push_str(&tr!(l, "{letter} 槽", "{letter} 槽", "slot {letter}"));
         }
         if !under.is_empty() {
-            out.text(&f.body, &under, card.x + m.dp(18.0), card.y + m.dp(52.0), m.sub_px, white.with_alpha(140), None);
+            out.text(&f.body, &under, card.x + m.dp(18.0), card.y + m.dp(52.0), m.sub_px, ink.with_alpha(140), None);
         }
         if let Some(b) = info.battery.as_ref() {
             let said = format!("{}%", b.level);
@@ -533,16 +557,22 @@ impl App {
                 other => other.label(l),
             };
             if lifted {
-                out.stroke_circle(cx, cy, disc / 2.0, m.dp(1.6), white.with_alpha(90));
+                out.stroke_circle(cx, cy, disc / 2.0, m.dp(1.6), ink.with_alpha(90));
                 continue;
             }
+            // 磁贴的底色与点亮色分开算：点亮的用强调色，没点亮的用「磁贴底色」里
+            // 主人挑的那一个（没挑就还是原来的中性深灰）；图标墨色按圆钮自己的
+            // 底色挑黑或白（2026-11-28 主人问：为什么动了底色启用色也变了）。
+            let base_tint = match self.state.tile_tint {
+                Some((r, g, b)) => Rgba::rgb(r, g, b),
+                None => Rgba::rgb(53, 53, 55),
+            };
             let lit = tile.lit(&self.state);
-            let fill = if lit { t.pal.accent.with_alpha(96) } else { white.with_alpha(18) };
+            let fill = if lit { t.pal.accent } else { base_tint };
             out.fill_circle(cx, cy, disc / 2.0, fill);
-            let ink = if lit { white } else { white.with_alpha(236) };
-            Self::shade_glyph(out, &t, tile, lit, cx, cy, disc * 0.44, ink);
-            let quiet = if lit { white } else { white.with_alpha(190) };
-            out.text_center(&f.body, label, cx, cy + disc / 2.0 + label_px, label_px, quiet);
+            let glyph = crate::color::ink_on(fill);
+            Self::shade_glyph(out, &t, tile, lit, cx, cy, disc * 0.44, glyph);
+            out.text_center(&f.body, label, cx, cy + disc / 2.0 + label_px, label_px, ink.with_alpha(226));
             if !editing {
                 hits.push((grid.rect(i), ShadeHit::Tile(tile)));
                 continue;
@@ -607,9 +637,9 @@ impl App {
             let value = match which {
                 Slider::Brightness => self.state.brightness,
                 Slider::Vibration => self.state.vibration,
-                // The control centre has no thermal slider: the battery's limit
-                // is set on the charge page, where the battery's own card is.
-                Slider::ThermalLimit => 0.0,
+                // 控制中心只有这两根；电池温度上限在充电页，主题那几根在
+                // 主题颜色页（2026-11-28）。
+                _ => 0.0,
             }
             .clamp(0.0, 1.0);
             let cap = Rect::new(m.margin + col as f32 * (cap_w + gap), row, cap_w, cap_h);
@@ -626,7 +656,7 @@ impl App {
             let ink = white.with_alpha(235);
             let stroke = (size * 0.075).max(m.dp(1.6));
             match which {
-                Slider::ThermalLimit => {}
+                Slider::ThermalLimit | Slider::Vibration => {}
                 Slider::Brightness => {
                     // A sun: its disc and eight rays.
                     out.fill_circle(mx, my, size * 0.19, ink);
@@ -645,6 +675,8 @@ impl App {
                         out.fill_round_rect(x - stroke * 0.5, my - h / 2.0, stroke, h, stroke * 0.5, ink);
                     }
                 }
+                // 主题颜色页那几根不画在这里（2026-11-28）。
+                _ => {}
             }
             hits.push((cap, hit));
         }
@@ -710,10 +742,17 @@ impl App {
         if let Some(drag) = self.shade_drag {
             let (cx, cy) = (drag.x, drag.y);
             let lit = drag.tile.lit(&self.state);
-            let fill = if lit { t.pal.accent.with_alpha(96) } else { Rgba::rgb(53, 53, 55) };
+            let fill = if lit {
+                t.pal.accent
+            } else {
+                match self.state.tile_tint {
+                    Some((r, g, b)) => Rgba::rgb(r, g, b),
+                    None => Rgba::rgb(53, 53, 55),
+                }
+            };
             out.fill_circle(cx, cy, disc * 0.58, Rgba::rgb(0, 0, 0).with_alpha(60));
             out.fill_circle(cx, cy, disc / 2.0 * 1.08, fill);
-            Self::shade_glyph(out, &t, drag.tile, lit, cx, cy, disc * 0.44 * 1.08, white);
+            Self::shade_glyph(out, &t, drag.tile, lit, cx, cy, disc * 0.44 * 1.08, crate::color::ink_on(fill));
         }
         self.shade_hits = hits;
     }
@@ -854,6 +893,12 @@ impl App {
             self.morph = None;
         }
         let t = self.theme();
+        // 有壁纸时先把「壁纸 + 前景薄纱」铺到这一屏上：页面自己不带底色，
+        // 不铺的话上一帧的字与卡片会留在屏幕上，滑起来就是「重影」
+        // （2026-11-28 真机）。
+        if self.state.wallpaper_paper.is_some() {
+            self.paint_backdrop(out);
+        }
         if let Some((which, track)) = self.knob.take() {
             self.paint_knob(&t, f, which, track);
         }
@@ -861,7 +906,8 @@ impl App {
             self.toast = None;
         }
         let title = self.frame.as_ref().expect("rendered above").title.clone();
-        let key = (title.clone(), self.state.dark);
+        // 四套配色：切到柔光或暗光时大标题要按新配色重画（2026-11-28）。
+        let key = (title.clone(), self.state.theme);
         if self.titles.as_ref().is_none_or(|(k, _, _)| *k != key) {
             self.titles = Some((
                 key,
@@ -941,6 +987,10 @@ impl App {
                         Some((shown, c)) if still && shown == view => c,
                         kept => {
                             let mut c = kept.map(|(_, c)| c).unwrap_or_else(|| Canvas::new(out.w, out.h));
+                            // 这一页要拿去滑，先铺一遍底（壁纸 + 前景薄纱）：
+                            // 页面自己不带底色，不铺的话滑过去那几帧两页的空白
+                            // 处会把壁纸打掉，看着就是闪一下（2026-11-28）。
+                            self.paint_backdrop(&mut c);
                             self.paint_page(&mut c, &t, Some((f, info)), &view);
                             c
                         }
@@ -1205,6 +1255,8 @@ impl App {
     /// Draw the search bar on its way between the home page and the search
     /// page; see [`Morph`].
     fn compose_morph(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, now: u64, caret_on: bool) {
+        // 搜索页进出这一路自己接管整块画布，得先铺一遍壁纸（2026-11-28）。
+        self.paint_backdrop(out);
         let t = self.theme();
         let m = t.m;
         let mut morph = self.morph.take().expect("composing it");
@@ -1308,36 +1360,6 @@ impl App {
         self.say(&fmt::screenshots_not_kept(self.state.lang, why), now);
     }
 
-    /// 存储里有哪些布局文件，读到了（或读不成，`why` 说为什么）。
-    pub fn layouts_listed(&mut self, files: Result<Vec<crate::layout::File>, String>, now: u64) {
-        if let Err(why) = &files {
-            self.report(why, now);
-        }
-        self.state.layouts = Some(files);
-        self.refresh();
-    }
-
-    /// 导出布局有了结果。
-    pub fn layout_exported(&mut self, result: Result<String, String>, now: u64) {
-        let l = self.state.lang;
-        let message = match result {
-            Ok(path) => format!("{} {path}", l.pick(["布局已导出到", "佈局已匯出到", "The layout is written to"])),
-            Err(why) => why,
-        };
-        self.report(&message, now);
-        self.refresh();
-    }
-
-    /// 导入布局有了结果。
-    pub fn layout_imported(&mut self, result: Result<(), String>, now: u64) {
-        let l = self.state.lang;
-        let message = match result {
-            Ok(()) => l.pick(["布局已导入", "佈局已匯入", "The layout is in"]).to_string(),
-            Err(why) => why,
-        };
-        self.report(&message, now);
-        self.refresh();
-    }
 
     /// File transfer could not be turned on or off as the switch says: it
     /// shows how it stands, and why.

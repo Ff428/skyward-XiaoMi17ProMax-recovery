@@ -2674,6 +2674,33 @@ impl<'a> Pages<'a> {
     /// rest it or turn it off as the page asks. Gives whether the panel is
     /// lit, and whether a frame was shown.
     fn show(&mut self, now: u64) -> Result<(bool, bool)> {
+        // 壁上那张图：文件选好了但还没读到（`/sdcard` 要等数据分区解开），
+        // 每两秒试一次；读到就不再试（2026-11-28）。
+        if self.app.state.wallpaper_paper.is_none() && self.app.state.wallpaper_file.is_some() {
+            static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
+            if now.saturating_sub(last) > 2_000 {
+                LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+                let (w, h) = self.app.panel_size();
+                let zoom = self.app.state.wallpaper_zoom;
+                let (px, py) = (self.app.state.wallpaper_pan_x, self.app.state.wallpaper_pan_y);
+                if let Some(path) = self.app.state.wallpaper_file.clone() {
+                    match skyward_ui::wallpaper::Wallpaper::read_placed(Path::new(&path), w, h, zoom, px, py) {
+                        Ok(paper) => {
+                            self.app.state.wallpaper_original = Some(paper.clone());
+                            self.app.state.wallpaper_paper = Some(paper);
+                            self.app.refresh();
+                            let _ = skyward_sys::kmsg(&format!("the wallpaper is on: {path}"));
+                        }
+                        // 读不到就留着这个选择，两秒后再试：开机那一下 /sdcard 可能
+                        // 还没挂上（2026-11-28）。
+                        Err(e) => {
+                            let _ = skyward_sys::kmsg(&format!("the wallpaper {path} is not read yet: {e:#}"));
+                        }
+                    }
+                }
+            }
+        }
         self.take_up_motor();
         let panel = self.app.panel(now);
         let mut shown = false;
@@ -4737,6 +4764,62 @@ impl Pages<'_> {
                 let into = Path::new(skyward_crypto::data::SDCARD).join(STORAGE_SKYWARD);
                 let listed = read_layouts(&into).map_err(|e| format!("{e:#}"));
                 self.app.layouts_listed(listed, now);
+            }
+            // 列一遍壁纸文件夹：jpe?g / png，最多取前 8 张，顺手把缩略图
+            // 解成 240×240 存起来（2026-11-28）。
+            Effect::ListWallpapers => {
+                let dir = self.app.state.wallpaper_dir.clone();
+                let mut files = Vec::new();
+                let mut note = None;
+                match fs::read_dir(&dir) {
+                    Ok(entries) => {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let is_picture = path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .map(|e| {
+                                    let e = e.to_ascii_lowercase();
+                                    e == "jpg" || e == "jpeg" || e == "png"
+                                })
+                                .unwrap_or(false);
+                            if is_picture {
+                                files.push(path.to_string_lossy().into_owned());
+                            }
+                        }
+                        files.sort();
+                        if files.is_empty() {
+                            note = Some(format!("{dir} 里没有 jpg / png"));
+                        }
+                    }
+                    Err(e) => note = Some(format!("读不到 {dir}：{e}")),
+                }
+                for (at, path) in files.iter().enumerate().take(8) {
+                    if let Ok(paper) = skyward_ui::wallpaper::Wallpaper::read(Path::new(path), 240, 240) {
+                        self.app.thumb_ready(at, paper);
+                    }
+                }
+                let _ = skyward_sys::kmsg(&format!(
+                    "the wallpaper folder {dir}: {} pictures{}",
+                    files.len(),
+                    note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default()
+                ));
+                self.app.wallpaper_files(files, note);
+            }
+            // 读选中的那张：按屏幕大小、缩放与左右上下算出来，再铺上去。
+            Effect::ReadWallpaper => {
+                let (w, h) = self.app.panel_size();
+                let zoom = self.app.state.wallpaper_zoom;
+                let (px, py) = (self.app.state.wallpaper_pan_x, self.app.state.wallpaper_pan_y);
+                let outcome = match self.app.state.wallpaper_file.clone() {
+                    // 先按缩放/平移那一路算；算不出来就退回「铺满整屏」，
+                    // 总之先把图显示出来（2026-11-28）。
+                    Some(path) => skyward_ui::wallpaper::Wallpaper::read_placed(Path::new(&path), w, h, zoom, px, py)
+                        .or_else(|_| skyward_ui::wallpaper::Wallpaper::read(Path::new(&path), w, h))
+                        .map_err(|e| format!("{e:#}")),
+                    None => Err("还没有挑壁纸".to_string()),
+                };
+                self.app.wallpaper_read(outcome, now);
             }
             Effect::ReadLayouts => {
                 let into = Path::new(skyward_crypto::data::SDCARD).join(STORAGE_SKYWARD);

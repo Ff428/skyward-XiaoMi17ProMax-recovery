@@ -100,6 +100,9 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Layout => layout(cx),
         Screen::LayoutBrowse => layout_browse(cx),
         Screen::HomeSectionView => home_section_view(cx),
+        Screen::Accent => accent(cx),
+        Screen::WallpaperBrowse => wallpaper_browse(cx),
+        Screen::WallpaperFolder => wallpaper_folder(cx),
         Screen::FileTransfer => file_transfer(cx),
         Screen::Modules => modules(cx),
         Screen::DataApps => data_apps(cx),
@@ -636,7 +639,7 @@ fn home_offers(cx: &Ctx, entry: Entry) -> bool {
 }
 
 /// 首页每一条的图标颜色。
-fn home_color(entry: Entry) -> Rgba {
+pub(crate) fn home_color(entry: Entry) -> Rgba {
     match entry {
         Entry::Wlan | Entry::Files | Entry::Backup | Entry::SkywardUpdate | Entry::Decrypt | Entry::Serve | Entry::FileTransfer => BLUE,
         Entry::Modules | Entry::DataApps | Entry::Restore | Entry::Systems | Entry::Root | Entry::Usb | Entry::Relabel => PURPLE,
@@ -1472,8 +1475,19 @@ pub fn settings(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = t.m.content_top;
     let themes = widgets::theme_picker(&mut c, t, f, l, top + t.m.dp(8.9));
-    out.extend(hits(&themes.rows, &[Action::Theme { dark: false }, Action::Theme { dark: true }]));
-    let mut y = widgets::section(&mut c, t, f, themes.bottom, l.pick(["亮度", "亮度", "Brightness"]));
+    // 四套主题：亮、暗、柔光、暗光，按 id 选（2026-11-28）。
+    out.extend(hits(&themes.rows, &[Action::Theme(0), Action::Theme(1), Action::Theme(2), Action::Theme(3)]));
+    // 主题颜色紧跟着四套主题：壁纸、前景、压暗、磁贴底色都在那一页
+    // （2026-11-28 主人要求挪到亮度上面）。
+    let accent = widgets::list(
+        &mut c,
+        t,
+        f,
+        themes.bottom + t.m.card_gap,
+        &[Row::new(l.pick(["主题颜色", "主題顏色", "Colours"])).icon(PURPLE, Icon::Gear).trail(Trail::Arrow)],
+    );
+    out.extend(hits(&accent.rows, &[Action::Open(Screen::Accent)]));
+    let mut y = widgets::section(&mut c, t, f, accent.bottom, l.pick(["亮度", "亮度", "Brightness"]));
     let off = fmt::screen_off(l, SCREEN_OFF[s.screen_off]);
     let below = Row::new(l.pick(SCREEN_TIMEOUT)).trail(Trail::Value(&off));
     let slider = widgets::slider_card(&mut c, t, f, y, Caption::Sun, l.pick(["屏幕亮度", "螢幕亮度", "Screen brightness"]), s.brightness, Some(below));
@@ -5409,6 +5423,345 @@ const STOPPED_APPS: Text = ["已停用的应用", "已停用的應用程式", "D
 ///
 /// 停用的应用仍躺在系统分区里（系统应用页也还看得见、详情页会给「启用应用」），
 /// 但要在几十页里把它翻出来太费事 —— 这一页把它们收在一处（2026-11-24 用户要的）。
+pub fn accent(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let mut y = m.content_top;
+
+    // 壁纸摆在最上面：先看到「挑一张图」，再往下才是配色
+    // （2026-11-28 主人要求）。滑杆一组也折起来，默认收起。
+    // 折叠用的那一行：右边一枚圆钮，圆钮左边一枚「展开 / 收起」的小字，
+    // 整行都能点（2026-11-28 主人要求加提示）。
+    let fold_row = |c: &mut Canvas, out: &mut Vec<Hit>, at: usize, open: bool, cy: f32| {
+        let d = m.dp(30.0);
+        let bx = m.w as f32 - m.margin - d / 2.0 - m.dp(2.0);
+        widgets::fold_button(c, t, bx, cy, d, !open);
+        let hint = if open {
+            l.pick(["收起", "收起", "Hide"])
+        } else {
+            l.pick(["展开", "展開", "Show"])
+        };
+        let px = m.dp(12.0);
+        let w = c.text_width(&f.body, hint, px);
+        c.text(&f.body, hint, bx - d / 2.0 - m.dp(8.0) - w, cy + px * 0.36, px, t.pal.subtitle, None);
+        out.push(Hit {
+            rect: Rect::new(m.margin, cy - d / 2.0, m.w as f32 - m.margin * 2.0, d),
+            action: Action::FoldPalette(at),
+        });
+    };
+
+    let wall_open = s.palette_open.get(3).copied().unwrap_or(false);
+    // 标题和下面三组用同一套画法（`f.heading` + dp(19)、同一条基线），
+    // 折角的圆钮才落得一样高（2026-11-28 主人：壁纸那枚偏低）。
+    {
+        let head_y = y;
+        let label_top = head_y + m.section_label_top;
+        c.text(&f.heading, l.pick(["壁纸", "壁紙", "Wallpaper"]), m.margin + m.dp(2.0), label_top + m.dp(6.0), m.dp(19.0), t.pal.section, None);
+        fold_row(&mut c, &mut out, 3, wall_open, label_top + m.dp(6.0) - m.dp(7.0));
+        y = head_y + m.section_block;
+    }
+    // 当前这张长什么样：一条居中的预览，左右各留两倍边距，宽高 2:1。
+    if let Some(paper) = s.wallpaper_paper.as_ref() {
+        // 正方形预览：原来按 2:1，主人要求改成方的（2026-11-28）。
+        let pw = m.w as f32 - m.margin * 4.0;
+        let ph = pw;
+        c.fill_round_rect(m.margin * 2.0, y, pw, ph, m.card_radius, t.pal.search);
+        c.paint_picture_in(paper, m.margin * 2.0, y, pw, ph, m.card_radius);
+        y += ph + m.card_gap;
+    }
+    let has = s.wallpaper_file.is_some();
+    let mut rows = vec![
+        Row::new(l.pick(["挑一张图", "挑一張圖", "Choose a picture"]))
+            .icon(PURPLE, Icon::Camera)
+            .trail(Trail::Arrow),
+    ];
+    if has {
+        rows.push(Row::new(l.pick(["去掉壁纸", "去掉壁紙", "No wallpaper"])).icon(SLATE, Icon::Wipe));
+    }
+    let pick = widgets::list(&mut c, t, f, y, &rows);
+    let acts: Vec<Action> = if has {
+        vec![Action::WallpaperPick, Action::WallpaperClear]
+    } else {
+        vec![Action::WallpaperPick]
+    };
+    out.extend(hits(&pick.rows, &acts));
+    y = pick.bottom;
+    if has && wall_open {
+        // 五根滑杆合成一张卡：原来一张一根，一屏全被滑杆吃掉
+        // （2026-11-28 主人要求）。
+        let (tracks, card_bottom) = widgets::slider_stack(
+            &mut c,
+            t,
+            f,
+            y + m.card_gap,
+            &[
+                (Caption::Sun, l.pick(["前景", "前景", "Foreground"]), s.foreground),
+                (Caption::Sun, l.pick(["压暗", "壓暗", "Dim"]), s.wallpaper_dim),
+                (Caption::Sun, l.pick(["缩放", "縮放", "Zoom"]), (s.wallpaper_zoom - 1.0) / 3.0),
+                (Caption::Sun, l.pick(["左右", "左右", "Left / right"]), s.wallpaper_pan_x),
+                (Caption::Sun, l.pick(["上下", "上下", "Up / down"]), s.wallpaper_pan_y),
+            ],
+        );
+        let sliders = [
+            Slider::Foreground,
+            Slider::WallpaperDim,
+            Slider::WallpaperZoom,
+            Slider::WallpaperPanX,
+            Slider::WallpaperPanY,
+        ];
+        for (track, which) in tracks.into_iter().zip(sliders) {
+            out.push(Hit { rect: track, action: Action::Slider(which) });
+        }
+        y = card_bottom;
+    } else if !has {
+        y = widgets::footnote(
+            &mut c,
+            t,
+            f,
+            y,
+            l.pick([
+                "没有壁纸时，背景就是下面那个页面背景色。",
+                "沒有壁紙時，背景就是下面那個頁面背景色。",
+                "With no wallpaper the background is the page colour below.",
+            ]),
+        );
+    }
+
+    // 三组颜色，每组一张卡，**默认收起**：点标题那一行或那条色带展开
+    // （2026-11-28 主人要求可折叠）。
+    let (ar, ag, ab) = crate::app::App::accent_of(s.accent);
+    let (br, bg, bb) = crate::app::App::background_of(s.background, s.theme);
+    let (tr, tg, tb) = crate::app::App::tile_of(s.tile_tint);
+    let groups = vec![
+        (
+            l.pick(["强调色", "強調色", "Accent"]),
+            (ar, ag, ab),
+            [
+                (Slider::AccentRed, l.pick(["红", "紅", "R"]), ar),
+                (Slider::AccentGreen, l.pick(["绿", "綠", "G"]), ag),
+                (Slider::AccentBlue, l.pick(["蓝", "藍", "B"]), ab),
+            ],
+            Action::AccentReset,
+        ),
+        (
+            l.pick(["页面背景", "頁面背景", "Background"]),
+            (br, bg, bb),
+            [
+                (Slider::BackRed, l.pick(["红", "紅", "R"]), br),
+                (Slider::BackGreen, l.pick(["绿", "綠", "G"]), bg),
+                (Slider::BackBlue, l.pick(["蓝", "藍", "B"]), bb),
+            ],
+            Action::BackgroundReset,
+        ),
+        (
+            l.pick(["磁贴底色", "磁貼底色", "Tile background"]),
+            (tr, tg, tb),
+            [
+                (Slider::TileRed, l.pick(["红", "紅", "R"]), tr),
+                (Slider::TileGreen, l.pick(["绿", "綠", "G"]), tg),
+                (Slider::TileBlue, l.pick(["蓝", "藍", "B"]), tb),
+            ],
+            Action::TileReset,
+        ),
+    ];
+
+    for (at, (title, (r, g, b), parts, reset)) in groups.into_iter().enumerate() {
+        let open = s.palette_open.get(at).copied().unwrap_or(false);
+        // 组标题比统一的小标题大一号，右侧一枚展开/折叠的圆钮。
+        let head_y = y + m.card_gap * 2.0;
+        let label_top = head_y + m.section_label_top;
+        c.text(&f.heading, title, m.margin + m.dp(2.0), label_top + m.dp(6.0), m.dp(19.0), t.pal.section, None);
+        fold_row(&mut c, &mut out, at, open, label_top + m.dp(6.0) - m.dp(7.0));
+        y = head_y + m.section_block;
+
+        // 高度按真正画了什么算：收起时只剩一条色带。
+        let sample = Rgba::rgb(r, g, b);
+        let card_w = m.w as f32 - m.margin * 2.0;
+        let pad = m.dp(12.0);
+        let band = m.dp(58.0);
+        let name_h = m.dp(26.0);
+        let slider_h = m.slider_h;
+        let gap = m.dp(6.0);
+        let foot_h = m.dp(36.0);
+        let body_h = if open { (name_h + slider_h + gap) * 3.0 + foot_h } else { 0.0 };
+        let card_h = pad + band + gap + body_h + pad;
+        c.fill_round_rect(m.margin, y, card_w, card_h, m.card_radius, t.pal.card);
+
+        // 顶上一条色带，里面写着 R/G/B 三个数。
+        c.fill_round_rect(m.margin + pad, y + pad, card_w - pad * 2.0, band, m.dp(14.0), sample);
+        let shown = format!("R {r}   G {g}   B {b}");
+        let ink = crate::color::ink_on(sample);
+        c.text(&f.heading, &shown, m.margin + pad + m.dp(12.0), y + pad + band * 0.66, m.dp(19.0), ink, None);
+        if !open {
+            // 收起时整张卡就是那一行：点它展开。
+            out.push(Hit { rect: Rect::new(m.margin, y, card_w, card_h), action: Action::FoldPalette(at) });
+        } else {
+            let mut ry = y + pad + band + gap;
+            for (which, name, value) in parts {
+                c.text(&f.body, &name, m.margin + pad + m.dp(4.0), ry + name_h * 0.72, m.dp(16.0), t.pal.subtitle, None);
+                // 数值靠右，和名字同一行。
+                let text = format!("{value}");
+                let vw = c.text_width(&f.body, &text, m.dp(16.0));
+                c.text(&f.body, &text, m.margin + card_w - pad - m.dp(4.0) - vw, ry + name_h * 0.72, m.dp(16.0), t.pal.text, None);
+                ry += name_h;
+                let track = Rect::new(m.margin + pad, ry, card_w - pad * 2.0, slider_h);
+                widgets::slider(&mut c, t, track.x, track.y, track.w, f32::from(value) / 255.0);
+                out.push(Hit { rect: track, action: Action::Slider(which) });
+                ry += slider_h + gap;
+            }
+            // 卡底一行「用主题自带的」，贴在卡内右下。
+            let text = l.pick(["用主题自带的", "用主題自帶的", "Use the theme's own"]);
+            let tw = c.text_width(&f.body, text, m.dp(15.0));
+            c.text(&f.body, text, m.margin + card_w - pad - tw, ry + m.dp(24.0), m.dp(15.0), t.pal.accent, None);
+            out.push(Hit { rect: Rect::new(m.margin, ry, card_w, foot_h), action: reset });
+        }
+        y += card_h;
+    }
+
+    let note = widgets::footnote(&mut c, t, f, y + m.dp(12.0), l.pick([
+        "主色管开关、按钮、进度条和磁贴那些要点亮的地方；背景色换掉后，卡片和文字会按亮度自动调，保证看得清。磁贴底色只管关着的那些磁贴。",
+        "主色管開關、按鈕、進度條和磁貼那些要點亮的地方；背景色換掉後，卡片和文字會按亮度自動調，保證看得清。磁貼底色只管關著的那些磁貼。",
+        "The accent colours the switches, buttons, sliders and tiles that light up; change the background and the cards and text follow its lightness so they stay readable. The tile background only affects tiles that are off.",
+    ]));
+    Frame::new(t, fit(c, t, note), out, l.pick(["主题颜色", "主題顏色", "Colours"]), m.content_top)
+}
+
+pub fn wallpaper_browse(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let mut y = m.content_top;
+
+    // 内置那四张已经去掉：这一页顶上就是「挑一张」，下面一格一张缩略图；
+    // 「壁纸文件夹」那一行挪到缩略图后面去（2026-11-28 主人要求挑图在顶部）。
+    y = widgets::section_first(&mut c, t, f, y, l.pick(["挑一张", "挑一張", "Pick one"]));
+    if s.wallpaper_dir.is_empty() {
+        y = widgets::footnote(&mut c, t, f, y, l.pick([
+            "还没设壁纸文件夹。点上面那一行填一个路径，往里丢 jpg、png 就能选。",
+            "還沒設壁紙資料夾。點上面那一行填一個路徑，往裡丟 jpg、png 就能選。",
+            "No wallpaper folder yet. Tap the row above to set one, then put jpg or png files in it.",
+        ]));
+    } else if let Some(why) = &s.wallpaper_dir_note {
+        y = widgets::footnote(&mut c, t, f, y, why);
+    } else if s.wallpaper_dir_files.is_empty() {
+        y = widgets::footnote(&mut c, t, f, y, l.pick([
+            "这个文件夹里还没找到图。把 jpg、png 丢进去，退出去再进来就看得见。",
+            "這個資料夾裡還沒找到圖。把 jpg、png 丟進去，退出去再進來就看得到。",
+            "No pictures in that folder yet. Put some jpg or png files in it and open this page again.",
+        ]));
+    } else {
+        let columns = 2usize;
+        let gap = m.dp(10.0);
+        let narrow = (m.w as f32 - m.margin * 2.0 - gap * (columns as f32 - 1.0)) / columns as f32;
+        // 一行只摆得下一张时（总共一张、或者剩最后一张），它自己就占满一屏宽
+        // 的大预览，并且居中 —— 缩在左上角半格看着像没画出来（2026-11-28）。
+        let wide = m.w as f32 - m.margin * 4.0;
+        let name_h = m.dp(20.0);
+        // 缩略图也是正方形（2026-11-28 主人要求）。
+        // 一页最多摆 8 张：再多也没人愿意在这上面翻，而且每张都要解一次
+        // 缩略图（2026-11-28）。
+        let shown = s.wallpaper_dir_files.len().min(8);
+        let mut row = 0usize;
+        while row * columns < shown {
+            let in_row = (shown - row * columns).min(columns);
+            let cell_w = if in_row == 1 { wide } else { narrow };
+            let cell_h = cell_w;
+            let row_w = in_row as f32 * cell_w + (in_row as f32 - 1.0) * gap;
+            let row_x = (m.w as f32 - row_w) / 2.0;
+            for column in 0..in_row {
+                let at = row * columns + column;
+                let path = &s.wallpaper_dir_files[at];
+                let x = row_x + column as f32 * (cell_w + gap);
+                let cy = y;
+                c.fill_round_rect(x, cy, cell_w, cell_h, m.card_radius, t.pal.search);
+                if let Some(paper) = s.wallpaper_thumbs.get(&at) {
+                    c.paint_picture_in(paper, x, cy, cell_w, cell_h, m.card_radius);
+                }
+                // 文件名压在缩略图下沿，认得出是哪张就够。
+                let name = path.rsplit('/').next().unwrap_or(path);
+                let shown_name = if name.chars().count() > 22 {
+                    format!("{}…", name.chars().take(22).collect::<String>())
+                } else {
+                    name.to_string()
+                };
+                let name_w = c.text_width(&f.body, &shown_name, m.dp(11.0));
+                c.text_top(&f.body, &shown_name, x + (cell_w - name_w) / 2.0, cy + cell_h + m.dp(4.0), m.dp(11.0), t.pal.subtitle, Some(cell_w));
+                let chosen = s.wallpaper_file.as_deref() == Some(path.as_str());
+                if chosen {
+                    c.stroke_round_rect(x, cy, cell_w, cell_h, m.card_radius, m.dp(3.0), t.pal.accent);
+                    let d = m.dp(24.0);
+                    let bx = x + cell_w - d * 0.55;
+                    let by = cy + d * 0.55;
+                    c.fill_circle(bx, by, d / 2.0, t.pal.accent);
+                    let k = d * 0.5;
+                    let ink = Rgba::rgb(255, 255, 255);
+                    c.line(bx - k * 0.42, by + k * 0.02, bx - k * 0.1, by + k * 0.32, m.dp(2.2), ink);
+                    c.line(bx - k * 0.1, by + k * 0.32, bx + k * 0.44, by - k * 0.3, m.dp(2.2), ink);
+                }
+                out.push(Hit {
+                    rect: Rect::new(x, cy, cell_w, cell_h + name_h),
+                    action: Action::WallpaperFile(at),
+                });
+            }
+            y += cell_h + name_h + gap;
+            row += 1;
+        }
+        if s.wallpaper_dir_files.len() > shown {
+            y = widgets::footnote(&mut c, t, f, y + m.dp(6.0), l.pick([
+                "这里只摆前 8 张，其余的换个文件夹放。",
+                "這裡只擺前 8 張，其餘的換個資料夾放。",
+                "Only the first eight show here; put the rest in another folder.",
+            ]));
+        }
+    }
+
+    // 图都列完了才说文件夹在哪：这一页第一眼要看到的是图。
+    y = widgets::section(&mut c, t, f, y + m.card_gap * 2.0, l.pick(["壁纸文件夹", "壁紙資料夾", "Wallpaper folder"]));
+    let folder = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["壁纸文件夹", "壁紙資料夾", "Wallpaper folder"]))
+        .icon(PURPLE, Icon::Folder)
+        .trail(Trail::Value(if s.wallpaper_dir.is_empty() { l.pick(["没设", "沒設", "not set"]) } else { &s.wallpaper_dir }))]);
+    out.push(Hit { rect: folder.rows[0], action: Action::EditWallpaperDir });
+    y = folder.bottom;
+
+    let note = widgets::footnote(&mut c, t, f, y + m.card_gap * 2.0, l.pick([
+        "点一张就换上；压暗、缩放、左右上下和「前景」都在「主题颜色」那一页调。",
+        "點一張就換上；壓暗、縮放、左右上下和「前景」都在「主題顏色」那一頁調。",
+        "Tap one to use it; dim, zoom, position and foreground are set on the colours page.",
+    ]));
+    Frame::new(t, fit(c, t, note), out, l.pick(["挑一张壁纸", "挑一張壁紙", "Choose a wallpaper"]), m.content_top)
+}
+
+pub fn wallpaper_folder(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let title = l.pick(["壁纸文件夹", "壁紙資料夾", "Wallpaper folder"]);
+    let y = widgets::section_first(&mut c, t, f, top, l.pick(["路径", "路徑", "Path"]));
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.wallpaper_dir_edit);
+    out.push(Hit {
+        rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0)),
+        action: Action::TypeInto(Field::Name),
+    });
+    widgets::footnote(
+        &mut c,
+        t,
+        f,
+        below + m.dp(8.0),
+        l.pick([
+            "往里丢 jpg、png 就能在挑壁纸那一页选到。默认是 /storage/emulated/0/Skyward。",
+            "往裡丟 jpg、png 就能在挑壁紙那一頁選到。預設是 /storage/emulated/0/Skyward。",
+            "Drop jpg or png files in it and they show up on the wallpaper page. The default is /storage/emulated/0/Skyward.",
+        ]),
+    );
+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), false, &mut out);
+    Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
+}
+
 pub fn stopped_apps(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let top = t.m.content_top;

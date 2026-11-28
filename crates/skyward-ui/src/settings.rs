@@ -24,6 +24,16 @@ const USB_DRIVE: &str = "usb_drive";
 const LOGS: [&str; 2] = ["recovery", "kernel"];
 const LOG_PLACES: [&str; 2] = ["temporary", "storage"];
 
+/// 手动指定的 IPv4：地址、掩码、网关，和 DNS（逗号或空格分隔，可空，空则用网关）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StaticV4 {
+    pub address: String,
+    pub mask: String,
+    pub gateway: String,
+    pub dns: String,
+}
+
 /// The settings as they are kept. A value missing is the one a recovery
 /// starts with, and one this version does not know is left out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +47,38 @@ pub struct Settings {
     /// names none, as fastboot's does.
     pub spoken: Option<String>,
     pub dark: bool,
+    /// 主题号；老设置文件没有这个键，就按 `dark` 推（0 或 1）。
+    #[serde(default)]
+    pub theme: Option<u8>,
+    /// 自定义强调色 `[r, g, b]`；没有就用主题自带的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<[u8; 3]>,
+    /// 自定义背景色 `[r, g, b]`；没有就用主题自带的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 3]>,
+    /// 磁贴底色 `[r, g, b]`；没有就用主题自带的（2026-11-28）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile_tint: Option<[u8; 3]>,
+    /// 壁纸压暗与模糊的程度，0..1。
+    #[serde(default)]
+    pub wallpaper_dim: f32,
+    /// 壁纸缩放，1.0 起（2026-11-28）。
+    #[serde(default)]
+    pub wallpaper_zoom: f32,
+    #[serde(default)]
+    pub wallpaper_pan_x: f32,
+    #[serde(default)]
+    pub wallpaper_pan_y: f32,
+    /// 前景有多实，0..1；老设置文件里没有这一栏，按默认的 0.8 算
+    /// （2026-11-28）。
+    #[serde(default = "foreground_default")]
+    pub foreground: f32,
+    /// 壁纸文件夹；空着就用默认那个（2026-11-28）。
+    #[serde(default)]
+    pub wallpaper_dir: String,
+    /// 选的是文件夹里的哪一张（2026-11-28）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wallpaper_file: Option<String>,
     /// The brightness slider's place, from 0 at its left end to 1.
     pub brightness: f32,
     /// How long the screen stays on with nothing touched, in seconds; 0
@@ -67,18 +109,19 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_sections: Vec<HomeSection>,
     /// 「其他」在首页折起来了，以及它的名字。
+    /// 自己建的首页分类；空着就是不分栏，全部落在「其他」。2026-11-27。
     #[serde(default, skip_serializing_if = "is_false")]
     pub home_rest_collapsed: bool,
     /// 记住分类的展开状态。默认关：每次起来全折起，老文件里没有这一项也按关算
-    /// （2026-11-28 用户定的默认值）。
+    /// （同步自 Ff428，2026-11-28）。
     #[serde(default)]
     pub home_open: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub home_rest_name: String,
-    /// 「其他」摆在分类之间的哪个位置；没有就是末尾。
+    /// 「其他」摆在分类之间的哪个位置；没有就是末尾。2026-11-27。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_rest_at: Option<usize>,
-    /// 首页顶上那个大字；空着就是页面自带的那个。
+    /// 首页顶上那个大字；空着就是 Skyward。2026-11-27。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub home_title: String,
     /// 首页条目的自定义名字，按 `Entry::id()` 写；没有的用页面自带的名字。
@@ -93,10 +136,15 @@ pub struct Settings {
     /// 旧版的平铺顺序：只读，读到就搬进 `home_rest`。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_order: Vec<String>,
+    /// 旧版高级页的顺序与隐藏名单：只读，读到就丢掉（页面已去掉，2026-11-27）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub advanced_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub advanced_hidden: Vec<String>,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
+fn foreground_default() -> f32 {
+    0.8
 }
 
 /// 设置文件里的一栏：名字与条目 id。
@@ -105,13 +153,21 @@ fn is_false(value: &bool) -> bool {
 pub struct HomeSection {
     pub name: String,
     pub entries: Vec<String>,
-    /// 栏目图标，按 `Icon::id()` 写；空的按 Layers 处理。
+    /// 栏目图标，按 `Icon::id()` 写；空的按 Layels 处理。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    /// 图标颜色 `[r, g, b]`；没有就用主题自带的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_color: Option<[u8; 3]>,
     /// 在首页折起来了。
     #[serde(default)]
     pub collapsed: bool,
 }
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 
 /// The install page's options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,7 +234,20 @@ impl Settings {
         Settings {
             language: state.language_chosen.then(|| state.lang.tag().to_string()),
             spoken: Some(state.lang.tag().to_string()),
-            dark: state.dark,
+            // `dark` 是主题的影子：写文件时按主题号归一化，避免手工构造的
+            // 状态里两份不一致，来回一圈就变了（2026-11-28）。
+            dark: state.theme == 1 || state.theme == 3,
+            theme: Some(state.theme),
+            accent: state.accent.map(|(r, g, b)| [r, g, b]),
+            background: state.background.map(|(r, g, b)| [r, g, b]),
+            tile_tint: state.tile_tint.map(|(r, g, b)| [r, g, b]),
+            wallpaper_dim: state.wallpaper_dim,
+            wallpaper_zoom: state.wallpaper_zoom,
+            wallpaper_pan_x: state.wallpaper_pan_x,
+            wallpaper_pan_y: state.wallpaper_pan_y,
+            foreground: state.foreground,
+            wallpaper_dir: state.wallpaper_dir.clone(),
+            wallpaper_file: state.wallpaper_file.clone(),
             brightness: state.brightness,
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
             time_zone: TIME_ZONES[state.time_zone].tz.to_string(),
@@ -209,6 +278,7 @@ impl Settings {
                     name: section.name.clone(),
                     entries: section.entries.iter().map(|entry| entry.id().to_string()).collect(),
                     icon: section.icon.id().to_string(),
+                    icon_color: section.icon_color.map(|(r, g, b)| [r, g, b]),
                     collapsed: section.collapsed,
                 })
                 .collect(),
@@ -225,6 +295,8 @@ impl Settings {
                 state.home_rest.iter().map(|entry| entry.id().to_string()).collect()
             },
             home_order: Vec::new(),
+            advanced_order: Vec::new(),
+            advanced_hidden: Vec::new(),
         }
     }
 
@@ -256,7 +328,32 @@ impl Settings {
             state.lang = lang;
             state.language_chosen = true;
         }
-        state.dark = self.dark;
+        state.theme = self.theme.unwrap_or(if self.dark { 1 } else { 0 }).min(3);
+        state.accent = self.accent.map(|[r, g, b]| (r, g, b));
+        state.background = self.background.map(|[r, g, b]| (r, g, b));
+        state.tile_tint = self.tile_tint.map(|[r, g, b]| (r, g, b));
+        if (0.0..=1.0).contains(&self.wallpaper_dim) {
+            state.wallpaper_dim = self.wallpaper_dim;
+        }
+        if (1.0..=4.0).contains(&self.wallpaper_zoom) {
+            state.wallpaper_zoom = self.wallpaper_zoom;
+        }
+        if (0.0..=1.0).contains(&self.wallpaper_pan_x) {
+            state.wallpaper_pan_x = self.wallpaper_pan_x;
+        }
+        if (0.0..=1.0).contains(&self.wallpaper_pan_y) {
+            state.wallpaper_pan_y = self.wallpaper_pan_y;
+        }
+        if (0.0..=1.0).contains(&self.foreground) {
+            state.foreground = self.foreground;
+        }
+        // 老设置文件里没有这一栏：空着就保留默认的文件夹，别把主人
+        // 手上的路径清掉（2026-11-28）。
+        if !self.wallpaper_dir.trim().is_empty() {
+            state.wallpaper_dir = self.wallpaper_dir.trim().to_string();
+        }
+        state.wallpaper_file = self.wallpaper_file.clone();
+        state.dark = state.theme == 1 || state.theme == 3;
         if (0.0..=1.0).contains(&self.brightness) {
             state.brightness = self.brightness;
         }
@@ -307,6 +404,7 @@ impl Settings {
                 name: section.name.clone(),
                 entries: section.entries.iter().filter_map(|id| crate::app::Entry::from_id(id)).collect(),
                 icon: crate::icons::Icon::from_id(&section.icon).unwrap_or(crate::icons::Icon::Layers),
+                icon_color: section.icon_color.map(|[r, g, b]| (r, g, b)),
                 collapsed: section.collapsed,
             })
             .collect();

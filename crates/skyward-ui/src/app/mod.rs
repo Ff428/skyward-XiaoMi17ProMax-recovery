@@ -70,12 +70,14 @@ mod update;
 mod wipe;
 mod wlan;
 
+pub use act::*;
 pub use backup::*;
 pub use charging::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
 pub use frame::*;
+pub use home::*;
 pub use home::*;
 pub use install::*;
 pub use kernel_su::*;
@@ -103,6 +105,28 @@ pub enum Screen {
     Decrypt,
     Home,
     Settings,
+    /// 首页排序：一条条拖动/上下调顺序（2026-11-27）。
+    HomeOrder,
+    /// 给分类起名字（新建或改名）。2026-11-27。
+    HomeSection,
+    /// 给分类挑一个图标（全部图标里选）。
+    HomeIcon,
+    /// 给首页的某一条改名（2026-11-27）。
+    EntryName,
+    /// 改首页顶上那个大字（默认是 Skyward）。2026-11-27。
+    HomeTitle,
+    /// 布局导出成文件、从文件导入（2026-11-27）。
+    Layout,
+    /// 挑布局的位置：导出时挑一个目录，导入时挑一个文件（2026-11-27）。
+    LayoutBrowse,
+    /// 自定义强调色（2026-11-28）。
+    Accent,
+    /// 挑一张内置壁纸（2026-11-28）。
+    WallpaperBrowse,
+    /// 填一个壁纸文件夹：里面的图都能当壁纸（2026-11-28）。
+    WallpaperFolder,
+    /// 某一栏自己的页面：栏里条目排序、往里移、移出去、改名删除。
+    HomeSectionView,
     Reboot,
     Wipe,
     /// Mounting and unmounting the slot's partitions.
@@ -120,6 +144,8 @@ pub enum Screen {
     ScreenOff,
     /// Finding a feature or partition by name, typed on the screen's own
     /// keyboard.
+    /// 文件传输：内部存储交给电脑的那一个开关（2026-11-27，首页点进来）。
+    FileTransfer,
     Search,
     Backup,
     /// The backups found, to restore one.
@@ -128,35 +154,17 @@ pub enum Screen {
     RestoreBackup,
     /// Backing up or restoring under way, and how it ended.
     BackupJob,
-    /// 首页排序：一条条拎起来换顺序（2026-11-28）。
-    HomeOrder,
-    /// 给分类起名字（新建或改名）。
-    HomeSection,
-    /// 给分类挑一个图标（全部图标里选）。
-    HomeIcon,
-    /// 给首页的某一条改名。
-    EntryName,
-    /// 改首页顶上那个大字。
-    HomeTitle,
-    /// 布局导出成文件、从文件导入。
-    Layout,
-    /// 挑布局的位置：导出时挑一个目录，导入时挑一个文件。
-    LayoutBrowse,
-    /// 某一栏自己的页面：栏里条目排序、往里移、移出去、改名删除。
-    HomeSectionView,
-    /// 文件传输：内部存储交给电脑的那一个开关（首页点进来）。
-    FileTransfer,
     /// The modules installed for the phone's own system (KernelSU's and
     /// Magisk's), and whether each is switched on.
     Modules,
+    /// 被停用过的系统应用：从这里一键启用（同步自 Ff428，2026-11-28）。
+    StoppedApps,
     /// One module: what it is, and what can be done with it.
     ModuleInfo,
     /// The apps installed in the phone's data partition, newest first.
     DataApps,
     /// 系统分区里的预装应用：只看，不能动。
     SystemApps,
-    /// 被停用过的系统应用：从这里一键启用（2026-11-24 用户要的）。
-    StoppedApps,
     /// One of them: what it is, and a way to take it off.
     DataAppInfo,
     Files,
@@ -384,7 +392,26 @@ pub enum Action {
     /// Try opening the data partition again, after it did not open.
     OpenData,
     Back,
-    Theme { dark: bool },
+    /// 主题：0 亮、1 暗、2 玻璃（2026-11-28）。
+    Theme(u8),
+    /// 把强调色恢复成主题自带的那个。
+    AccentReset,
+    /// 把背景色恢复成主题自带的那个。
+    BackgroundReset,
+    /// 展开/收起主题颜色页的一组颜色卡：0 强调色、1 页面背景、2 磁贴底色
+    /// （2026-11-28）。
+    FoldPalette(usize),
+    /// 磁贴底色回到主题自带的（2026-11-28）。
+    TileReset,
+    /// 挑壁纸：点一张内置的就换上，或者去掉（2026-11-28）。
+    WallpaperPick,
+    /// 改壁纸文件夹那个路径（2026-11-28）。
+    EditWallpaperDir,
+    /// 路径填完了，存下来并去列目录（2026-11-28）。
+    WallpaperDirDone,
+    /// 用文件夹里的第几张（2026-11-28）。
+    WallpaperFile(usize),
+    WallpaperClear,
     Toggle(Switch),
     RebootTarget(usize),
     /// Choose or leave out what the wipe page erases.
@@ -610,21 +637,10 @@ pub enum Action {
     /// Close the list open over the page, choosing nothing.
     CloseChoices,
     /// Ask the update server for the newest system.
-    CheckUpdate,
-    /// Download the newest system's full package, or carry on downloading
-    /// it.
-    Download,
-    StopDownload,
-    /// Install the full package downloaded.
-    InstallDownloaded,
-    /// Ask GitHub for Skyward's newest release.
-    CheckSkyward,
-    /// Download the newest release's build for the phone and write it into
-    /// the recovery partitions.
-    UpdateSkyward,
-    /// Stop downloading the build.
-    StopSkywardUpdate,
-    /// 首页排序页：拎起这一条（再点一次放下）。
+    /// 打开手动 IP 页：地址、掩码、网关、DNS 四个格子。2026-11-27。
+    /// 按页上填的那组地址连（不再问 DHCP）。
+    /// 改回 DHCP。
+    /// 首页排序页：拎起这一条（再点一次放下）。2026-11-27。
     HomePick(Entry),
     /// 把拎着的那条放到这一条之前。
     HomePlace(Entry),
@@ -646,28 +662,26 @@ pub enum Action {
     HomeDeleteSection(usize),
     /// 把某一栏往上/下挪一格。
     HomeShiftSection { at: usize, up: bool },
-    /// 把「其他」在各栏之间往上/下挪一格：它不能删，只能挪。
+    /// 把「其他」在各栏之间往上/下挪一格：它不能删，只能挪（2026-11-27）。
     HomeShiftRest { up: bool },
-    /// 折叠/展开某一栏；以及「其他」。
+    /// 折叠/展开某一栏；以及「其他」；以及全部。
     HomeFoldSection(usize),
     HomeFoldRest,
     /// 名字页的「完成」。
     HomeSectionDone,
-    /// 给首页的某一条改名：进它自己的名字页。
+    /// 给首页的某一条改名：进它自己的名字页。2026-11-27。
     EntryRename(Entry),
     /// 名字页的「完成」，以及改回默认名字。
     EntryNameDone,
     EntryNameReset,
-    /// 改首页顶上那个大字。
+    /// 改首页顶上那个大字（2026-11-27）。
     EditHomeTitle,
     HomeTitleDone,
-    /// 把现在这一份布局写成文件；以及从存储里第几个文件导入。
+    /// 把现在这一份布局写成文件；以及从存储里第几个文件导入（2026-11-27）。
     ExportLayout,
     ImportLayout(usize),
-    /// 删掉存储里的这一份布局（索引见 `State::layouts`）。
-    DeleteLayout(usize),
     /// 挑位置：进导出用的目录浏览、进导入用的文件浏览、上一层、进一层、
-    /// 就在这一层导出、导入这个文件。
+    /// 就在这一层导出、导入这个文件（2026-11-27）。
     LayoutBrowseExport,
     LayoutBrowseImport,
     LayoutUp,
@@ -676,8 +690,26 @@ pub enum Action {
     LayoutPick(usize),
     /// 挑中第几个图标（`icons::ALL` 的下标）。
     HomePickIcon(usize),
+    /// 给栏目图标挑一个预设色，或用主题自带的（2026-11-28）。
+    HomePickIconColor(Option<(u8, u8, u8)>),
     /// 首页恢复默认（分类清空、条目回默认顺序）。
     HomeReset,
+    CheckUpdate,
+    /// Download the newest system's full package, or carry on downloading
+    /// it.
+    Download,
+    StopDownload,
+    /// Install the full package downloaded.
+    InstallDownloaded,
+    /// Ask GitHub for Skyward's newest release.
+    CheckSkyward,
+    /// Download the newest release's build for the phone and write it into
+    /// the recovery partitions.
+    UpdateSkyward,
+    /// Stop downloading the build.
+    StopSkywardUpdate,
+    /// 删掉存储里的这一份布局（索引见 `State::layouts`）。
+    DeleteLayout(usize),
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -737,6 +769,9 @@ pub enum Effect {
     Sideload,
     /// Start installing the file at this path from the top of a place,
     /// telling how it goes as [`Effect::Sideload`] does.
+    /// 把 `from` 这个目录（或文件）里的安装包导到内部存储，起名 `name`
+    /// （同步自 Ff428，2026-11-28）。
+    ExportApk { from: String, name: String },
     InstallFile(Place, String),
     /// Start installing the file at this full path, opened in the file
     /// manager, telling how it goes as [`Effect::Sideload`] does.
@@ -801,9 +836,6 @@ pub enum Effect {
     ReadSystemApps,
     /// Take the app in this `/data/app` folder off, package and folder.
     DataAppRemove(String, String),
-    /// Copy the system app's package at `from` into internal storage, under
-    /// this name, telling how it went with [`App::report`].
-    ExportApk { from: String, name: String },
     /// 读系统应用的停用/启用状态（系统启动后由它自己写回），写进
     /// [`App::set_app_disabled`]。
     ReadAppStates,
@@ -916,6 +948,10 @@ pub enum Effect {
     /// folder of their own in internal storage or the temporary folder,
     /// saying where with [`App::report`].
     ExportLogs { recovery: bool, kernel: bool, storage: bool },
+    /// 把选中的内置壁纸按屏幕大小算出来（2026-11-28）。
+    ReadWallpaper,
+    /// 列一遍主人指定的壁纸文件夹里的图（2026-11-28）。
+    ListWallpapers,
     /// Back up the parts ticked, by their place in [`BACKUP_PARTS`], into
     /// a folder of their own in `place`, telling how it goes with
     /// [`App::backup_started`], [`App::backup_plan`], [`App::backup_at`]
@@ -969,6 +1005,7 @@ pub enum Effect {
     /// 把记住的那一张从名单里删掉（密码一起）。
     ForgetKept { ssid: Vec<u8> },
     LeaveWlan,
+    /// 改回 DHCP。
     /// Ask the update server for the newest system, telling what it
     /// answered with [`App::update_checked`].
     CheckUpdate,
@@ -1781,12 +1818,13 @@ pub struct App {
     /// The current page's large and bar titles, for their words and the
     /// theme, with their blurred versions as they are needed. A page can
     /// change its title in place, as work on files does once it ends.
-    titles: Option<((std::borrow::Cow<'static, str>, bool), Blurs, Blurs)>,
+    titles: Option<((std::borrow::Cow<'static, str>, u8), Blurs, Blurs)>,
     /// The icon and words of the current page's folding search bar, for
     /// its words and the theme.
     search_words: Option<((&'static str, bool), Canvas)>,
     /// The `<` chip for the theme (dark or not), and where it goes.
     chip: Option<(bool, Canvas, i32, i32)>,
+    /// 拖着一条排序时手指最后落在哪（屏幕坐标），松手要用它。
     /// The chip behind the round button at the right end of the bar, as
     /// for `<`.
     button_chip: Option<(bool, Canvas, i32, i32)>,
@@ -2030,12 +2068,90 @@ impl App {
         self.corners = radius;
     }
 
+    /// 面板的宽高，像素（2026-11-28）。
+    pub fn panel_size(&self) -> (u32, u32) {
+        (self.w, self.h)
+    }
+
     pub fn theme(&self) -> Theme {
-        if self.state.dark {
-            Theme::dark(self.w, self.h, self.px_per_dp)
-        } else {
-            Theme::light(self.w, self.h, self.px_per_dp)
+        let mut theme = match self.state.theme {
+            1 => Theme::dark(self.w, self.h, self.px_per_dp),
+            2 => Theme::glass(self.w, self.h, self.px_per_dp),
+            3 => Theme::dusk(self.w, self.h, self.px_per_dp),
+            _ => Theme::light(self.w, self.h, self.px_per_dp),
+        };
+        // 主人自己起的颜色盖在主题自带的强调色上；只换这一个色，其余
+        // 底色、文字、卡片都还按主题来（2026-11-28）。
+        if let Some((r, g, b)) = self.state.accent {
+            theme.pal.accent = crate::color::Rgba::rgb(r, g, b);
+            theme.pal.badge = crate::color::Rgba::rgb(r, g, b).with_alpha(38);
         }
+        // 底色换掉后，卡片与墨色跟着按亮度重算：底色深了用浅字、卡片提亮；
+        // 底色浅了用深字、卡片压暗一点，否则字和卡片都会糊在背景里
+        // （2026-11-28）。自定义底色与壁纸走同一条路。
+        if let Some((r, g, b)) = self.state.background {
+            Self::recolour(&mut theme, crate::color::Rgba::rgb(r, g, b));
+        }
+        // 壁纸：底下铺图，上面盖一层主人自己定厚薄的前景。页面自己不留底色，
+        // 大标题、分区名、主题名这些直接画在页面上的字压的就是「壁纸 + 前景」
+        // 这一层，所以墨色与卡片都按这一层的实际颜色重算——浅色、柔光压在
+        // 深壁纸上也不会糊（2026-11-28 真机截图）。
+        if let Some(paper) = self.state.wallpaper_paper.as_ref() {
+            let fg = self.state.foreground.clamp(0.0, 1.0);
+            let under = crate::wallpaper::shade_of(paper, self.state.wallpaper_dim);
+            let base = theme.pal.bg;
+            let page = crate::color::mix(under, base, fg);
+            theme.veil = base.with_alpha((fg * 255.0).round() as u8);
+            Self::recolour(&mut theme, page);
+            // 页面这一层不留底色：图与薄纱已经铺在 `compose` 那一层上了。
+            theme.pal.bg = theme.pal.bg.with_alpha(0);
+            // 卡片跟着前景一起透，字照样压得住。
+            let c = theme.pal.card;
+            theme.pal.card = crate::color::Rgba { r: c.r, g: c.g, b: c.b, a: (fg * 255.0).round() as u8 };
+            let q = theme.pal.search;
+            theme.pal.search = crate::color::Rgba { r: q.r, g: q.g, b: q.b, a: (fg * 230.0).round() as u8 };
+        }
+        theme
+    }
+
+    /// 底色换成 `bg` 之后，卡片与墨色都按它的明暗重算：底色深了用浅字、卡片
+    /// 提亮；底色浅了用深字、卡片压白。自定义底色与壁纸压出来的那层底色走
+    /// 的是同一条路（2026-11-28）。
+    fn recolour(theme: &mut Theme, bg: crate::color::Rgba) {
+        theme.pal.bg = bg;
+        theme.hero.card = crate::color::mix(bg, theme.pal.card, 0.75);
+        let deep = crate::color::ink_on(bg) == crate::color::Rgba::rgb(250, 250, 255);
+        theme.pal.card = if deep {
+            crate::color::mix(bg, crate::color::Rgba::rgb(255, 255, 255), 0.10)
+        } else {
+            crate::color::mix(bg, crate::color::Rgba::rgb(255, 255, 255), 0.85)
+        };
+        let ink = crate::color::ink_on(bg);
+        theme.pal.text = ink;
+        theme.pal.info = crate::color::mix(ink, bg, 0.25);
+        theme.pal.subtitle = crate::color::mix(ink, bg, 0.45);
+        theme.pal.value = crate::color::mix(ink, bg, 0.55);
+        theme.pal.section = crate::color::mix(ink, bg, 0.5);
+        theme.pal.chevron = crate::color::mix(ink, bg, 0.6);
+        theme.pal.search = crate::color::mix(bg, ink, 0.08);
+        theme.pal.track = crate::color::mix(bg, ink, 0.10);
+        theme.pal.switch_off = crate::color::mix(bg, ink, 0.14);
+        theme.pal.outline = crate::color::mix(ink, bg, 0.3);
+        theme.pal.spec_label = crate::color::mix(ink, bg, 0.45);
+        theme.pal.mono_icon = crate::color::mix(ink, bg, 0.5);
+        theme.pal.round = crate::color::mix(bg, ink, 0.06);
+        theme.pal.round_mark = crate::color::mix(ink, bg, 0.5);
+        theme.pal.updown = crate::color::mix(bg, ink, 0.16);
+        theme.pal.popup = crate::color::mix(bg, crate::color::Rgba::rgb(255, 255, 255), 0.9);
+        theme.pal.avatar = crate::color::mix(bg, ink, 0.12);
+        theme.pal.avatar_glyph = crate::color::mix(ink, bg, 0.2);
+        theme.pal.status = ink;
+        theme.pal.row_press = ink.with_alpha(30);
+        theme.pal.button_press = ink.with_alpha(26);
+        theme.hero.title = ink;
+        theme.hero.version = ink.with_alpha(153);
+        theme.hero.value = crate::color::mix(ink, bg, 0.55);
+        theme.hero.chevron = crate::color::mix(ink, bg, 0.6);
     }
 
     /// Whether a download asked for on the download page is under way, which
@@ -2044,17 +2160,17 @@ impl App {
         matches!(self.state.fetch, Fetch::Running { .. })
     }
 
-    pub fn screen(&self) -> Screen {
-        self.top().0
-    }
-
-    /// 首页顶上那个大字：主人起过名字就用它，没起就是页面自带的。
+    /// 首页顶上那个大字：主人起过名字就用它，没起就是页面自带的（2026-11-27）。
     pub fn home_title(&self) -> &str {
         if self.state.home_title.is_empty() {
             crate::pages::HOME_TITLE
         } else {
             &self.state.home_title
         }
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.top().0
     }
 
     fn top(&self) -> &(Screen, f32, Focus) {
@@ -2106,8 +2222,13 @@ impl App {
     /// panel should dim or go off.
     pub fn deadline(&self, now: u64) -> Option<u64> {
         let sliding = matches!(self.button, Some((_, Press::Slide { .. }))) && self.state.confirm < 1.0;
+        // 手指按在滑杆上时每帧都要重画：只标脏不排帧的话，主循环会一直等到
+        // 下一个触摸事件才画，滑杆看着就是「跟一下、停一下」
+        // （2026-11-28 真机反馈）。
+        let dragging_slider = matches!(self.drag, Drag::Slider(..));
         let moving = self.display_on
-            && (self.fling.is_some()
+            && (dragging_slider
+                || self.fling.is_some()
                 || self.glide.is_some()
                 || self.bounce.is_some()
                 || self.seek.is_some()
@@ -2143,7 +2264,7 @@ impl App {
             return Some(now + 16);
         }
         let held = match self.drag {
-            Drag::Press { action: Some(Action::OpenEntry(_)), at, .. } => Some(at + LONG_PRESS_MS),
+            Drag::Press { action: Some(Action::OpenEntry(_) | Action::HomePick(_)), at, .. } => Some(at + LONG_PRESS_MS),
             // 排序页上按住一条，够久就拎起来拖着走。
             Drag::Press { action: Some(Action::HomePick(_)), at, .. } => Some(at + LONG_PRESS_MS),
             _ => None,
@@ -2437,6 +2558,28 @@ impl App {
             }
         if self.chord.is_some_and(|(_, at)| now >= at + CHORD_MS) {
             fx.extend(self.let_chord_go(now));
+        }
+        // 排序页上按住一条：拎起来，之后跟着手指上下走（同步自 Ff428，
+        // 2026-11-28）。
+        if let Drag::Press { action: Some(Action::HomePick(entry)), at, .. } = self.drag
+            && now >= at + LONG_PRESS_MS
+        {
+            match self.lift_entry(entry) {
+                Some(lifted) => {
+                    // 刚拎起来时先不画浮动卡：这一行还在原位，一出现就少一行，
+                    // 下面的行会「跳」一下。等第一次真的移动了再画。
+                    self.drag = Drag::EntryDrag(lifted);
+                    fx.push(Effect::Haptic);
+                    self.refresh();
+                }
+                None => self.drag = Drag::Held,
+            }
+        }
+        // 那一栏滑回自己的位置：每帧收一半，收到看不清就停。
+        if let Some((slot, slide)) = self.state.home_slide {
+            let next = slide * 0.42;
+            self.state.home_slide = if next.abs() < 0.08 { None } else { Some((slot, next)) };
+            self.refresh();
         }
         // An entry of the file manager held long enough, under a finger or
         // the power key, opens what can be done with it, a folder as much as
@@ -2871,6 +3014,14 @@ impl App {
         home::upgrade(&mut self.state);
         // 「首页分类展开」关掉：不用记，每次起来都是全折起（2026-11-28 用户的
         // 意思：开着才按上次的来，关掉就一律收起）。
+        if !self.state.home_keep_open {
+            for section in &mut self.state.home_sections {
+                section.collapsed = true;
+            }
+            self.state.home_rest_collapsed = true;
+        }
+        // 「首页分类展开」关掉：不用记，每次起来都是全折起（同步自 Ff428，
+        // 2026-11-28。开着才按上次的来）。
         if !self.state.home_keep_open {
             for section in &mut self.state.home_sections {
                 section.collapsed = true;

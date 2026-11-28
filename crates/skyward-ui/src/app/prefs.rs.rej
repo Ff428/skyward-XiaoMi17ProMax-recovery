@@ -1,0 +1,447 @@
+--- crates/skyward-ui/src/app/prefs.rs
++++ crates/skyward-ui/src/app/prefs.rs
+@@ -738,28 +994,416 @@ mod tests {
+     #[test]
+     fn the_file_transfer_switch_has_the_runtime_follow_it() {
+         let (f, i) = (fonts(), info());
+-        let mut app = App::new(Screen::Settings, W, H, PPD);
++        // 文件传输在首页是一条「点进去」的条目，开关在它自己的页上（2026-11-27）。
++        let mut app = App::new(Screen::Home, W, H, PPD);
+         assert!(app.state.file_transfer, "on until turned off");
+-        let (_, y) = spot(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer));
+-        if y > H as f32 * 0.9 {
+-            scroll_to(&mut app, &f, y - H as f32 * 0.8, 0);
+-        }
+-        assert_eq!(tap_at(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer), 2000), [Effect::FileTransfer(false)]);
++        tap(&mut app, &f, &i, Action::Open(Screen::FileTransfer));
++        assert_eq!(app.screen(), Screen::FileTransfer, "the entry opens its own page");
++        let tap_switch = |app: &mut App, now: u64| -> Vec<Effect> {
++            let fr = app.frame(&f, &i);
++            let hit = fr
++                .hits
++                .iter()
++                .find(|h| h.action == Action::Toggle(Switch::FileTransfer))
++                .expect("the switch is on the file transfer page");
++            let (x, y) = hit.rect.centre();
++            let mut fx = app.touch(Touch::Down(x, y), &f, now);
++            fx.extend(app.touch(Touch::Up, &f, now));
++            fx
++        };
++        assert_eq!(tap_switch(&mut app, 2000), [Effect::FileTransfer(false)]);
+         assert!(!app.state.file_transfer);
+-        assert_eq!(tap_at(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer), 3000), [Effect::FileTransfer(true)]);
++        assert_eq!(tap_switch(&mut app, 3000), [Effect::FileTransfer(true)]);
+         app.file_transfer_failed(false, "无法开启文件传输", 4000);
+         assert!(!app.state.file_transfer, "the switch shows how it stands");
+     }
+ 
++    #[test]
++    fn an_entry_can_wear_a_name_of_its_own() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::HomeOrder, W, H, PPD);
++        // 排序页每一条右边有铅笔，点它进名字页（2026-11-27）。
++        tap(&mut app, &f, &i, Action::EntryRename(Entry::FileTransfer));
++        assert_eq!(app.screen(), Screen::EntryName);
++        assert_eq!(app.state.entry_name, "", "no name of its own yet");
++        app.state.entry_name = "手机互传".into();
++        tap(&mut app, &f, &i, Action::Type(Cap::Enter));
++        assert_eq!(app.screen(), Screen::HomeOrder, "saving goes back to where it came from");
++        assert_eq!(app.state.entry_names.get("file_transfer").map(String::as_str), Some("手机互传"));
++        assert_eq!(
++            Entry::FileTransfer.shown(app.state.lang, &app.state.entry_names),
++            "手机互传",
++            "the home page wears the new name"
++        );
++        // 设置里也留得住，下次开机还是这个名字。
++        let kept = crate::settings::Settings::of(&app.state);
++        assert_eq!(kept.entry_names.get("file_transfer").map(String::as_str), Some("手机互传"));
++        // 再进去，框里就是它现在穿的名字；清空保存就回到自己的名字。
++        tap(&mut app, &f, &i, Action::EntryRename(Entry::FileTransfer));
++        assert_eq!(app.state.entry_name, "手机互传", "the field starts at the name it wears");
++        app.state.entry_name.clear();
++        tap(&mut app, &f, &i, Action::Type(Cap::Enter));
++        assert!(!app.state.entry_names.contains_key("file_transfer"), "empty goes back to its own name");
++        // 名字页上点输入框不会把界面停掉：那里的 TypeInto 没有格可指（2026-11-27 的闪退）。
++        tap(&mut app, &f, &i, Action::EntryRename(Entry::FileTransfer));
++        tap(&mut app, &f, &i, Action::TypeInto(Field::Name));
++        assert_eq!(app.screen(), Screen::EntryName, "tapping the field keeps the page");
++        app.state.entry_name = "手机互传".into();
++        tap(&mut app, &f, &i, Action::Type(Cap::Enter));
++        assert_eq!(app.state.entry_names.get("file_transfer").map(String::as_str), Some("手机互传"));
++        // 恢复默认把名字也清掉。
++        tap(&mut app, &f, &i, Action::HomeReset);
++        assert!(app.state.entry_names.is_empty(), "restoring the defaults clears the names too");
++    }
++
++    #[test]
++    fn the_others_section_moves_but_is_never_removed() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::HomeOrder, W, H, PPD);
++        // 两栏：才有东西可越过。
++        app.state.home_sections = vec![
++            crate::app::Section { name: "甲".into(), entries: vec![Entry::Files], icon: crate::icons::Icon::Layers, icon_color: None, collapsed: false },
++            crate::app::Section { name: "乙".into(), entries: vec![Entry::Modules], icon: crate::icons::Icon::Layers, icon_color: None, collapsed: false },
++        ];
++        app.state.home_rest.retain(|entry| !matches!(entry, Entry::Files | Entry::Modules));
++        let n = app.state.home_sections.len();
++        assert_eq!(n, 2);
++        assert_eq!(app.state.home_rest_at, None, "默认在末尾");
++        tap(&mut app, &f, &i, Action::HomeShiftRest { up: true });
++        assert_eq!(app.state.home_rest_at, Some(n - 1), "上移一格");
++        for _ in 0..n {
++            tap(&mut app, &f, &i, Action::HomeShiftRest { up: true });
++        }
++        assert_eq!(app.state.home_rest_at, Some(0), "挪到最前就停住");
++        for _ in 0..n + 1 {
++            tap(&mut app, &f, &i, Action::HomeShiftRest { up: false });
++        }
++        assert_eq!(app.state.home_rest_at, None, "再往下就回到末尾");
++        // 排序页上有它的改名与上下移，删除钮只属于分类。
++        let acts: Vec<Action> = app.frame(&f, &i).hits.iter().map(|h| h.action).collect();
++        assert!(acts.contains(&Action::HomeShiftRest { up: true }), "有上移");
++        assert!(acts.contains(&Action::HomeShiftRest { up: false }), "有下移");
++        assert!(acts.contains(&Action::HomeRenameRest), "有改名");
++        let deletes = acts.iter().filter(|a| matches!(a, Action::HomeDeleteSection(_))).count();
++        assert_eq!(deletes, n, "删除钮只有分类才有，兜底的那一栏没有");
++        // 位置留在设置里。
++        app.state.home_rest_at = Some(1);
++        assert_eq!(crate::settings::Settings::of(&app.state).home_rest_at, Some(1));
++        // 删掉排在它前面的那一栏，它的位置跟着往前一格。
++        tap(&mut app, &f, &i, Action::HomeDeleteSection(0));
++        assert_eq!(app.state.home_rest_at, Some(0), "删掉排在前面的那一栏，它的位置跟着往前一格");
++    }
++
++    #[test]
++    fn removing_a_section_hands_its_entries_back_to_the_others() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::HomeOrder, W, H, PPD);
++        app.state.home_sections = vec![crate::app::Section {
++            name: "甲".into(),
++            entries: vec![Entry::Files, Entry::Modules],
++            icon: crate::icons::Icon::Layers,
++            icon_color: None,
++            collapsed: false,
++        }];
++        app.state.home_rest.retain(|entry| !matches!(entry, Entry::Files | Entry::Modules));
++        let before = app.state.home_rest.len();
++        tap(&mut app, &f, &i, Action::HomeDeleteSection(0));
++        assert!(app.state.home_sections.is_empty(), "the section is gone");
++        assert_eq!(
++            &app.state.home_rest[before..],
++            &[Entry::Files, Entry::Modules],
++            "the entries it held land at the end of Others, in the order they had"
++        );
++        // 每一条都还在，一个也没丢：分类里的、置顶里的、「其他」里的加起来正好是全部。
++        let mut all: Vec<Entry> = app.state.home_rest.clone();
++        all.extend(app.state.home_top.iter().copied());
++        for section in &app.state.home_sections {
++            all.extend(section.entries.iter().copied());
++        }
++        for entry in crate::app::home::default_rest() {
++            assert!(all.contains(&entry), "{entry:?} is nowhere");
++        }
++    }
++
++    #[test]
++    fn the_home_title_can_be_the_owners_own() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Home, W, H, PPD);
++        assert_eq!(app.home_title(), crate::pages::HOME_TITLE, "默认还是 Skyward");
++        assert_eq!(app.frame(&f, &i).title, crate::pages::HOME_TITLE);
++        // 起个名字，首页顶上那个大字就换成它；设置里也留住。
++        app.state.home_title = "槑的小天地".into();
++        app.refresh();
++        assert_eq!(app.home_title(), "槑的小天地");
++        assert_eq!(app.frame(&f, &i).title, "槑的小天地");
++        assert_eq!(crate::settings::Settings::of(&app.state).home_title, "槑的小天地");
++        // 空着就是回 Skyward。
++        app.state.home_title.clear();
++        assert_eq!(app.home_title(), crate::pages::HOME_TITLE);
++        // 入口在排序页，和「新建分类」「恢复默认」并排。
++        let mut order = App::new(Screen::HomeOrder, W, H, PPD);
++        let acts: Vec<Action> = order.frame(&f, &i).hits.iter().map(|h| h.action).collect();
++        assert!(acts.contains(&Action::EditHomeTitle), "排序页上有「首页标题」");
++        // 恢复默认把它一起清掉。
++        order.state.home_title = "槑".into();
++        tap(&mut order, &f, &i, Action::HomeReset);
++        assert!(order.state.home_title.is_empty(), "恢复默认连首页标题一起清");
++    }
++
++    /// 首页每一条都点得开、开出来那页画得出来：漏配页面或漏配输入框会在这里红
++    /// （0.0.163 的闪退就是这样漏掉的）。2026-11-27。
++    #[test]
++    fn every_home_entry_opens_a_page_that_draws() {
++        let (f, i) = (fonts(), info());
++        for entry in crate::app::default_rest() {
++            let mut app = App::new(Screen::Home, W, H, PPD);
++            if !app.state.offers(entry.screen()) {
++                // 这台手机没有的入口（WLAN、第二系统、版本更新）首页不摆，也就点不到。
++                continue;
++            }
++            let action = entry.action();
++            tap(&mut app, &f, &i, action);
++            if matches!(action, Action::FilesOtg) {
++                // 「U 盘管理」没插盘就不换页：只要求点得动。
++                continue;
++            }
++            let expected = match action {
++                Action::Open(screen) => screen,
++                _ => entry.screen(),
++            };
++            assert_eq!(app.screen(), expected, "{entry:?} 打开它自己那页");
++            let frame = app.frame(&f, &i);
++            assert!(frame.canvas.h > 0, "{entry:?} 那页画得出来");
++        }
++    }
++
++    #[test]
++    fn a_renamed_feature_is_found_by_its_own_name() {
++        let mut names = std::collections::BTreeMap::new();
++        names.insert("files".to_string(), "我的文件".to_string());
++        let found = crate::search::find("我的文件", crate::lang::Lang::Hans, &names);
++        assert_eq!(found.first().map(|entry| entry.screen), Some(Screen::Files), "搜新名字找得到");
++        assert_eq!(crate::search::home_name(Screen::Files, &names), Some("我的文件"), "列出来也用新名字");
++        assert_eq!(crate::search::home_name(Screen::Files, &Default::default()), None, "没改过就没有");
++        // 老名字照旧搜得到。
++        assert!(!crate::search::find("文件管理", crate::lang::Lang::Hans, &names).is_empty());
++    }
++
++    /// 布局的导出与导入都能自己挑位置（2026-11-27）。
++    #[test]
++    fn the_layout_pages_can_be_given_a_place() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Layout, W, H, PPD);
++        // 导出：从内部存储开始挑，这一层就能写。
++        tap(&mut app, &f, &i, Action::LayoutBrowseExport);
++        assert_eq!(app.screen(), Screen::LayoutBrowse);
++        assert!(app.state.layout_exporting, "这是在挑导出的目录");
++        assert_eq!(app.state.layout_dir.path, "/sdcard");
++        assert_eq!(
++            tap(&mut app, &f, &i, Action::LayoutExportHere),
++            vec![Effect::ExportLayoutTo { path: "/sdcard".into() }],
++            "就在这一层写"
++        );
++        // 导入：从布局文件夹开始挑，列的是 .json（先退回布局备份那一页）。
++        tap_back(&mut app, &f, &i, 0);
++        assert_eq!(app.screen(), Screen::Layout);
++        tap(&mut app, &f, &i, Action::LayoutBrowseImport);
++        assert_eq!(app.screen(), Screen::LayoutBrowse);
++        assert!(!app.state.layout_exporting, "这是在挑要导入的文件");
++        assert_eq!(app.state.layout_dir.path, "/sdcard/Skyward");
++        // 根上的「上一层」不动。
++        app.state.layout_dir = crate::app::Folder::new("/");
++        assert!(app.act(Action::LayoutUp, 0).is_empty(), "根上没有上一层");
++    }
++
+     #[test]
+     fn theme_previews_switch_the_theme() {
+         let (f, i) = (fonts(), info());
+         let mut app = App::new(Screen::Settings, W, H, PPD);
+-        tap(&mut app, &f, &i, Action::Theme { dark: true });
++        tap(&mut app, &f, &i, Action::Theme(1));
++        assert_eq!(app.state.theme, 1);
+         assert!(app.state.dark);
+         assert!(app.theme().dark);
+-        tap(&mut app, &f, &i, Action::Theme { dark: false });
++        tap(&mut app, &f, &i, Action::Theme(2));
++        assert_eq!(app.state.theme, 2);
++        assert!(!app.state.dark, "柔光也是亮底");
++        assert!(!app.theme().dark);
++        assert_eq!(app.theme().id(), 2, "柔光有自己的调色板");
++        tap(&mut app, &f, &i, Action::Theme(3));
++        assert_eq!(app.state.theme, 3);
++        assert!(app.state.dark, "暗光是暗底");
++        assert!(app.theme().dark);
++        assert_eq!(app.theme().id(), 3, "暗光是第四套调色板");
++        assert_eq!(crate::settings::Settings::of(&app.state).dark, true, "暗光写进文件也是暗底");
++        tap(&mut app, &f, &i, Action::Theme(0));
++        assert_eq!(app.state.theme, 0);
+         assert!(!app.state.dark);
++        // 点一个主题就是「用这一套配色」：自定义的主色与背景色都清掉。
++        app.state.accent = Some((10, 200, 90));
++        app.state.background = Some((20, 20, 30));
++        // 设置文件里存的是主题号；老文件没有这个键，按 dark 推。
++        assert_eq!(crate::settings::Settings::of(&app.state).theme, Some(0));
++        // 点一个主题就是「用这一套配色」：自定义的主色与背景色都清掉。
++        app.state.accent = Some((10, 200, 90));
++        app.state.background = Some((20, 20, 30));
++        tap(&mut app, &f, &i, Action::Theme(2));
++        assert_eq!(app.state.theme, 2);
++        assert_eq!(app.state.accent, None, "点主题后回到它自带的主色");
++        assert_eq!(app.state.background, None, "背景色也回到它自带的");
++        let old = crate::settings::Settings::read("{\"dark\": true}").expect("reads");
++        assert_eq!(old.theme, None);
++        let mut back = App::new(Screen::Settings, W, H, PPD);
++        old.apply(&mut back.state);
++        assert_eq!(back.state.theme, 1, "老设置文件的 dark=true 就是暗主题");
++    }
++
++    #[test]
++    fn the_owner_can_pick_an_accent_colour() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Accent, W, H, PPD);
++        // 三组颜色卡默认是收起的，这些用例要拨滑杆，先全展开（2026-11-28）。
++        app.state.palette_open = [true; 4];
++        app.refresh();
++        let default = app.theme().pal.accent;
++        assert_eq!(app.state.accent, None, "没起就用主题自带的");
++        // 拨红那一根。
++        let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Slider(Slider::AccentRed)).unwrap().rect;
++        let x = track.x + track.w * 0.8;
++        let y = track.centre().1 - app.top().1;
++        app.touch(Touch::Down(x, y), &f, 0);
++        app.touch(Touch::Up, &f, 0);
++        let (r, g, b) = app.state.accent.expect("拨过就有了自己的颜色");
++        assert!(r > 180, "红拨到八成：{r}");
++        assert_eq!(app.theme().pal.accent, crate::color::Rgba::rgb(r, g, b));
++        assert_ne!(app.theme().pal.accent, default, "确实换了主色");
++        // 设置文件里留得住，恢复默认就清掉。
++        let kept = crate::settings::Settings::of(&app.state);
++        assert_eq!(kept.accent, Some([r, g, b]));
++        tap(&mut app, &f, &i, Action::AccentReset);
++        assert_eq!(app.state.accent, None);
++        assert_eq!(app.theme().pal.accent, default);
++    }
++
++    #[test]
++    fn a_section_icon_can_have_its_own_colour() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Home, W, H, PPD);
++        app.state.home_sections.push(crate::app::Section {
++            name: "甲".into(),
++            entries: vec![Entry::Files],
++            icon: crate::icons::Icon::Layers,
++            icon_color: Some((226, 92, 78)),
++            collapsed: false,
++        });
++        let kept = crate::settings::Settings::of(&app.state);
++        assert_eq!(kept.home_sections[0].icon_color, Some([226, 92, 78]), "颜色写进设置");
++        // 布局备份也要带上。
++        let layout = crate::layout::Layout::of(&app.state);
++        assert_eq!(layout.home_sections[0].icon_color, Some([226, 92, 78]));
++        let text = layout.to_json();
++        let mut back = State::default();
++        crate::layout::Layout::from_json(&text).expect("reads").apply(&mut back);
++        assert_eq!(back.home_sections[0].icon_color, Some((226, 92, 78)), "导出再导入还在");
++        // 图标页有颜色命中，点一个就改。
++        let mut pick = App::new(Screen::HomeIcon, W, H, PPD);
++        pick.act(Action::HomePickIconColor(Some((60, 178, 128))), 0);
++        assert_eq!(pick.state.section_icon_color, Some((60, 178, 128)));
++    }
++
++    #[test]
++    fn the_background_can_be_the_owners_own_and_the_ink_follows_it() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Accent, W, H, PPD);
++        // 三组颜色卡默认是收起的，这些用例要拨滑杆，先全展开（2026-11-28）。
++        app.state.palette_open = [true; 4];
++        app.refresh();
++        let was = app.theme().pal.bg;
++        assert_eq!(app.state.background, None, "没起就用主题自带的");
++        // 三个分量都拨到很低，才是真正的深底。
++        for which in [Slider::BackRed, Slider::BackGreen, Slider::BackBlue] {
++            let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Slider(which)).unwrap().rect;
++            let x = track.x + track.w * 0.04;
++            let y = track.centre().1 - app.top().1;
++            app.touch(Touch::Down(x, y), &f, 0);
++            app.touch(Touch::Up, &f, 0);
++        }
++        let bg = app.state.background.expect("拨过就有了自己的背景");
++        assert_ne!(app.theme().pal.bg, was, "底色换了");
++        assert_eq!((app.theme().pal.bg.r, app.theme().pal.bg.g, app.theme().pal.bg.b), bg);
++        // 底色深了，字要浅：否则看不见。
++        let ink = app.theme().pal.text;
++        let light = u32::from(ink.r) + u32::from(ink.g) + u32::from(ink.b);
++        assert!(light > 600, "深底上用的是浅字：{light}");
++        // 设置文件留得住，恢复默认清掉。
++        assert_eq!(crate::settings::Settings::of(&app.state).background, Some([bg.0, bg.1, bg.2]));
++        tap(&mut app, &f, &i, Action::BackgroundReset);
++        assert_eq!(app.state.background, None);
++        assert_eq!(app.theme().pal.bg, was);
++    }
++
++    /// 浅色的强调色下，压在它上面的图标、开关旋钮、滑杆旋钮都要换深色，
++    /// 否则白压白什么都看不见（2026-11-28）。
++    #[test]
++    fn a_pale_accent_gets_dark_marks_on_it() {
++        let mut state = State::default();
++        state.accent = Some((245, 222, 60)); // 亮黄
++        let app = App { state, ..App::new(Screen::Home, W, H, PPD) };
++        let t = app.theme();
++        let ink = crate::color::ink_on(t.pal.accent);
++        let dark = u32::from(ink.r) + u32::from(ink.g) + u32::from(ink.b) < 200;
++        assert!(dark, "亮黄上用的是深色墨");
++        // 深色强调色则相反。
++        let mut state = State::default();
++        state.accent = Some((30, 40, 120));
++        let app = App { state, ..App::new(Screen::Home, W, H, PPD) };
++        let ink = crate::color::ink_on(app.theme().pal.accent);
++        let light = u32::from(ink.r) + u32::from(ink.g) + u32::from(ink.b) > 600;
++        assert!(light, "深蓝上用的是浅色墨");
++    }
++
++    /// 手指按在滑杆上时，主循环必须每帧重画；否则要等下一个触摸事件，
++    /// 滑杆看着就是「跟一下、停一下」（2026-11-28 真机反馈）。
++    #[test]
++    fn a_finger_on_a_slider_asks_for_a_frame_every_time() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Accent, W, H, PPD);
++        // 三组颜色卡默认是收起的，这些用例要拨滑杆，先全展开（2026-11-28）。
++        app.state.palette_open = [true; 4];
++        app.refresh();
++        let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Slider(Slider::AccentRed)).unwrap().rect;
++        let y = track.centre().1 - app.top().1;
++        app.touch(Touch::Down(track.x + track.w * 0.3, y), &f, 1000);
++        assert_eq!(app.deadline(1000), Some(0), "按住滑杆时立刻要下一帧");
++        app.touch(Touch::Move(track.x + track.w * 0.6, y), &f, 1016);
++        assert_eq!(app.deadline(1016), Some(0), "拖动中同样每帧都要");
++        app.touch(Touch::Up, &f, 1032);
++        assert_ne!(app.deadline(1032), Some(0), "松手后不再逼着每帧画");
++    }
++
++    /// 拖颜色滑杆必须把缓存帧丢掉：只标 dirty 的话 `compose` 会复用旧帧，
++    /// 画面根本不更新（2026-11-28 真机：颜色滑杆看着不跟手）。
++    #[test]
++    fn a_colour_slider_throws_the_cached_frame_away() {
++        let (f, i) = (fonts(), info());
++        let mut app = App::new(Screen::Accent, W, H, PPD);
++        // 三组颜色卡默认是收起的，这些用例要拨滑杆，先全展开（2026-11-28）。
++        app.state.palette_open = [true; 4];
++        app.refresh();
++        app.frame(&f, &i); // 先把帧画出来、缓存住
++        let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Slider(Slider::BackRed)).unwrap().rect;
++        let y = track.centre().1 - app.top().1;
++        let before = app.theme().pal.bg;
++        app.touch(Touch::Down(track.x + track.w * 0.1, y), &f, 1000);
++        app.touch(Touch::Up, &f, 1016);
++        assert_ne!(app.theme().pal.bg, before, "底色变了");
++        // 再取一帧：必须按新颜色重画，不能还是旧的那张。
++        let after = app.frame(&f, &i);
++        assert!(after.canvas.h > 0);
++        assert_eq!(
++            (app.theme().pal.bg.r, app.theme().pal.bg.g, app.theme().pal.bg.b),
++            app.state.background.expect("拨过就有自己的背景"),
++            "主题跟着新底色走"
++        );
+     }
+ 
+     #[test]
+@@ -807,7 +1451,7 @@ mod tests {
+         assert_eq!(app.frame(&f, &i).title, "語言");
+         tap_back(&mut app, &f, &i, 0);
+         app.tick(1000);
+-        assert_eq!((app.screen(), app.frame(&f, &i).title), (Screen::Settings, "選項設定"), "and so does the page gone back to");
++        assert_eq!((app.screen(), app.frame(&f, &i).title.as_ref().to_owned()), (Screen::Settings, "選項設定".to_owned()), "and so does the page gone back to");
+         app.set_mounts(Ok(vec![MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: vec!["qseecomd".into()] }]));
+         tap(&mut app, &f, &i, Action::Open(Screen::Language));
+         tap(&mut app, &f, &i, Action::Language(Lang::En));
+@@ -815,8 +1459,7 @@ mod tests {
+         app.tick(2000);
+         tap_back(&mut app, &f, &i, 2000);
+         app.tick(3000);
+-        // The mount page is on the advanced page now.
+-        tap(&mut app, &f, &i, Action::Open(Screen::Advanced));
++        // 分区管理默认搬到了首页「其他」（2026-11-27），从那儿点进去。
+         tap(&mut app, &f, &i, Action::Open(Screen::Partitions));
+         tap(&mut app, &f, &i, Action::Open(Screen::Mount));
+         tap(&mut app, &f, &i, Action::Unavailable("A partition in use can't be unmounted"));

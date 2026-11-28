@@ -1088,9 +1088,9 @@ impl App {
         match which {
             Slider::Brightness => self.state.brightness = level.max(0.02),
             Slider::Vibration => self.state.vibration = level,
-            // The battery's limit is a whole degree, and it is set on the
-            // charge page rather than in the control centre.
-            Slider::ThermalLimit => {}
+            // 控制中心只有亮度和振动；电池温度上限在充电页，主题那几根在
+            // 主题颜色页（2026-11-28）。
+            _ => {}
         }
         self.dirty = true;
     }

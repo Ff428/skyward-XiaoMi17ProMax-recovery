@@ -99,7 +99,10 @@ impl Tone {
     /// White on the accent, as the network joined stands out on the WLAN
     /// page: what is not the title at 60%, the round button at 18%.
     pub fn lit(t: &Theme) -> Tone {
-        let (accent, white) = (t.pal.accent, Rgba::rgb(255, 255, 255));
+        // 强调色可以是主人自选的浅色（比如黄）：这时白字读不出来，按亮度换黑字
+        // （2026-11-28）。
+        let accent = t.pal.accent;
+        let white = crate::color::ink_on(accent);
         let at = |k: f32| crate::color::mix(accent, white, k);
         Tone {
             card: accent,
@@ -114,6 +117,56 @@ impl Tone {
             updown: at(0.6),
         }
     }
+}
+
+/// 展开/折叠用的折角：展开时朝上，折叠时朝下。
+/// 展开/折叠的圆钮：小圆底 + 中间一枚折角（折叠朝下、展开朝上）。
+/// 一枚圆钮里画一个图标：栏目上的改名、上移、下移、删除都用它，尺寸一致。
+pub fn icon_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, ink: Rgba, icon: crate::icons::Icon) {
+    c.fill_circle(cx, cy, d / 2.0, t.pal.search);
+    crate::icons::glyph(c, icon, cx, cy, d * 0.52, ink);
+}
+
+pub fn fold_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, collapsed: bool) {
+    let m = &t.m;
+    c.fill_circle(cx, cy, d / 2.0, t.pal.search);
+    let ink = t.pal.subtitle;
+    let (w, h, sw) = (d * 0.36, d * 0.20, m.chevron_stroke * 1.1);
+    if collapsed {
+        c.line(cx - w / 2.0, cy - h / 2.0, cx, cy + h / 2.0, sw, ink);
+        c.line(cx, cy + h / 2.0, cx + w / 2.0, cy - h / 2.0, sw, ink);
+    } else {
+        c.line(cx - w / 2.0, cy + h / 2.0, cx, cy - h / 2.0, sw, ink);
+        c.line(cx, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0, sw, ink);
+    }
+}
+
+pub fn chevron_down(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
+    let m = &t.m;
+    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
+    let x0 = right - w + sw / 2.0;
+    let x1 = right - sw / 2.0;
+    c.line(x0, cy - h / 2.0 + sw / 2.0, (x0 + x1) / 2.0, cy + h / 2.0 - sw / 2.0, sw, color);
+    c.line((x0 + x1) / 2.0, cy + h / 2.0 - sw / 2.0, x1, cy - h / 2.0 + sw / 2.0, sw, color);
+}
+
+pub fn chevron_up(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
+    let m = &t.m;
+    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
+    let x0 = right - w + sw / 2.0;
+    let x1 = right - sw / 2.0;
+    c.line(x0, cy + h / 2.0 - sw / 2.0, (x0 + x1) / 2.0, cy - h / 2.0 + sw / 2.0, sw, color);
+    c.line((x0 + x1) / 2.0, cy - h / 2.0 + sw / 2.0, x1, cy + h / 2.0 - sw / 2.0, sw, color);
+}
+
+/// 一个小圆钮里画一个 ×：收起/删除这类「移走」的动作用它，比一串字好看。
+pub fn cross_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, fill: Rgba, ink: Rgba) {
+    let m = &t.m;
+    c.fill_circle(cx, cy, d / 2.0, fill);
+    let r = d * 0.22;
+    let sw = m.chevron_stroke;
+    c.line(cx - r, cy - r, cx + r, cy + r, sw, ink);
+    c.line(cx + r, cy - r, cx - r, cy + r, sw, ink);
 }
 
 fn chevron(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
@@ -756,56 +809,6 @@ fn blur_room(t: &Theme) -> f32 {
 /// The large title a page opens with, as ink that fades and blurs away
 /// while the page scrolls; it sits where the page starts and scrolls with
 /// it.
-/// 一枚圆底小图标钮：栏目标题右边那几枚（改名、删除、上移）用它。
-pub fn icon_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, ink: Rgba, icon: crate::icons::Icon) {
-    c.fill_circle(cx, cy, d / 2.0, t.pal.search);
-    crate::icons::glyph(c, icon, cx, cy, d * 0.52, ink);
-}
-
-/// 折叠用的圆钮：展开时箭头朝上，折叠时朝下（2026-11-28）。
-pub fn fold_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, collapsed: bool) {
-    let m = &t.m;
-    c.fill_circle(cx, cy, d / 2.0, t.pal.search);
-    let ink = t.pal.subtitle;
-    let (w, h, sw) = (d * 0.36, d * 0.20, m.chevron_stroke * 1.1);
-    if collapsed {
-        c.line(cx - w / 2.0, cy - h / 2.0, cx, cy + h / 2.0, sw, ink);
-        c.line(cx, cy + h / 2.0, cx + w / 2.0, cy - h / 2.0, sw, ink);
-    } else {
-        c.line(cx - w / 2.0, cy + h / 2.0, cx, cy - h / 2.0, sw, ink);
-        c.line(cx, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0, sw, ink);
-    }
-}
-
-/// 一枚朝下的箭头，落在 `right` 左边：与行尾那个 `>` 同尺寸。
-pub fn chevron_down(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
-    let m = &t.m;
-    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
-    let x0 = right - w + sw / 2.0;
-    let x1 = right - sw / 2.0;
-    c.line(x0, cy - h / 2.0 + sw / 2.0, (x0 + x1) / 2.0, cy + h / 2.0 - sw / 2.0, sw, color);
-    c.line((x0 + x1) / 2.0, cy + h / 2.0 - sw / 2.0, x1, cy - h / 2.0 + sw / 2.0, sw, color);
-}
-
-/// 一枚朝上的箭头，位置同上。
-pub fn chevron_up(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
-    let m = &t.m;
-    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
-    let x0 = right - w + sw / 2.0;
-    let x1 = right - sw / 2.0;
-    c.line(x0, cy + h / 2.0 - sw / 2.0, (x0 + x1) / 2.0, cy - h / 2.0 + sw / 2.0, sw, color);
-    c.line((x0 + x1) / 2.0, cy - h / 2.0 + sw / 2.0, x1, cy + h / 2.0 - sw / 2.0, sw, color);
-}
-
-/// 一个小圆钮里画一个 ×：收起/删除这类「移走」的动作用它。
-pub fn cross_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, fill: Rgba, ink: Rgba) {
-    let m = &t.m;
-    c.fill_circle(cx, cy, d / 2.0, fill);
-    let r = d * 0.22;
-    let sw = m.chevron_stroke;
-    c.line(cx - r, cy - r, cx + r, cy + r, sw, ink);
-    c.line(cx + r, cy - r, cx - r, cy + r, sw, ink);
-}
 
 pub fn big_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
     let m = &t.m;
@@ -1835,6 +1838,8 @@ pub fn list_toned(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row], 
     let lays: Vec<Layout> = rows.iter().map(|r| layout(c, t, f, r)).collect();
     let h: f32 = lays.iter().map(|l| l.h).sum();
     let w = m.w as f32 - m.margin * 2.0;
+    // 卡片留一点透光：铺了壁纸时能隐约看见底下的图，纯色背景时看不出来
+    // （2026-11-28）。
     c.fill_round_rect(m.margin, top, w, h, m.card_radius, tone.card);
     let mut y = top;
     let mut rects = Vec::new();
@@ -1997,9 +2002,11 @@ pub fn switch(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
     let m = &t.m;
     let (w, h, k) = (m.switch_w, m.switch_h, m.knob);
     let x = right - w;
-    c.fill_round_rect(x, cy - h / 2.0, w, h, h / 2.0, if on { t.pal.accent } else { t.pal.switch_off });
+    let ground = if on { t.pal.accent } else { t.pal.switch_off };
+    c.fill_round_rect(x, cy - h / 2.0, w, h, h / 2.0, ground);
     let kx = if on { right - h / 2.0 } else { x + h / 2.0 };
-    c.fill_circle(kx, cy, k / 2.0, Rgba::rgb(255, 255, 255));
+    // 旋钮要压在底色上看得见：浅色强调色上用深旋钮（2026-11-28）。
+    c.fill_circle(kx, cy, k / 2.0, crate::color::ink_on(ground));
 }
 
 /// The stock thick slider: a capsule track with the fill and a white knob
@@ -2010,7 +2017,8 @@ pub fn slider(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32, value: f32) {
     c.fill_round_rect(x, top, w, h, h / 2.0, t.pal.track);
     let fw = (w * value.clamp(0.0, 1.0)).max(h);
     c.fill_round_rect(x, top, fw, h, h / 2.0, t.pal.accent);
-    c.fill_circle(x + fw - h / 2.0, top + h / 2.0, m.slider_knob / 2.0, Rgba::rgb(255, 255, 255));
+    // 旋钮跟着强调色的亮度走，浅色强调色上不会糊成一个白球（2026-11-28）。
+    c.fill_circle(x + fw - h / 2.0, top + h / 2.0, m.slider_knob / 2.0, crate::color::ink_on(t.pal.accent));
 }
 
 /// Where a slider card ends, its track, and the row under the slider.
@@ -2032,21 +2040,41 @@ pub enum Caption {
 
 /// Card with a monochrome icon caption, a slider, and an optional row below.
 #[allow(clippy::too_many_arguments)]
-pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Caption, label: &str, value: f32, below: Option<Row>) -> SliderBlock {
+/// 滑杆前那一枚小图标：太阳、振动、温度计。`(cx, cy)` 是它的中心。
+
+/// 一张卡片里叠几根滑杆：每根上面一行「图标 + 名字」，下面一条轨道。
+/// 原来每根滑杆各占一张卡，五根就是五张，一屏全被它吃掉；合成一张之后
+/// 页面短了一大截（2026-11-28 主人要求）。
+///
+/// `rows` 是 `(图标, 名字, 值 0..1)`，按顺序交回每根的轨道。
+pub fn slider_stack(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[(Caption, &str, f32)]) -> (Vec<Rect>, f32) {
     let m = &t.m;
     let (card_x, right) = (m.margin, m.w as f32 - m.margin);
-    let below_lay = below.as_ref().map(|r| layout(c, t, f, r));
-    let slider_top = top + m.dp(55.0);
-    let slider_bottom = slider_top + m.slider_h;
-    let below_gap = m.dp(16.3);
-    let h = match &below_lay {
-        Some(l) => slider_bottom - top + below_gap + l.h,
-        None => slider_bottom - top + m.dp(18.0),
-    };
-    c.fill_round_rect(card_x, top, right - card_x, h, m.card_radius, t.pal.card);
+    let card_w = right - card_x;
+    let name_h = m.dp(38.0);
+    let gap = m.dp(4.0);
+    let pad = m.dp(8.0);
+    let row_h = name_h + m.slider_h + gap;
+    let h = pad * 2.0 + rows.len() as f32 * row_h - gap;
+    c.fill_round_rect(card_x, top, card_w, h, m.card_radius, t.pal.card);
+    let mut tracks = Vec::with_capacity(rows.len());
+    let mut y = top + pad;
+    for (caption, label, value) in rows {
+        let lcy = y + name_h * 0.45;
+        caption_mark(c, t, *caption, card_x + m.dp(28.0), lcy);
+        c.text_vc(&f.heading, label, card_x + m.dp(53.7), lcy, m.account_title_px, t.pal.info, None);
+        y += name_h;
+        let track = Rect::new(card_x + m.inner, y, card_w - m.inner * 2.0, m.slider_h);
+        slider(c, t, track.x, track.y, track.w, *value);
+        tracks.push(track);
+        y += m.slider_h + gap;
+    }
+    // 交回每根轨道与卡片底边：页面接着往下排，不必自己再算一遍高度。
+    (tracks, top + h)
+}
 
-    let lcy = top + m.dp(31.2);
-    let scx = card_x + m.dp(28.0);
+pub fn caption_mark(c: &mut Canvas, t: &Theme, caption: Caption, scx: f32, lcy: f32) {
+    let m = &t.m;
     match caption {
         Caption::Sun => {
             c.fill_circle(scx, lcy, m.dp(5.7), t.pal.mono_icon);
@@ -2081,6 +2109,24 @@ pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Capt
             }
         }
     }
+}
+
+pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Caption, label: &str, value: f32, below: Option<Row>) -> SliderBlock {
+    let m = &t.m;
+    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
+    let below_lay = below.as_ref().map(|r| layout(c, t, f, r));
+    let slider_top = top + m.dp(55.0);
+    let slider_bottom = slider_top + m.slider_h;
+    let below_gap = m.dp(16.3);
+    let h = match &below_lay {
+        Some(l) => slider_bottom - top + below_gap + l.h,
+        None => slider_bottom - top + m.dp(18.0),
+    };
+    c.fill_round_rect(card_x, top, right - card_x, h, m.card_radius, t.pal.card);
+
+    let lcy = top + m.dp(31.2);
+    let scx = card_x + m.dp(28.0);
+    caption_mark(c, t, caption, scx, lcy);
     // The caption is set like the account name, in the softer text colour.
     c.text_vc(&f.heading, label, card_x + m.dp(53.7), lcy, m.account_title_px, t.pal.info, None);
     let track = Rect::new(card_x + m.inner, slider_top, right - card_x - m.inner * 2.0, m.slider_h);
@@ -2803,23 +2849,40 @@ pub fn output_row(c: &mut Canvas, t: &Theme, f: &Fonts, lines: &[String], i: usi
 pub fn theme_picker(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32) -> Block {
     let m = &t.m;
     let gap = m.dp(4.0);
-    let slot_w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
-    let (ring, inset) = (m.dp(3.0), m.dp(6.0));
+    // 四格圆角正方形：亮、暗、柔光、暗光。一排四个，卡片本身是圆的
+    // （theme_tile 画 20dp 圆角），选中标记也贴着圆角描、右上角一枚带勾的
+    // 圆标（2026-11-28）。
+    let slot_w = (m.w as f32 - m.margin * 2.0 - gap * 3.0) / 4.0;
+    let inset = m.dp(6.0);
     let tile = slot_w - inset * 2.0;
+    let radius = m.dp(20.0);
     let label_px = m.dp(15.9);
     let (ink_top, ink_bottom) = f.heading.ink(label_px);
-    let caption_base = top + slot_w + m.dp(11.0) - ink_top;
+    let caption_base = top + tile + inset * 2.0 + m.dp(11.0) - ink_top;
     let bottom = caption_base + ink_bottom;
     let mut rects = Vec::new();
-    let modes = [(["浅色模式", "淺色模式", "Light mode"], false), (["深色模式", "深色模式", "Dark mode"], true)];
-    for (i, (label, dark)) in modes.map(|(label, dark)| (l.pick(label), dark)).into_iter().enumerate() {
+    let modes = [
+        (["浅色模式", "淺色模式", "Light mode"], 0u8),
+        (["深色模式", "深色模式", "Dark mode"], 1),
+        (["柔光模式", "柔光模式", "Glass"], 2),
+        (["暗光模式", "暗光模式", "Dusk"], 3),
+    ];
+    for (i, (label, id)) in modes.map(|(label, id)| (l.pick(label), id)).into_iter().enumerate() {
         let sx = m.margin + (slot_w + gap) * i as f32;
-        let on = t.dark == dark;
+        let on = t.id() == id;
+        theme_tile(c, t, sx + inset, top + inset, tile, tile, id);
         if on {
-            let r = m.dp(26.0) - ring / 2.0;
-            c.stroke_round_rect(sx + ring / 2.0, top + ring / 2.0, slot_w - ring, slot_w - ring, r, ring, t.pal.accent);
+            c.stroke_round_rect(sx + inset, top + inset, tile, tile, radius, m.dp(2.5), t.pal.accent);
+            let d = m.dp(26.0);
+            let bx = sx + inset + tile - d * 0.42;
+            let by = top + inset + d * 0.42;
+            c.fill_circle(bx, by, d / 2.0, t.pal.accent);
+            let s = d * 0.5;
+            let sw = m.dp(2.4);
+            let ink = Rgba::rgb(255, 255, 255);
+            c.line(bx - s * 0.42, by + s * 0.02, bx - s * 0.1, by + s * 0.32, sw, ink);
+            c.line(bx - s * 0.1, by + s * 0.32, bx + s * 0.44, by - s * 0.3, sw, ink);
         }
-        theme_tile(c, t, sx + inset, top + inset, tile, tile, dark);
         let w = c.text_width(&f.heading, label, label_px);
         let color = if on { t.pal.accent } else { t.pal.info };
         c.text(&f.heading, label, sx + (slot_w - w) / 2.0, caption_base, label_px, color, None);
@@ -3253,18 +3316,28 @@ fn pinyin_bar(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, bar: &PinyinBar<'_
 
 /// Miniature settings page: a blue backdrop with two cards of placeholder
 /// lines, light cards for the light theme and dark ones for the dark theme.
-fn theme_tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, h: f32, dark: bool) {
+fn theme_tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, h: f32, id: u8) {
     let (top, bottom) = (Rgba::rgb(77, 113, 246), Rgba::rgb(115, 184, 249));
     let grad = |py: f32| mix(top, bottom, (py - y) / h);
     c.fill_round_rect_graded(x, y, w, h, t.m.dp(20.0), &grad);
-    let card = if dark { Rgba::rgb(0, 0, 0).with_alpha(51) } else { Rgba::rgb(255, 255, 255).with_alpha(51) };
+    let card = match id {
+        1 => Rgba::rgb(0, 0, 0).with_alpha(51),
+        2 => Rgba::rgb(228, 238, 255).with_alpha(46),
+        3 => Rgba::rgb(14, 20, 44).with_alpha(72),
+        _ => Rgba::rgb(255, 255, 255).with_alpha(51),
+    };
     let lw = h * 0.027;
     for (c0, c1) in [(0.218f32, 0.472f32), (0.523, 0.779)] {
         c.fill_round_rect(x + w * 0.069, y + h * c0, w * 0.86, h * (c1 - c0), w * 0.045, card);
         for (at, end) in [(0.37f32, 0.841f32), (0.64, 0.622)] {
             let ly = y + h * (c0 + (c1 - c0) * at);
             let base = grad(ly);
-            let ink = if dark { mix(base, Rgba::rgb(180, 190, 190), 0.45) } else { mix(base, Rgba::rgb(0, 0, 0), 0.14) };
+            let ink = match id {
+                1 => mix(base, Rgba::rgb(180, 190, 190), 0.45),
+                2 => mix(base, Rgba::rgb(30, 70, 160), 0.30),
+                3 => mix(base, Rgba::rgb(190, 205, 255), 0.48),
+                _ => mix(base, Rgba::rgb(0, 0, 0), 0.14),
+            };
             c.line(x + w * 0.162 + lw / 2.0, ly, x + w * end - lw / 2.0, ly, lw, ink);
         }
     }

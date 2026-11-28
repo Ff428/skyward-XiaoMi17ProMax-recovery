@@ -1,0 +1,16 @@
+--- crates/skyward-ui/src/settings.rs
++++ crates/skyward-ui/src/settings.rs
+@@ -610,7 +825,12 @@ mod tests {
+         let mut state = State::default();
+         kept.apply(&mut state);
+         assert!(state.dark && state.compress);
+-        assert_eq!(Settings::of(&state), Settings { dark: true, backup: Backup { compress: true, ..Backup::default() }, ..Settings::default() });
++        // 首页「其他」默认就有内容（含高级页搬过来的那些），这里只比文件里
++        // 真正写下的那几项（2026-11-27）。
++        let back = Settings::of(&state);
++        assert_eq!((back.dark, back.backup.compress), (true, true));
++        assert!(back.home_sections.is_empty() && back.home_top.is_empty(), "分栏没动就不写");
++        assert!(back.home_rest.is_empty(), "「其他」还是默认就不写");
+         assert!(!state.language_chosen);
+         assert!(Settings::read("dark = true").is_err(), "not JSON");
+     }

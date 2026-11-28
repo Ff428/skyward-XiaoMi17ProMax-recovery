@@ -52,6 +52,7 @@ impl Layout {
                     name: section.name.clone(),
                     entries: section.entries.iter().map(|entry| entry.id().to_string()).collect(),
                     icon: section.icon.id().to_string(),
+                    icon_color: section.icon_color.map(|(r, g, b)| [r, g, b]),
                     collapsed: section.collapsed,
                 })
                 .collect(),
@@ -78,6 +79,7 @@ impl Layout {
                 name: section.name.clone(),
                 entries: section.entries.iter().filter_map(|id| Entry::from_id(id)).collect(),
                 icon: crate::icons::Icon::from_id(&section.icon).unwrap_or(crate::icons::Icon::Layers),
+                icon_color: section.icon_color.map(|[r, g, b]| (r, g, b)),
                 collapsed: section.collapsed,
             })
             .collect();

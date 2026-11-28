@@ -1,0 +1,20 @@
+--- crates/skyward-ui/src/app/mod.rs
++++ crates/skyward-ui/src/app/mod.rs
+@@ -164,8 +191,6 @@ pub enum Screen {
+     RestoreBackup,
+     /// Backing up or restoring under way, and how it ended.
+     BackupJob,
+-    /// Tools for the experienced: files, a terminal, the logs.
+-    Advanced,
+     /// 任务页：手上在做的事——安装、安装脚本、系统下载——每样一个入口，各回
+     /// 各的页。（从「青菜豆腐」分支搬来。）
+     Tasks,
+@@ -1772,7 +1933,7 @@ pub struct App {
+     /// The current page's large and bar titles, for their words and the
+     /// theme, with their blurred versions as they are needed. A page can
+     /// change its title in place, as work on files does once it ends.
+-    titles: Option<((&'static str, bool), Blurs, Blurs)>,
++    titles: Option<((std::borrow::Cow<'static, str>, u8), Blurs, Blurs)>,
+     /// The icon and words of the current page's folding search bar, for
+     /// its words and the theme.
+     search_words: Option<((&'static str, bool), Canvas)>,

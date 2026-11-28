@@ -266,6 +266,44 @@ pub struct State {
     /// start, where otherwise it is the one the system names.
     pub language_chosen: bool,
     pub dark: bool,
+    /// 主题：0 亮、1 暗、2 柔光、3 暗光（2026-11-28）。
+    pub theme: u8,
+    /// 自定义的强调色（R,G,B）；没有就用主题自带的（2026-11-28）。
+    pub accent: Option<(u8, u8, u8)>,
+    /// 自定义的背景色（R,G,B）；没有就用主题自带的（2026-11-28）。
+    pub background: Option<(u8, u8, u8)>,
+    /// 主题颜色页那几块开着没有：壁纸那一块的滑杆、强调色、页面背景、
+    /// 磁贴底色（2026-11-28 主人要求可折叠）。
+    pub palette_open: [bool; 4],
+    /// 控制中心磁贴的底色（R,G,B）；没有就用主题自带的（2026-11-28）。
+    pub tile_tint: Option<(u8, u8, u8)>,
+    pub wallpaper_dim: f32,
+    /// 壁纸缩放：1.0 刚好铺满，越大越放大（2026-11-28）。
+    pub wallpaper_zoom: f32,
+    /// 取原图哪一块：0..1，0.5 居中（2026-11-28）。
+    pub wallpaper_pan_x: f32,
+    pub wallpaper_pan_y: f32,
+    /// 前景有多实：0 全透（只剩壁纸），1 全不透明。页面上的字压在壁纸
+    /// 那一层薄纱上，太薄了字就压不住，所以这一根交给主人自己定
+    /// （2026-11-28）。
+    pub foreground: f32,
+    /// 自己指定的壁纸文件夹：里面的图都拿来当壁纸（2026-11-28）。
+    pub wallpaper_dir: String,
+    /// 那个文件夹里找出来的图，存的是完整路径。
+    pub wallpaper_dir_files: Vec<String>,
+    /// 列那个文件夹时出的错，没有就是 `None`。
+    pub wallpaper_dir_note: Option<String>,
+    /// 选的是哪个文件（有它就压过内置那四张）。
+    pub wallpaper_file: Option<String>,
+    /// 输路径那一页的草稿。
+    pub wallpaper_dir_edit: String,
+    /// 解码好的壁纸，跟 `wallpaper` 对上才算数。
+    pub wallpaper_paper: Option<crate::wallpaper::Wallpaper>,
+    /// 原图（按屏幕大小铺满、还没缩放/平移过的）：缩放与平移滑杆每动一下
+    /// 都从它重新采一次，不能在已经缩放过的图上再缩一次（2026-11-28）。
+    pub wallpaper_original: Option<crate::wallpaper::Wallpaper>,
+    /// 挑壁纸页那几张缩略图，每张只解一次（2026-11-28）。
+    pub wallpaper_thumbs: std::collections::BTreeMap<usize, crate::wallpaper::Wallpaper>,
     pub brightness: f32,
     /// How long the screen stays on with nothing touched, by its place in
     /// [`SCREEN_OFF`].
@@ -291,26 +329,29 @@ pub struct State {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
-    /// 文件传输的服务此刻是否真的在跑：开关只说要什么，这一项说实际。
-    /// 由 ui.rs 每轮写回（2026-11-28）。
-    pub transfer_running: bool,
     /// 首页条目的自定义名字：`Entry::id()` → 名字；没在里面的用页面自带的名字。
     pub entry_names: std::collections::BTreeMap<String, String>,
-    /// 首页顶上那个大字；空着就是页面自带的那个。
+    /// 首页顶上那个大字；空着就是 Skyward。
     pub home_title: String,
-    /// 改它的时候输入框里的字。
+    /// 改它的时候输入框里的字（2026-11-27）。
     pub home_title_edit: String,
     /// 存储里的布局文件；还没读过是 `None`。
     pub layouts: Option<Result<Vec<crate::layout::File>, String>>,
     /// 挑布局位置时正在看的目录，以及这是在挑导出位置（真）还是挑要导入
-    /// 的文件（假）。
+    /// 的文件（假）（2026-11-27）。
     pub layout_dir: Folder,
     pub layout_exporting: bool,
     /// 「其他」摆在分类之间的哪个位置：`None` 是末尾（老设置就是这样）。
+    /// 它在首页与排序页都能上下挪，但不能删：删掉的分类的条目都落到这里。
     pub home_rest_at: Option<usize>,
-    /// 正在改名的那一条，以及名字页输入框里的字。
+    /// 正在改名的那一条，以及名字页输入框里的字（2026-11-27）。
     pub entry_edit: Option<Entry>,
     pub entry_name: String,
+    /// 文件传输的服务此刻是否真的在跑：首页开关只说要什么，这一项说实际。
+    /// 由 ui.rs 每轮写回（2026-11-27）。
+    pub transfer_running: bool,
+    /// 文件传输的服务此刻是否真的在跑：开关只说要什么，这一项说实际。
+    /// 由 ui.rs 每轮写回（2026-11-28）。
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
@@ -411,6 +452,8 @@ pub struct State {
     pub apps: Option<Result<Vec<crate::app::dataapp::DataApp>, String>>,
     /// The app the detail page shows, by its place in the list.
     pub app_at: Option<usize>,
+    /// 从系统应用页点进详情时记的是它的下标（同步自 Ff428，2026-11-28）。
+    pub sys_at: Option<usize>,
     /// Each app's icon as pixels ready to draw: width, height and RGBA, the
     /// same order as `apps`.
     pub app_icons: Vec<(u32, u32, Vec<u8>)>,
@@ -426,9 +469,6 @@ pub struct State {
     pub sys_page: usize,
     /// 系统应用详情页显示的是哪一个：有了它，详情页就从系统应用里取，
     /// 没有就从用户应用里取。
-    pub sys_at: Option<usize>,
-    /// 系统应用的停用状态，按包名：true 是已停用。由系统启动后的脚本写回
-    /// `/data/adb/skyward/pm-state`，recovery 只读它（2026-11-23）。
     pub app_disabled: Option<std::collections::BTreeMap<String, bool>>,
     /// 系统停止/启用的请求排着队，下次系统启动后执行。
     pub app_state_queued: std::collections::BTreeMap<String, bool>,
@@ -645,13 +685,19 @@ pub struct State {
     pub home_drag: Option<(Entry, f32)>,
     /// 排序页上一栏刚挪过：它在画面上第几个、还要从多少行外滑回来。
     /// 每 16 ms 衰减一半，滑到位就清掉（2026-11-28，照系统设置的观感）。
-    pub home_slide: Option<(usize, f32)>,
+    /// 手动 IP 页上填的值（地址、掩码、网关、DNS），以及键盘现在进哪一格。
+    /// 手动 IP 现在生效，而不是 DHCP。2026-11-27。
+    /// 自己建的首页分类，想建几个建几个。2026-11-27。
     pub home_rest_collapsed: bool,
-    /// 记住每一栏打开还是折着：开着就按上次的来，关掉就每次起来全折起。
+    /// 记住每一栏打开还是折着：开着就按上次的来，关掉就每次起来全折起
+    /// （同步自 Ff428，2026-11-28）。
     pub home_keep_open: bool,
     pub home_rest_name: String,
     /// 排序页拎着的那一条。
     pub home_pick: Option<Entry>,
+    /// 按住拖起来的那一条，和它现在画在整页的哪个 y（同步自 Ff428，
+    /// 2026-11-28）。
+    pub home_slide: Option<(usize, f32)>,
     /// 正在改名/新建的那个分类：`None` 是新建。
     pub section_edit: Option<usize>,
     /// 二级页正在看的那一栏。
@@ -659,10 +705,10 @@ pub struct State {
     /// 改名页上打的字，与挑的图标。
     pub section_name: String,
     pub section_icon: crate::icons::Icon,
-    /// 名字页改的是「其他」而不是某个分类（它不能删）。
+    /// 正在给栏目图标挑的颜色（2026-11-28）。
+    pub section_icon_color: Option<(u8, u8, u8)>,
+    /// 名字页改的是「其他」而不是某个分类（它不能删）。2026-11-27。
     pub section_rest: bool,
-    /// The phone maker's update server is known, and the update page asks
-    /// it.
     pub update_server: bool,
     pub check: Check,
     pub have: Have,
@@ -693,12 +739,35 @@ pub struct State {
     pub latest_magisk: Option<String>,
 }
 
+/// 放壁纸的文件夹：往这儿丢 jpg\/png，挑壁纸那一页就能选到
+/// （2026-11-28 主人指定）。
+pub const WALLPAPER_DIR: &str = "/storage/emulated/0/Skyward";
+
 impl Default for State {
     fn default() -> Self {
         State {
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,
+            theme: 0,
+            accent: None,
+            background: None,
+            palette_open: [false; 4],
+            tile_tint: None,
+            wallpaper_dim: 0.35,
+            wallpaper_zoom: 1.0,
+            wallpaper_pan_x: 0.5,
+            wallpaper_pan_y: 0.5,
+            foreground: 0.8,
+            // 主人指定的壁纸文件夹：往这里丢图就能选（2026-11-28）。
+            wallpaper_dir: WALLPAPER_DIR.into(),
+            wallpaper_dir_files: Vec::new(),
+            wallpaper_dir_note: None,
+            wallpaper_file: None,
+            wallpaper_dir_edit: String::new(),
+            wallpaper_paper: None,
+            wallpaper_original: None,
+            wallpaper_thumbs: Default::default(),
             brightness: SLIDER_START,
             // Two minutes.
             screen_off: 3,
@@ -709,9 +778,6 @@ impl Default for State {
             vibrate: true,
             // The default tap is 0.7 of the full strength: at the slider's
             // own start the motor is barely felt on this phone (2026-11-13).
-            vibration: 0.7,
-            file_transfer: true,
-            transfer_running: false,
             entry_names: std::collections::BTreeMap::new(),
             home_title: String::new(),
             home_title_edit: String::new(),
@@ -721,6 +787,9 @@ impl Default for State {
             home_rest_at: None,
             entry_edit: None,
             entry_name: String::new(),
+            transfer_running: false,
+            vibration: 0.7,
+            file_transfer: true,
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,
@@ -763,13 +832,13 @@ impl Default for State {
             module_at: None,
             apps: None,
             app_at: None,
+            sys_at: None,
             app_icons: Vec::new(),
             module_page: 0,
             app_page: 0,
             apps_scope: AppsScope::User,
             sys_apps: None,
             sys_page: 0,
-            sys_at: None,
             app_disabled: None,
             app_state_queued: std::collections::BTreeMap::new(),
             slot_from_running: false,
@@ -872,6 +941,7 @@ impl Default for State {
             section_view: None,
             section_name: String::new(),
             section_icon: crate::icons::Icon::Layers,
+section_icon_color: None,
             section_rest: false,
             update_server: false,
             check: Check::Idle,

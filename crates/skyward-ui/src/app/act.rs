@@ -180,11 +180,77 @@ impl App {
                 self.refresh();
             }
             Action::Back | Action::CloseSearch => return self.back(now),
-            Action::Theme { dark } => {
-                if self.state.dark != dark {
-                    self.state.dark = dark;
+            Action::Theme(id) => {
+                // 四套主题：亮、暗、柔光、暗光；点主题就是「用这一套配色」，
+                // 自定义的主色与背景色一起清掉（2026-11-28）。
+                if self.state.theme != id || self.state.accent.is_some() || self.state.background.is_some() {
+                    self.state.theme = id;
+                    self.state.dark = id == 1 || id == 3;
+                    self.state.accent = None;
+                    self.state.background = None;
                     self.refresh();
                 }
+            }
+            // 主题颜色页那几组「用主题自带的」：清掉主人起的颜色（2026-11-28）。
+            Action::AccentReset => {
+                self.state.accent = None;
+                self.refresh();
+            }
+            Action::BackgroundReset => {
+                self.state.background = None;
+                self.refresh();
+            }
+            Action::TileReset => {
+                self.state.tile_tint = None;
+                self.refresh();
+            }
+            // 展开/收起一组颜色卡：3 是壁纸那一组（2026-11-28）。
+            Action::FoldPalette(at) => {
+                if let Some(open) = self.state.palette_open.get_mut(at) {
+                    *open = !*open;
+                }
+                self.refresh();
+            }
+            // 给栏目图标挑一个预设色，或用主题自带的（2026-11-28）。
+            Action::HomePickIconColor(color) => {
+                self.state.section_icon_color = color;
+                self.refresh();
+            }
+            Action::WallpaperPick => {
+                self.open(Screen::WallpaperBrowse);
+            }
+            Action::EditWallpaperDir => {
+                self.state.wallpaper_dir_edit = self.state.wallpaper_dir.clone();
+                self.state.layer = Layer::Letters;
+                self.open(Screen::WallpaperFolder);
+            }
+            Action::WallpaperDirDone => {
+                let path = self.state.wallpaper_dir_edit.trim().to_string();
+                if !path.is_empty() && path != self.state.wallpaper_dir {
+                    self.state.wallpaper_dir = path;
+                }
+                let mut fx = self.back(now);
+                fx.push(Effect::ListWallpapers);
+                return fx;
+            }
+            Action::WallpaperFile(at) => {
+                let name = self.state.wallpaper_dir_files.get(at).cloned();
+                if let Some(name) = name {
+                    // 列表里存的是完整路径（列目录时就是它）；万一只存了文件名，
+                    // 才接上文件夹。
+                    let dir = self.state.wallpaper_dir.trim_end_matches('/').to_string();
+                    let path = if name.starts_with('/') { name } else { format!("{dir}/{name}") };
+                    self.state.wallpaper_file = Some(path);
+                    self.refresh();
+                    let mut fx = self.back(now);
+                    fx.push(Effect::ReadWallpaper);
+                    return fx;
+                }
+            }
+            Action::WallpaperClear => {
+                self.state.wallpaper_file = None;
+                self.state.wallpaper_paper = None;
+                self.refresh();
             }
             // The switch moves at once; the runtime then tells how the WLAN
             // came up, or went off.
@@ -994,7 +1060,7 @@ impl App {
                         }
                         _ => {
                             // 新建完直接进这一栏的二级页，好马上把条目收进来。
-                            self.state.home_sections.push(Section { name, entries: Vec::new(), icon: self.state.section_icon, collapsed: false });
+                            self.state.home_sections.push(Section { name, entries: Vec::new(), icon: self.state.section_icon, icon_color: self.state.section_icon_color, collapsed: false });
                             let at = self.state.home_sections.len() - 1;
                             self.state.section_view = Some(at);
                             let fx = self.back(now);

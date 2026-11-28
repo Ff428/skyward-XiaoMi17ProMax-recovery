@@ -342,7 +342,7 @@ impl App {
                 | Install::Updating { stage: shown, .. }
                 | Install::Flashing { stage: shown, .. }
                 | Install::Scripting { stage: shown, .. }
-                | Install::Systeming { stage: shown, .. } => *shown = Some(stage),
+                | Install::Systeming { stage: shown, .. } => shown.clone_from(&Some(stage)),
                 _ => {}
             },
             Event::Step(_) => unreachable!("a line under the bar leaves the page as it is"),
@@ -367,7 +367,7 @@ impl App {
                     }
                 let damage = match (&outcome, &*install) {
                     (Outcome::Failed(_), Install::Updating { overwriting: true, .. }) => Some(Damage::System),
-                    (Outcome::Failed(_), Install::Flashing { partition, stage: Some(Stage::Flashing { done, .. }) }) if *done > 0 => {
+                    (Outcome::Failed(_), Install::Flashing { partition, stage: Some(Stage::Flashing { done, .. }) }) if done.gt(&0) => {
                         Some(Damage::Partition(partition))
                     }
                     (Outcome::Failed(_), Install::Scripting { running: true, .. }) => Some(Damage::Script),

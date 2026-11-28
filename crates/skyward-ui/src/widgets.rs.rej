@@ -1,0 +1,80 @@
+--- crates/skyward-ui/src/widgets.rs
++++ crates/skyward-ui/src/widgets.rs
+@@ -1485,11 +1538,25 @@ pub fn text_field(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, text: &str) ->
+     (top + t.m.dp(56.0), caret)
+ }
+ 
++/// A text field's card `w` wide from `x`, for pages that put two on a row.
++/// Returns where the card ends, and the cursor. 2026-11-27.
++pub fn text_field_in(c: &mut Canvas, t: &Theme, f: &Fonts, x: f32, top: f32, w: f32, text: &str) -> (f32, Caret) {
++    let at = draw_text_field_in(c, t, f, x, top, w, text, false);
++    let caret = caret_over(at, |art, dx, dy| {
++        draw_text_field_in(art, t, f, x - dx, top - dy, w, text, true);
++    });
++    (top + t.m.dp(56.0), caret)
++}
++
+ /// Draw the text field's card from `x0`, `top`, with its cursor if
+ /// `caret`; returns where the cursor is.
+ fn draw_text_field(c: &mut Canvas, t: &Theme, f: &Fonts, x0: f32, top: f32, text: &str, caret: bool) -> Rect {
++    draw_text_field_in(c, t, f, x0, top, t.m.w as f32 - t.m.margin * 2.0, text, caret)
++}
++
++fn draw_text_field_in(c: &mut Canvas, t: &Theme, f: &Fonts, x0: f32, top: f32, w: f32, text: &str, caret: bool) -> Rect {
+     let m = &t.m;
+-    let (w, h) = (m.w as f32 - m.margin * 2.0, m.dp(56.0));
++    let h = m.dp(56.0);
+     c.fill_round_rect(x0, top, w, h, m.card_radius, t.pal.card);
+     let (x, room) = (x0 + m.inner, w - m.inner * 2.0 - m.dp(4.0));
+     let px = m.row_title_px;
+@@ -3017,23 +3127,41 @@ pub fn output_row(c: &mut Canvas, t: &Theme, f: &Fonts, lines: &[String], i: usi
+ pub fn theme_picker(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32) -> Block {
+     let m = &t.m;
+     let gap = m.dp(4.0);
+-    let slot_w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+-    let (ring, inset) = (m.dp(3.0), m.dp(6.0));
++    // 四格圆角正方形：亮、暗、柔光、暗光。一排四个，卡片本身是圆的
++    // （theme_tile 画 20dp 圆角），选中标记也贴着圆角描（2026-11-28）。
++    let slot_w = (m.w as f32 - m.margin * 2.0 - gap * 3.0) / 4.0;
++    let inset = m.dp(6.0);
+     let tile = slot_w - inset * 2.0;
++    let radius = m.dp(20.0);
+     let label_px = m.dp(15.9);
+     let (ink_top, ink_bottom) = f.heading.ink(label_px);
+-    let caption_base = top + slot_w + m.dp(11.0) - ink_top;
++    let caption_base = top + tile + inset * 2.0 + m.dp(11.0) - ink_top;
+     let bottom = caption_base + ink_bottom;
+     let mut rects = Vec::new();
+-    let modes = [(texts::settings::LIGHT_MODE, false), (texts::settings::DARK_MODE, true)];
+-    for (i, (label, dark)) in modes.map(|(label, dark)| (l.pick(label), dark)).into_iter().enumerate() {
++    let modes = [
++        (texts::settings::LIGHT_MODE, 0u8),
++        (texts::settings::DARK_MODE, 1),
++        (texts::settings::GLASS_MODE, 2),
++        (texts::settings::DUSK_MODE, 3),
++    ];
++    for (i, (label, id)) in modes.map(|(label, id)| (l.pick(label), id)).into_iter().enumerate() {
+         let sx = m.margin + (slot_w + gap) * i as f32;
+-        let on = t.dark == dark;
++        let on = t.id() == id;
++        theme_tile(c, t, sx + inset, top + inset, tile, tile, id);
+         if on {
+-            let r = m.dp(26.0) - ring / 2.0;
+-            c.stroke_round_rect(sx + ring / 2.0, top + ring / 2.0, slot_w - ring, slot_w - ring, r, ring, t.pal.accent);
++            // 贴着圆角卡片描一圈，右上角再点一枚带勾的圆标：不再用外套大框，
++            // 那个框按格宽当高度画，会错位到前一张卡片上（2026-11-28 修）。
++            c.stroke_round_rect(sx + inset, top + inset, tile, tile, radius, m.dp(2.5), t.pal.accent);
++            let d = m.dp(26.0);
++            let bx = sx + inset + tile - d * 0.42;
++            let by = top + inset + d * 0.42;
++            c.fill_circle(bx, by, d / 2.0, t.pal.accent);
++            let s = d * 0.5;
++            let sw = m.dp(2.4);
++            let ink = Rgba::rgb(255, 255, 255);
++            c.line(bx - s * 0.42, by + s * 0.02, bx - s * 0.1, by + s * 0.32, sw, ink);
++            c.line(bx - s * 0.1, by + s * 0.32, bx + s * 0.44, by - s * 0.3, sw, ink);
+         }
+-        theme_tile(c, t, sx + inset, top + inset, tile, tile, dark);
+         let w = c.text_width(&f.heading, label, label_px);
+         let color = if on { t.pal.accent } else { t.pal.info };
+         c.text(&f.heading, label, sx + (slot_w - w) / 2.0, caption_base, label_px, color, None);

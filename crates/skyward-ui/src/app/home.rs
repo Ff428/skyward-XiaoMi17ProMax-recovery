@@ -56,18 +56,21 @@ pub fn default_sections(l: Lang) -> Vec<Section> {
             name: l.pick(["刷机备份", "刷機備份", "Flash & backup"]).to_string(),
             entries: FLASH.to_vec(),
             icon: Icon::Install,
+            icon_color: None,
             collapsed: true,
         },
         Section {
             name: l.pick(["文件模块", "檔案模組", "Files"]).to_string(),
             entries: FILEWORK.to_vec(),
             icon: Icon::Folder,
+            icon_color: None,
             collapsed: true,
         },
         Section {
             name: l.pick(["系统设置", "系統設定", "System"]).to_string(),
             entries: SETUP.to_vec(),
             icon: Icon::Gear,
+            icon_color: None,
             collapsed: true,
         },
     ]
@@ -85,6 +88,7 @@ fn old_four(l: Lang) -> Vec<Section> {
             name: l.pick(["刷机备份", "刷機備份", "Flash & backup"]).to_string(),
             entries: vec![Entry::Install, Entry::Backup, Entry::Restore],
             icon: Icon::Install,
+            icon_color: None,
             collapsed: false,
         },
         Section {
@@ -100,6 +104,7 @@ fn old_four(l: Lang) -> Vec<Section> {
                 Entry::Fetch,
             ],
             icon: Icon::Folder,
+            icon_color: None,
             collapsed: true,
         },
         Section {
@@ -113,6 +118,7 @@ fn old_four(l: Lang) -> Vec<Section> {
                 Entry::Update,
             ],
             icon: Icon::Layers,
+            icon_color: None,
             collapsed: true,
         },
         Section {
@@ -128,6 +134,7 @@ fn old_four(l: Lang) -> Vec<Section> {
                 Entry::Charge,
             ],
             icon: Icon::Gear,
+            icon_color: None,
             collapsed: true,
         },
     ]
@@ -282,6 +289,9 @@ pub struct Section {
     pub entries: Vec<Entry>,
     /// 栏目头上那个图标，从全部图标里挑。
     pub icon: Icon,
+    /// 栏目头上那个图标的底色：主人挑的那一个，没挑就按主题算
+    /// （2026-11-28）。
+    pub icon_color: Option<(u8, u8, u8)>,
     /// 在首页折起来了。
     pub collapsed: bool,
 }
@@ -645,6 +655,7 @@ mod tests {
             name: "刷机与备份".into(),
             entries: vec![Entry::Install, Entry::Backup, Entry::Restore],
             icon: Icon::Install,
+            icon_color: None,
             collapsed: false,
         }];
         state.home_rest = old_rest;
