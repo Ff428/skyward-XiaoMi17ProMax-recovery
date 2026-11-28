@@ -1,0 +1,69 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/skyward",
+    "crates/skyward-config",
+    "crates/skyward-binder",
+    "crates/skyward-backup",
+    "crates/skyward-block",
+    "crates/skyward-vab",
+    "crates/skyward-modules",
+    "crates/skyward-omapi",
+    "crates/skyward-programs",
+    "crates/skyward-ui",
+    "crates/skyward-crypto",
+    "crates/skyward-files",
+    "crates/skyward-info",
+    "crates/skyward-install",
+    "crates/skyward-mtp",
+    "crates/skyward-net",
+    "crates/skyward-preview",
+    "crates/skyward-pack",
+    "crates/skyward-sys",
+    "crates/skyward-lp",
+    "crates/skyward-bootimg",
+    "crates/skyward-systems",
+    "crates/skyward-system-init",
+    "crates/skyward-root",
+]
+
+[workspace.package]
+# 应用版本：关于页与开机那行内核日志里的 0.8.22 就是这里。并入布丁功能时是 0.5.5
+# （2026-11-24），本仓库从那以后自己走：2026-11-25 升到 0.6.0（开机提速、模块按
+# 模块装、无线断开重连、解密页那条进度条），2026-11-26 升到 0.7.0（Root 管理），
+# 再升到 0.8.0（首页可编排、布局备份），0.8.1（出厂四栏、长按拖动、删布局）、
+# 0.8.2（旧摆法升级只比内容），0.8.3（跨栏拖动、长表底部圆角、栏位滑动）、
+# 0.8.4（整行跟手）、0.8.5（分区按页、拖动节流）、0.8.6（拖到边缘自己滚）、0.8.7（顶置一条一卡）、0.8.8（分区回按钮翻页）、0.8.9（页码夹取）、0.8.10（松手按最后落点放）、
+# 0.8.11（调试截帧口）、0.8.12（分区表整条长列表）、0.8.13（行画布擦干净）、0.8.14（虚拟行铺卡片底）、0.8.15（导出行跟着选中那条）、0.8.16（卡片跟手）、0.8.17（落点按真实位置）、0.8.18（首页分类展开开关）、0.8.19（拖动只跳轮询）、0.8.20（记住上次展开）、0.8.21（入口只留排序页「新建分类」下面一处）、0.8.22（首页分类展开默认关）、
+# 0.8.24（0.8.22 基线上把上游 v0.5.15 的主题层全套搬完：壁纸文件夹、前景薄纱、
+# 磁贴底色、四套配色、应用详情与已停用页；切页重影、顶部黑带、分区页透壁纸、
+# 控制中心圆角蓝边在这里修完。0.8.23 那版是另一条线，不再保留）。
+# 对外发布看 git tag，两者一起改。
+version = "0.8.24"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+libc = "0.2.175"
+anyhow = "1.0.100"
+hex = "0.4.3"
+serde = { version = "1.0.228", features = ["derive"] }
+toml = "0.9.8"
+
+[profile.release]
+opt-level = "z"
+# Optimizing across crates at link time does it at the binary's level,
+# for size, over the UI's own.
+lto = false
+codegen-units = 1
+# A panic unwinds rather than aborting the whole process: the work that
+# runs beside the pages -- opening the partition, reading a file, a click of
+# the motor -- is one thread, and a panic in it must not take the pages with
+# it, which init would then start again on the same page for ever
+# (2026-11-19).
+panic = "unwind"
+strip = true
+
+# The UI draws every pixel of every frame; it is built for speed.
+[profile.release.package.skyward-ui]
+opt-level = 3
