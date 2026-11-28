@@ -31,8 +31,8 @@ impl Avatar {
         ensure!(size > 0, "a picture of no width");
         let bytes = std::fs::read(path).with_context(|| format!("open {}", path.display()))?;
         let (pixels, w, h, channels) = match bytes.as_slice() {
-            [0xFF, 0xD8, ..] => jpeg(&bytes, path)?,
-            [0x89, b'P', b'N', b'G', ..] => png(&bytes, path)?,
+            [0xFF, 0xD8, ..] => jpeg_pixels(&bytes, path)?,
+            [0x89, b'P', b'N', b'G', ..] => png_pixels(&bytes, path)?,
             _ => anyhow::bail!("{} is neither a JPEG nor a PNG", path.display()),
         };
         let rgba = cut(&pixels, w, h, channels, size);
@@ -41,7 +41,7 @@ impl Avatar {
 }
 
 /// A PNG's pixels, normalized to eight bits a channel.
-fn png(bytes: &[u8], path: &Path) -> Result<(Vec<u8>, u32, u32, usize)> {
+pub(crate) fn png_pixels(bytes: &[u8], path: &Path) -> Result<(Vec<u8>, u32, u32, usize)> {
     let _ = path;
     {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -65,7 +65,7 @@ fn png(bytes: &[u8], path: &Path) -> Result<(Vec<u8>, u32, u32, usize)> {
 }
 
 /// A JPEG's pixels, as three channels.
-fn jpeg(bytes: &[u8], path: &Path) -> Result<(Vec<u8>, u32, u32, usize)> {
+pub(crate) fn jpeg_pixels(bytes: &[u8], path: &Path) -> Result<(Vec<u8>, u32, u32, usize)> {
     let mut decoder = zune_jpeg::JpegDecoder::new(bytes);
     // The decoder's own errors are not std ones, so they are said as they come.
     decoder.decode_headers().map_err(|e| anyhow!("read {}: {e:?}", path.display()))?;
