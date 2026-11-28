@@ -271,12 +271,15 @@ impl Canvas {
                 run.fill(px);
                 continue;
             }
+            // 按 alpha 合上去，结果也保留 alpha（src-over 的原样）。以前这里
+            // 只混 RGB、把 alpha 一律写成 255：往「还没有底色的画布」上填一块
+            // 半透明的卡片，卡片就成了一块实色 —— 分区表中间那些行整列
+            // `(55,58,63)` 就是这么来的（2026-11-29 真机：圆角的那一两行透壁纸，
+            // 中间的 `fill_rect` 一条不透）。透明处由 `blend_px` 自己分派，
+            // 实心画布上还是原来那条整数快路。
             let k = u32::from(color.a);
             for d in run {
-                for i in 0..3 {
-                    d[i] = ((u32::from(px[i]) * k + u32::from(d[i]) * (255 - k) + 127) / 255) as u8;
-                }
-                d[3] = 255;
+                blend_px(d, color, k);
             }
         }
     }
@@ -702,38 +705,51 @@ impl Canvas {
             let from = src * bw * 4;
             block[at..at + bw * 4].copy_from_slice(&band[from..from + bw * 4]);
         }
-        // 圆角：把角上那一圈按距离淡出。
-        if r > 0.0 {
-            let (cx, cy) = (w / 2.0, h / 2.0);
-            let (hx, hy) = (w / 2.0, h / 2.0);
-            let rad = r.min(hx).min(hy);
-            let ox = (x0 as f32 - x).max(0.0);
-            let oy = (y0 as f32 - y).max(0.0);
-            for py in 0..bh {
-                let yy = oy + py as f32 + 0.5;
-                for px in 0..bw {
-                    let xx = ox + px as f32 + 0.5;
-                    let dx = (xx - cx).abs() - (hx - rad);
-                    let dy = (yy - cy).abs() - (hy - rad);
-                    if dx <= 0.0 || dy <= 0.0 {
-                        continue;
-                    }
-                    let d = (dx * dx + dy * dy).sqrt().min(rad);
-                    let keep = 1.0 - (d / rad).min(1.0);
-                    let at = (py * bw + px) * 4;
-                    block[at + 3] = ((block[at + 3] as f32) * keep).round() as u8;
-                }
-            }
-        }
-        // 写回自己。
+        // 写回自己：圆角外面一个像素都不碰。
+        //
+        // 以前是把模糊过的一整块盖回去，圆角那圈只把 alpha 乘小 —— 模糊把
+        // 面板外面的壁纸也卷了进来，面板四周就留了一圈「壁纸色」的光，深色
+        // 面板下最扎眼的是下边两个圆角外面那道蓝边（2026-11-29 主人截图：
+        // 「左右两个圆角放大看看，还是有蓝色的底色」）。现在按圆角覆盖率
+        // 把「模糊底 + 薄纱」合到原像素上：里面照旧，边上只剩抗锯齿的一两
+        // 个像素，外面原样是壁纸。
+        let (cx, cy) = (w / 2.0, h / 2.0);
+        let (hx, hy) = (w / 2.0, h / 2.0);
+        let rad = r.min(hx).min(hy);
         for (k, py) in (y0..y1).enumerate() {
-            for (j, px) in (x0..x1).enumerate() {
-                let src = (k * bw + j) * 4;
+            let fy = py as f32 + 0.5;
+            let qy = (fy - y - cy).abs() - (hy - rad);
+            let (mut lo, mut hi) = (x0, x1);
+            let mut inner = (x0, x1);
+            if rad > 0.0 {
+                match round_reach(hx, rad, qy, 0.5) {
+                    Some(outer) => {
+                        lo = ((x + cx - outer - 0.5).floor() as i32).max(x0);
+                        hi = (((x + cx + outer - 0.5).ceil() as i32) + 1).min(x1).max(lo);
+                    }
+                    None => continue,
+                }
+                inner = match round_reach(hx, rad, qy, -0.5) {
+                    Some(inside) => centred(x + cx, inside, lo, hi),
+                    None => (lo, lo),
+                };
+            }
+            for px in lo..hi {
+                let cov = if px >= inner.0 && px < inner.1 {
+                    1.0
+                } else {
+                    (0.5 - rr_sdf(px as f32 + 0.5, fy, x + cx, y + cy, hx, hy, rad)).clamp(0.0, 1.0)
+                };
+                if cov <= 0.0 {
+                    continue;
+                }
+                let src = (k * bw + (px - x0) as usize) * 4;
+                let mut lit = [block[src], block[src + 1], block[src + 2], block[src + 3]];
+                blend_over(&mut lit, tint, 1.0);
                 let at = self.at(px, py);
-                self.data[at..at + 4].copy_from_slice(&block[src..src + 4]);
+                blend_over(&mut self.data[at..at + 4], Rgba { r: lit[0], g: lit[1], b: lit[2], a: lit[3] }, cov);
             }
         }
-        self.fill_round_rect(x, y, w, h, r, tint);
     }
 
     /// 把一张壁纸画进指定的圆角矩形，不压暗不模糊：给挑壁纸那一页顶上的

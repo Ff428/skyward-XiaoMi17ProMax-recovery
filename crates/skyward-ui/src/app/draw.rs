@@ -485,8 +485,10 @@ impl App {
         // 面板就会露出更亮的一道弧（2026-11-19 真机）；现在一次画完。
         out.glass_round_rect_cheap(0.0, 0.0, w, sheet, m.dp(30.0), m.dp(20.0), pane);
         // 面板自己的圆角边缘会混进底下的壁纸（蓝），描一圈实色把那条蓝边盖住
-        // （2026-11-29 主人截图：下边左右两个圆角有蓝色底）。
-        out.stroke_round_rect(0.6, 0.6, w - 1.2, sheet - 1.2, m.dp(30.0), m.dp(1.4), pane.with_alpha(255));
+        // （2026-11-29 主人截图：下边左右两个圆角有蓝色底）。描的圆角半径要
+        // 与面板同心：面板 30dp、整体内缩 0.6px，半径就跟着小 0.6px，否则
+        // 下边两个角上描边会跑到面板外面去，露出原来的蓝弧。
+        out.stroke_round_rect(0.6, 0.6, w - 1.2, sheet - 1.2, m.dp(30.0) - 0.6, m.dp(1.4), pane.with_alpha(255));
         // A grabber at the foot of the sheet.
         out.fill_round_rect(w / 2.0 - m.dp(18.0), sheet - m.dp(13.0), m.dp(36.0), m.dp(5.0), m.dp(2.5), ink.with_alpha(80));
         // The time and the date share one line: the clock at the left, the
