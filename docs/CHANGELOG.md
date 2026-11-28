@@ -1,3 +1,50 @@
+# 切页重影与颜色参数（2026-11-29 · 04:45）
+
+真机上「打开/返回时壁纸跳一下、两页的字叠在一起」的根因是三条，一起修完：
+
+1. **两页之间那条缝填了黑** —— `draw.rs` 里 `out.slide(...)` 硬把 `bed` 写成黑
+   （`Some([0,0,0,255])`）。v0.5.15 的原文是「有壁纸就 `None`，让 `out` 上铺好的
+   壁纸留着」。改成：
+   ```rust
+   let bed: Option<[u8; 4]> = match self.state.wallpaper_paper {
+       Some(_) => None,
+       None => Some([0, 0, 0, 255]),
+   };
+   out.slide_over(front, behind, at, shift, dim, self.corners, bed);
+   ```
+2. **后面那一页被压暗** —— `slid()` 的 `dim = BEHIND_DIM * (1 - along)` 把壁纸压成
+   一层灰再亮回来，看着像反色。有壁纸时取 0：
+   ```rust
+   let dim = if self.state.wallpaper_paper.is_some() { 0.0 } else { BEHIND_DIM * (1.0 - along) };
+   ```
+3. **滑走那一页没铺底** —— `nav.rs::leave()` 里 `left` 是 `Canvas::new`（全透明），
+   只画了页面内容。页面本身不带底色，于是它的空白处把对面那一页的字透了出来 ——
+   这就是「两页的字叠在一起」的重影。补 `self.paint_backdrop(&mut left);`。
+
+顺带两处让页面真正透到壁纸上：
+
+- `files.rs` 的 `page` 从实心黑/白改成 `t.pal.bg`（有壁纸时 alpha 0）；
+- `canvas::put()` 改成按 alpha 混合（原来直接 `copy_from_slice`，把「alpha 0 + 页面
+  底色的 rgb」写到屏幕上，文件页整屏成了 `(106,111,120)` 一块实色）。
+
+验证（两槽都刷 `sha256 581f777ddb7496069bab003757eae0cff17e8a4cdb9a2c4c6b09da35c24bcaba`）：
+把 `OPEN_PERIOD` 临时放到 2.6 s 抓动画中段，`shots/mid1.png` 里左边首页、右边文件页
+**并排显示**，没有一帧是两层字叠在同一个位置；之后常量已改回 0.37 / 0.393。
+
+## 强调色与磁贴底色是分开的（实测）
+
+用 `accent=[220,60,60]`（红）、`tile_tint=[40,180,80]`（绿）验过控制中心：
+
+| 磁贴 | 颜色 |
+|---|---|
+| WLAN（已开）、MTP（已开） | 红 —— 点亮的用 `accent` |
+| 重启、录屏、更新、模块、文件系统、日志、首页排序、布局备份、Root、文件 | 绿 —— 关着的用 `tile_tint` |
+| 底部亮度/音量长条 | 红 —— 滑杆本来就吃 `accent` |
+
+`set_level` 里三组 RGB 各自写 `state.accent` / `state.background` / `state.tile_tint`，
+`accent_of` / `tile_of` 各自读回，没有交叉。设备上原本 `tile_tint=[9,0,0]`（几乎纯黑），
+黑圆压在深色面板上自然看不出变化 —— 把它拖亮就有。
+
 ## v0.8.22 基线 + skyward-pudding v0.5.15 的主题（2026-11-29）
 
 工作树从 `f2748cc`（0.8.22）切出，只把 0.5.15 的**主题与壁纸**部分搬上来，逐文件编译：
