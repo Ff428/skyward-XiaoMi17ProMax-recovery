@@ -81,7 +81,10 @@ struct Palette {
 fn palette(t: &Theme) -> Palette {
     if t.dark {
         Palette {
-            page: Rgba::rgb(0, 0, 0),
+            // 页面底色跟主题走：有壁纸时 `t.pal.bg` 是全透明，图透上来。
+            // 原来这里铺实心黑/白，从壁纸首页滑进文件页就是「壁纸 → 纯白」
+            // 一格一格地混，真机上看着就是重影（2026-11-29）。
+            page: t.pal.bg,
             name: Rgba::rgb(242, 242, 242),
             line: Rgba::rgb(128, 128, 128),
             note: Rgba::rgb(128, 128, 128),
@@ -94,7 +97,7 @@ fn palette(t: &Theme) -> Palette {
         }
     } else {
         Palette {
-            page: Rgba::rgb(255, 255, 255),
+            page: t.pal.bg,
             name: Rgba::rgb(0, 0, 0),
             line: Rgba::rgb(153, 153, 153),
             note: Rgba::rgb(102, 102, 102),

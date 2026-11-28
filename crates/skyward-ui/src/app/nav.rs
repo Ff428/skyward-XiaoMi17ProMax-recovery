@@ -31,6 +31,10 @@ impl App {
         self.end_turn();
         let Some(view) = self.shown.take() else { return };
         let mut left = self.backdrop.take().unwrap_or_else(|| Canvas::new(self.w, self.h));
+        // 要滑走的那一页先自己铺一遍底（壁纸 + 前景薄纱）：页面本身不带底色，
+        // 不铺的话它整页都是透明的，滑过去时对面那一页的空白处会把它的内容
+        // 透出来 —— 真机上就是「两页的字叠在一起」的重影（2026-11-29）。
+        self.paint_backdrop(&mut left);
         // The `<` comes up with the finger, before its page goes.
         let view = View { pressing: None, ..view };
         let t = self.theme();

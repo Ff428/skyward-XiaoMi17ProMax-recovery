@@ -2653,20 +2653,36 @@ impl<'a> Pages<'a> {
         let _ = fs::write("/data/local/tmp/hits.txt", rows.join("
 ") + "
 ");
+        // 抓转场：`/data/local/tmp/watch` 在的时候不删请求文件，于是之后每一帧
+        // 都写一个带序号的 PNG 到 /data/local/tmp/frames/（转场只有 300-400 ms，
+        // 一次 `adb pull` 抓不到）。序号循环用 0..59，够一段动画了。
+        const WATCH: &str = "/data/local/tmp/watch";
+        const FRAMES: &str = "/data/local/tmp/frames";
+        let watch = Path::new(WATCH).exists();
+        let out_path = if watch {
+            static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let _ = fs::create_dir_all(FRAMES);
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60;
+            format!("{FRAMES}/{n:02}.png")
+        } else {
+            OUT.to_string()
+        };
         let written = (|| -> Result<()> {
-            let file = fs::File::create(OUT).with_context(|| format!("create {OUT}"))?;
+            let file = fs::File::create(&out_path).with_context(|| format!("create {out_path}"))?;
             self.screen.write_png(std::io::BufWriter::new(file))?;
             Ok(())
         })();
         match written {
             Ok(()) => {
-                let _ = skyward_sys::kmsg(&format!("debug: wrote {OUT}"));
+                let _ = skyward_sys::kmsg(&format!("debug: wrote {out_path}"));
             }
             Err(e) => {
-                let _ = skyward_sys::kmsg(&format!("debug: could not write {OUT}: {e}"));
+                let _ = skyward_sys::kmsg(&format!("debug: could not write {out_path}: {e}"));
             }
         }
-        let _ = fs::remove_file(ASK);
+        if !watch {
+            let _ = fs::remove_file(ASK);
+        }
         Ok(())
     }
 

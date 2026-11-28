@@ -531,7 +531,28 @@ impl Canvas {
         let row = self.w as usize * 4;
         let dst = (y + first) as usize * row;
         let n = (last - first) as usize * row;
-        self.data[dst..dst + n].copy_from_slice(&strip.data[first as usize * row..first as usize * row + n]);
+        let from_px = &strip.data[first as usize * row..first as usize * row + n];
+        let to_px = &mut self.data[dst..dst + n];
+        // 条带的底色在许多页上是**全透明**的（页面透壁纸），原样拷过来会把屏
+        // 幕那一块写成「alpha 0 + 页面底色的 rgb」，上屏时 alpha 被丢掉，看着
+        // 就是一整块实色（文件页整屏 `(106,111,120)`，2026-11-29 真机）。
+        if from_px.as_chunks::<4>().0.iter().all(|px| px[3] == 255) {
+            to_px.copy_from_slice(from_px);
+            return;
+        }
+        for (s, d) in from_px.as_chunks::<4>().0.iter().zip(to_px.as_chunks_mut::<4>().0) {
+            match s[3] {
+                255 => d.copy_from_slice(s),
+                0 => {}
+                a => {
+                    let k = u32::from(a);
+                    for i in 0..3 {
+                        d[i] = ((u32::from(s[i]) * k + u32::from(d[i]) * (255 - k) + 127) / 255) as u8;
+                    }
+                    d[3] = 255;
+                }
+            }
+        }
     }
 
     /// Copy rows `from..to` of the opaque `src`, as wide as this canvas,

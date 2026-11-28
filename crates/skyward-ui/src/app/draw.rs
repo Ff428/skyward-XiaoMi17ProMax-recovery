@@ -931,6 +931,14 @@ impl App {
             self.button_chip = Some((t.dark, art, x, y));
         }
         let slide = self.slid(now);
+        // 切页时「两页之间那条缝」与「页面背后」填什么：有壁纸就让 `out` 上
+        // 已经铺好的壁纸留着（`bed = None`），没有壁纸才填黑。以前这里一律
+        // 填黑，有壁纸时缝里是黑的，页面的透明处又被黑压过 —— 真机上就是
+        // 「切页有重影 / 一块块黑」（2026-11-29，照 v0.5.15 原文）。
+        let bed: Option<[u8; 4]> = match self.state.wallpaper_paper {
+            Some(_) => None,
+            None => Some([0, 0, 0, 255]),
+        };
         if self.frame.as_ref().is_some_and(|fr| fr.hero.is_none()) {
             // What of the page is on screen, drawn if it has not been yet.
             // While it slides in, that is its columns come in, and a
@@ -980,7 +988,7 @@ impl App {
                 let back = self.turn.as_ref().expect("sliding").back;
                 if !back && at >= self.w as i32 {
                     let left = &self.turn.as_ref().expect("sliding").left;
-                    out.slide(left, left, at, shift, dim, self.corners);
+                    out.slide_over(left, left, at, shift, dim, self.corners, bed);
                 } else {
                     let still = self.frame.as_ref().is_some_and(|fr| fr.hero.is_none());
                     let page = match self.layer.take() {
@@ -997,7 +1005,7 @@ impl App {
                     };
                     let turn = self.turn.as_ref().expect("sliding");
                     let (front, behind) = if back { (&turn.left, &page) } else { (&page, &turn.left) };
-                    out.slide(front, behind, at, shift, dim, self.corners);
+                    out.slide_over(front, behind, at, shift, dim, self.corners, bed);
                     self.layer = Some((view, page));
                 }
             }
@@ -1237,7 +1245,15 @@ impl App {
         // edge.
         let along = if turn.back { 1.0 + x / 1000.0 } else { x / 1000.0 };
         let w = self.w as f32;
-        Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, BEHIND_DIM * (1.0 - along)))
+        // 有壁纸时后面那一页不压暗：两页都把壁纸铺在自己画布上，压暗就等于
+        // 把壁纸压成一层灰再亮回来 —— 真机上看着就是「切页反色 / 重影」。没有
+        // 壁纸才按上游那样压（浅色主题下两页要分得出来）。
+        let dim = if self.state.wallpaper_paper.is_some() {
+            0.0
+        } else {
+            BEHIND_DIM * (1.0 - along)
+        };
+        Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, dim))
     }
 
     /// Whether the cursor of the text field on `screen` shows at `now`: it
