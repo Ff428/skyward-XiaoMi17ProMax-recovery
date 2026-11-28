@@ -499,34 +499,6 @@ impl App {
             let wide = out.text_width(&f.heading, clock, clock_px);
             out.text(&f.body, &self.state.date, clock_x + wide + m.dp(12.0), line, px, ink.with_alpha(150), None);
         }
-        // The device's own card: what it is, the system it runs and the slot
-        // it runs from, and what is left in the battery.
-        let card = Rect::new(m.margin, top + m.dp(104.0), w - m.margin * 2.0, m.dp(72.0));
-        out.fill_round_rect(card.x, card.y, card.w, card.h, m.dp(20.0), ink.with_alpha(16));
-        out.text(&f.body, &info.model, card.x + m.dp(18.0), card.y + m.dp(30.0), m.row_title_px, ink.with_alpha(240), None);
-        let mut under = info.os_version.clone().unwrap_or_default();
-        if let Some(slot) = info.slot {
-            if !under.is_empty() {
-                under.push_str(" · ");
-            }
-            let letter = slot.letter();
-            under.push_str(&tr!(l, "{letter} 槽", "{letter} 槽", "slot {letter}"));
-        }
-        if !under.is_empty() {
-            out.text(&f.body, &under, card.x + m.dp(18.0), card.y + m.dp(52.0), m.sub_px, ink.with_alpha(140), None);
-        }
-        if let Some(b) = info.battery.as_ref() {
-            let said = format!("{}%", b.level);
-            let px = m.dp(17.0);
-            let wide = out.text_width(&f.body, &said, px);
-            out.text(&f.body, &said, card.x + card.w - m.dp(18.0) - wide, card.y + m.dp(30.0), px, white.with_alpha(220), None);
-            if b.charging() {
-                let px = m.dp(12.0);
-                let note = l.pick(["充电中", "充電中", "Charging"]);
-                let wide = out.text_width(&f.body, note, px);
-                out.text(&f.body, note, card.x + card.w - m.dp(18.0) - wide, card.y + m.dp(52.0), px, t.pal.accent, None);
-            }
-        }
         // The round tiles, four across: which ones stand here and in what order
         // is the user's to say (2026-11-22). `TileGrid` gives both the drawing
         // and the touches their places, so the two cannot drift apart.
@@ -680,6 +652,44 @@ impl App {
             }
             hits.push((cap, hit));
         }
+        // 「设备状态」卡：在两根滑杆下面（2026-11-29 主人要求挪到底下）。
+        // 左边一枚圆角小方块加手机图标，右边一行标题与一行读数。
+        let card_h = m.dp(STATE_CARD_H);
+        let card = Rect::new(m.margin, row + cap_h + m.dp(STATE_CARD_GAP), w - m.margin * 2.0, card_h);
+        out.fill_round_rect(card.x, card.y, card.w, card.h, m.dp(20.0), ink.with_alpha(14));
+        let badge = m.dp(34.0);
+        let bx = card.x + m.dp(14.0);
+        let by = card.y + (card.h - badge) / 2.0;
+        out.fill_round_rect(bx, by, badge, badge, m.dp(10.0), t.pal.accent.with_alpha(235));
+        icons::glyph(out, Icon::Phone, bx + badge / 2.0, by + badge / 2.0, badge * 0.62, white);
+        let tx = bx + badge + m.dp(12.0);
+        out.text(
+            &f.body,
+            l.pick(["设备状态", "裝置狀態", "Device"]),
+            tx,
+            card.y + m.dp(28.0),
+            m.row_title_px,
+            ink.with_alpha(240),
+            None,
+        );
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(slot) = info.slot {
+            parts.push(format!("{} 槽", slot.letter()));
+        }
+        if let Some(b) = info.battery.as_ref() {
+            parts.push(format!("{}%", b.level));
+            if let Some(tenths) = b.temp {
+                parts.push(format!("{}°C", fmt::degrees(tenths)));
+            }
+            if b.charging() {
+                parts.push(l.pick(["充电中", "充電中", "Charging"]).to_string());
+            }
+        }
+        if !parts.is_empty() {
+            let said = parts.join("   ");
+            out.text(&f.body, &said, tx, card.y + m.dp(52.0), m.sub_px, ink.with_alpha(150), None);
+        }
+
         // 编辑时滑条底下：还没摆上去的磁贴，点一下就上来。
         if editing {
             let add_top = row + cap_h + m.dp(16.0);
@@ -1167,10 +1177,13 @@ impl App {
             match strip {
                 // The strip under the bar is veiled with it, and the list
                 // thins out below the strip.
-                Some((p, top)) => widgets::strip_mask(out, t, frame.bg, bar, top.round(), top.round() + p.canvas.h as f32),
+                // 遮罩要用「页面上那一层的实际颜色」并不透明：带壁纸的页面
+                // `frame.bg` 的 alpha 是 0，照着它画等于什么都没画 —— 上滑时
+                // 顶栏就是两条灰黑的空带（2026-11-29 真机）。
+                Some((p, top)) => widgets::strip_mask(out, t, frame.bg.with_alpha(255), bar, top.round(), top.round() + p.canvas.h as f32),
                 None => {
                     let stops = if frame.hero.is_some() { &widgets::ABOUT_BAR_MASK[..] } else { &widgets::BAR_MASK[..] };
-                    widgets::bar_mask(out, t, stops, frame.bg, bar);
+                    widgets::bar_mask(out, t, stops, frame.bg.with_alpha(255), bar);
                 }
             }
         }

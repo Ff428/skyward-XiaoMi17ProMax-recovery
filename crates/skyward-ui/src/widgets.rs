@@ -669,7 +669,9 @@ fn bolt(t: &Theme, kind: Bolt, x: f32, cy: f32) -> (Canvas, i32, i32) {
         };
     }
     fill.draw_line(from, at(start));
-    let ink = t.pal.battery.bolt;
+    // 充电时那一道闪电固定用红：四套主题下都要一眼看出「在充电」
+    // （2026-11-29 主人要求）。
+    let ink = Rgba::rgb(255, 69, 58);
     let mut art = Canvas::new(w, h);
     fill.for_each_pixel_2d(|px, py, cover| {
         let i = ((py * w + px) * 4) as usize;
@@ -1906,8 +1908,10 @@ pub fn account_card(
             c.lay(&small, (acx - av / 2.0) as i32, (cy - av / 2.0) as i32, 1.0);
         }
         None => {
-            c.fill_circle(acx, cy, av / 2.0, t.pal.avatar);
-            icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.avatar_glyph);
+            // 圆底与图标都压成不透明：卡本身在壁纸上是半透明的，头像跟着半透明
+            // 就糊在云上 —— 要像文件管理那种图标一样始终看得清（2026-11-29）。
+            c.fill_circle(acx, cy, av / 2.0, t.pal.avatar.with_alpha(255));
+            icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.avatar_glyph.with_alpha(255));
         }
     }
     let tx = card_x + m.inner + m.icon + m.icon_gap;

@@ -882,6 +882,26 @@ impl App {
                 self.state.layer = Layer::Letters;
                 self.open(Screen::WlanAdd);
             }
+            // 手动 IP：进来就停在第一格，键盘摆数字那一层（2026-11-29）。
+            Action::OpenWlanStatic => {
+                self.state.static_field = Field::Address;
+                self.state.layer = Layer::Digits;
+                self.open(Screen::WlanStatic);
+            }
+            Action::ApplyStatic => {
+                let s = &self.state.static_ip;
+                let (address, mask, gateway, dns) = (s.address.trim().to_string(), s.mask.trim().to_string(), s.gateway.trim().to_string(), s.dns.trim().to_string());
+                if address.is_empty() || mask.is_empty() {
+                    self.report("地址与掩码都要填", now);
+                    return Vec::new();
+                }
+                self.state.static_on = true;
+                return vec![Effect::WlanStatic { address, mask, gateway, dns }];
+            }
+            Action::UseDhcp => {
+                self.state.static_on = false;
+                return vec![Effect::WlanDhcp];
+            }
             // 首页分栏：点一条拎起来，再点一条放到它前面；点栏标题放到那栏末尾。
             Action::HomePick(entry) => {
                 self.materialize_home();
@@ -1728,6 +1748,8 @@ impl App {
         match self.screen() {
             Screen::Decrypt | Screen::WlanPassword | Screen::Fetch => false,
             Screen::WlanAdd => matches!(self.state.adding.as_ref().map(|a| a.field), Some(Field::Name)),
+            // IP、掩码、网关、DNS 都是数字与点，不攒拼音（2026-11-29）。
+            Screen::WlanStatic => false,
             _ => true,
         }
     }
@@ -1762,8 +1784,16 @@ impl App {
                 match a.field {
                     Field::Name => &mut a.name,
                     Field::Password => &mut self.state.password,
+                    // 手动 IP 那四格不在这一页（2026-11-29）。
+                    _ => &mut self.state.password,
                 }
             }
+            Screen::WlanStatic => match self.state.static_field {
+                Field::Mask => &mut self.state.static_ip.mask,
+                Field::Gateway => &mut self.state.static_ip.gateway,
+                Field::Dns => &mut self.state.static_ip.dns,
+                _ => &mut self.state.static_ip.address,
+            },
             s => panic!("{s:?} has no text field"),
         }
     }

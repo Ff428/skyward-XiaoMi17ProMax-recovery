@@ -265,6 +265,9 @@ pub enum Screen {
     /// A network added by hand: its name, how it is protected and its
     /// password, typed on the screen's keyboard.
     WlanAdd,
+    /// 手动 IP：地址、掩码、网关、DNS 四格，和「用这组 / 自动获取」两个选择
+    /// （2026-11-29 加回来）。
+    WlanStatic,
     /// 任务：安装进行到哪一步、安装脚本最后说了什么、系统更新在下什么。
     Tasks,
     /// 分区管理：`by-name` 里每个分区的名字与大小，同一条路上的导出与写回。
@@ -636,6 +639,12 @@ pub enum Action {
     PickSecurity(Security),
     /// Close the list open over the page, choosing nothing.
     CloseChoices,
+    /// 打开手动 IP 页：地址、掩码、网关、DNS 四个格子。2026-11-29。
+    OpenWlanStatic,
+    /// 按页上填的那组地址连（不再问 DHCP）。
+    ApplyStatic,
+    /// 改回 DHCP。
+    UseDhcp,
     /// Ask the update server for the newest system.
     /// 打开手动 IP 页：地址、掩码、网关、DNS 四个格子。2026-11-27。
     /// 按页上填的那组地址连（不再问 DHCP）。
@@ -743,6 +752,10 @@ pub enum Shot {
 /// Work the runtime carries out on the UI's behalf.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    /// 手动 IP：按这一组地址配网卡（2026-11-29）。
+    WlanStatic { address: String, mask: String, gateway: String, dns: String },
+    /// 改回 DHCP。
+    WlanDhcp,
     Reboot(Target),
     /// A short tap of the vibration motor.
     Haptic,
@@ -1155,6 +1168,9 @@ const QUICK_TAP_MS: u64 = 64;
 /// set off already moving this fast, in screen widths a second; a page
 /// going back slides off on a spring of this period, from rest. Both fitted
 /// to frames of the stock settings on a Xiaomi 17 Ultra.
+/// 控制中心底部那张「设备状态」卡：高度与滑条到它的间隔。
+const STATE_CARD_H: f32 = 72.0;
+const STATE_CARD_GAP: f32 = 14.0;
 const OPEN_PERIOD: f32 = 0.37;
 const OPEN_SPEED: f32 = 2.94;
 const BACK_PERIOD: f32 = 0.393;
@@ -1574,9 +1590,15 @@ fn shade_height(t: &Theme, tiles: &[Tile], editing: bool) -> f32 {
     // 一行：圆钮 54 + 名字 10 + 底下留 16；行与行之间再空 8。
     let tile_h = m.dp(54.0) + m.dp(10.0) + m.dp(16.0);
     let gap = m.dp(8.0);
-    // 194 是时间行与设备卡占的那一段，12 是磁贴到滑条的空，46 是滑条，
-    // 50 是滑条底下到圆脚。
-    let mut tall = m.dp(194.0) + rows as f32 * (tile_h + gap) + m.dp(12.0) + m.dp(46.0) + m.dp(50.0);
+    // 104 是时间那一行占的，12 是磁贴到滑条的空，46 是滑条，
+    // 14 + STATE_CARD_H 是滑条底下那张「设备状态」卡，50 是卡片到圆脚。
+    let mut tall = m.dp(104.0)
+        + rows as f32 * (tile_h + gap)
+        + m.dp(12.0)
+        + m.dp(46.0)
+        + m.dp(STATE_CARD_GAP)
+        + m.dp(STATE_CARD_H)
+        + m.dp(50.0);
     if !editing {
         return tall;
     }
@@ -1643,7 +1665,7 @@ impl TileGrid {
         let dia = m.dp(54.0);
         TileGrid {
             left: m.margin,
-            top: sheet_top + m.dp(194.0),
+            top: sheet_top + m.dp(104.0),
             cell: (m.w as f32 - m.margin * 2.0) / 4.0,
             dia: dia.min((m.w as f32 - m.margin * 2.0) / 4.0 - m.dp(8.0)),
             row_h: dia + m.dp(10.0) + m.dp(16.0),

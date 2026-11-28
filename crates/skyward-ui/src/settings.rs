@@ -141,6 +141,9 @@ pub struct Settings {
     pub advanced_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub advanced_hidden: Vec<String>,
+    /// 手动指定的 IPv4：有它就不问 DHCP（2026-11-29 加回来）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wlan_static: Option<StaticV4>,
 }
 
 fn foreground_default() -> f32 {
@@ -248,6 +251,7 @@ impl Settings {
             foreground: state.foreground,
             wallpaper_dir: state.wallpaper_dir.clone(),
             wallpaper_file: state.wallpaper_file.clone(),
+            wlan_static: state.static_on.then(|| state.static_ip.clone()),
             brightness: state.brightness,
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
             time_zone: TIME_ZONES[state.time_zone].tz.to_string(),
@@ -332,6 +336,10 @@ impl Settings {
         state.accent = self.accent.map(|[r, g, b]| (r, g, b));
         state.background = self.background.map(|[r, g, b]| (r, g, b));
         state.tile_tint = self.tile_tint.map(|[r, g, b]| (r, g, b));
+        if let Some(static_v4) = &self.wlan_static {
+            state.static_on = true;
+            state.static_ip = static_v4.clone();
+        }
         if (0.0..=1.0).contains(&self.wallpaper_dim) {
             state.wallpaper_dim = self.wallpaper_dim;
         }

@@ -146,6 +146,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::WlanNetwork => wlan_network(cx),
         Screen::FilesOtg => files_otg(cx),
         Screen::WlanAdd => wlan_add(cx),
+        Screen::WlanStatic => wlan_static(cx),
         Screen::Tasks => tasks(cx),
         Screen::Partitions => partitions(cx),
         Screen::Shutdown => shutdown(cx),
@@ -582,7 +583,10 @@ fn section_card<'a>(
     collapsed: bool,
     fold: Action,
 ) -> f32 {
-    let mut rows: Vec<Row> = vec![Row::new(title).icon(BLUE, icon)];
+    // 栏名这一行右侧只有那枚「下 / 上箭头」圆钮（`fold_button` 画的）：
+    // `Row::new` 默认带一个右箭头，两个箭头会叠在同一个圆圈里，看着就是
+    // 「下箭头里还映射着一个右箭头」（2026-11-29）。
+    let mut rows: Vec<Row> = vec![Row::new(title).icon(BLUE, icon).trail(Trail::None)];
     if !collapsed {
         rows.extend(entries.iter().map(|entry| home_row(*entry, l, names, wlan, systems, skyward, file_transfer, update)));
     }
@@ -1687,7 +1691,15 @@ fn soc(l: Lang, i: &DeviceInfo) -> Option<&str> {
 fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let m = &t.m;
-    let tone = Tone::hero(t);
+    // 关于本机压在壁纸上：卡片与字都取页面色并压成不透明，否则半透明的
+    // hero 卡在深壁纸上糊成一片，字和底分不开（2026-11-29 真机）。
+    let mut tone = Tone::page(t);
+    tone.card = tone.card.with_alpha(255);
+    tone.text = tone.text.with_alpha(255);
+    tone.value = tone.value.with_alpha(255);
+    tone.sub = tone.sub.with_alpha(255);
+    tone.caption = tone.caption.with_alpha(255);
+    tone.chevron = tone.chevron.with_alpha(255);
     let mut out = Vec::new();
 
     let storage = fmt::storage_used(&i.storage).unwrap_or_else(|| fmt::capacity(i.storage.total));
@@ -6757,6 +6769,60 @@ pub fn wlan_password(cx: &Ctx) -> Frame {
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(["输入密码", "輸入密碼", "Enter password"]), top) }
 }
 
+/// 手动 IP：地址、掩码、网关、DNS 四格，两列两行；下面是「用这组 / 自动
+/// 获取」两行，勾在现在用的那一边（2026-11-29 加回来）。
+pub fn wlan_static(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let gap = m.dp(10.0);
+    let cw = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+    let label_h = m.dp(20.0);
+    let field_h = m.dp(56.0);
+    let mut caret = None;
+    let cells: [(Field, &'static str, String); 4] = [
+        (Field::Address, l.pick(["IP 地址", "IP 位址", "IP address"]), s.static_ip.address.clone()),
+        (Field::Mask, l.pick(["子网掩码", "子網路遮罩", "Subnet mask"]), s.static_ip.mask.clone()),
+        (Field::Gateway, l.pick(["网关", "閘道", "Gateway"]), s.static_ip.gateway.clone()),
+        (Field::Dns, l.pick(["DNS", "DNS", "DNS"]), s.static_ip.dns.clone()),
+    ];
+    let mut rows_bottom = top;
+    for pair in cells.chunks(2) {
+        let y = rows_bottom + label_h;
+        for (k, (kind, label, value)) in pair.iter().enumerate() {
+            let x = m.margin + k as f32 * (cw + gap);
+            c.text_top(&f.body, label, x + m.inner, rows_bottom, m.sub_px, t.pal.section, None);
+            let (_, typed) = widgets::text_field_in(&mut c, t, f, x, y, cw, value);
+            if s.static_field == *kind {
+                caret = Some(typed);
+            }
+            out.push(Hit { rect: Rect::new(x, y, cw, field_h), action: Action::TypeInto(*kind) });
+        }
+        rows_bottom = y + field_h + gap;
+    }
+    let rows = [
+        Row::new(l.pick(["使用这组地址", "使用這組位址", "Use these addresses"])).trail(Trail::Check(s.static_on)),
+        Row::new(l.pick(["自动获取（DHCP）", "自動取得（DHCP）", "Get one automatically (DHCP)"])).trail(Trail::Check(!s.static_on)),
+    ];
+    let list = widgets::list(&mut c, t, f, rows_bottom + m.dp(2.0), &rows);
+    out.extend(hits(&list.rows, &[Action::ApplyStatic, Action::UseDhcp]));
+    let note = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        list.bottom,
+        l.pick([
+            "掩码写 255.255.255.0 这样，也可以写 24。网关与 DNS 留空就用网关那一个。",
+            "遮罩寫 255.255.255.0 這樣，也可以寫 24。閘道與 DNS 留空就用閘道那一個。",
+            "Give the mask as 255.255.255.0, or as 24. Leave the gateway or DNS empty to use the gateway.",
+        ]),
+    );
+    keyboard_hits(&mut c, t, f, s, l.pick(["应用", "套用", "Apply"]), false, &mut out);
+    Frame { caret, ..Frame::new(t, fit(c, t, note), out, l.pick(["手动 IP", "手動 IP", "Manual IP"]), top) }
+}
+
 /// A network added by hand: its name, how it is protected, its password
 /// where it takes one with the switch that shows it, and the keyboard,
 /// which types into the field touched. The protections open over the page
@@ -6856,7 +6922,28 @@ pub fn wlan_network(cx: &Ctx) -> Frame {
         }
     }
     let y = widgets::detail_grid(&mut c, t, f, y, &items);
-    let forget = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(["删除网络", "刪除網路", "Forget network"])).tint(t.pal.danger).trail(Trail::None)]);
+    // 「手动 IP」：改地址不再只能靠 DHCP。右侧写着现在用的是哪一边
+    // （2026-11-29 加回来，照 0.5.15 的详情页）。
+    let mode = if s.static_on {
+        l.pick(["手动", "手動", "Manual"])
+    } else {
+        l.pick(["自动获取（DHCP）", "自動取得（DHCP）", "Automatic (DHCP)"])
+    };
+    let manual = widgets::list(
+        &mut c,
+        t,
+        f,
+        y + t.m.card_gap,
+        &[Row::new(l.pick(["手动 IP", "手動 IP", "Manual IP"])).trail(Trail::Value(mode))],
+    );
+    out.extend(hits(&manual.rows, &[Action::OpenWlanStatic]));
+    let forget = widgets::list(
+        &mut c,
+        t,
+        f,
+        manual.bottom + t.m.card_gap,
+        &[Row::new(l.pick(["删除网络", "刪除網路", "Forget network"])).tint(t.pal.danger).trail(Trail::None)],
+    );
     out.extend(hits(&forget.rows, &[Action::LeaveNetwork]));
     Frame::new(t, fit(c, t, forget.bottom), out, title, top)
 }

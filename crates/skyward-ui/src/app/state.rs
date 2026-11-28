@@ -1,6 +1,7 @@
 //! What the pages show and the user changes, all in one place.
 
 use super::*;
+use super::wlan::Field;
 
 /// How fast the phone is let to charge, as the charge page offers it: which of
 /// Xiaomi's programs the recovery starts. Those programs are started as the
@@ -673,6 +674,11 @@ pub struct State {
     /// network, and whether it shows.
     pub password: String,
     pub show_password: bool,
+    /// 手动 IP：勾了就用 `static_ip` 那一组，不勾就问 DHCP（2026-11-29）。
+    pub static_on: bool,
+    pub static_ip: crate::settings::StaticV4,
+    /// 手动 IP 页上正在打的那一格。
+    pub static_field: Field,
     /// 自己建的首页分类，想建几个建几个。
     pub home_sections: Vec<Section>,
     /// 单独放在首页最上面的条目（不进任何分类）。
@@ -928,6 +934,9 @@ impl Default for State {
             adding: None,
             password: String::new(),
             show_password: false,
+            static_on: false,
+            static_ip: crate::settings::StaticV4::default(),
+            static_field: Field::Address,
             home_sections: Vec::new(),
             home_top: Vec::new(),
             home_rest: crate::app::home::default_rest(),

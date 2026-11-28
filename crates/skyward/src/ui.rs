@@ -5508,6 +5508,52 @@ impl Pages<'_> {
                     "the WLAN password kept is forgotten"
                 })?;
             }
+            // 手动 IP：直接用 root 的 `ip` 配网卡，再把网关与 DNS 摆上
+            // （2026-11-29 加回来）。
+            Effect::WlanStatic { address, mask, gateway, dns } => {
+                let iface = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.interface.clone();
+                let prefix = prefix_of(&mask);
+                let script = format!(
+                    "ip link set {iface} up; ip addr flush dev {iface}; ip addr add {address}/{prefix} dev {iface}"
+                );
+                let out = std::process::Command::new("/system/bin/sh").arg("-c").arg(&script).output();
+                match out {
+                    Ok(o) if o.status.success() => {
+                        let mut extra = String::new();
+                        if !gateway.is_empty() {
+                            extra.push_str(&format!("; ip route replace default via {gateway} dev {iface}"));
+                        }
+                        if !dns.is_empty() {
+                            let first = dns.split([',', ' ']).next().unwrap_or("").trim();
+                            if !first.is_empty() {
+                                // recovery 里 resolv.conf 不常驻，写到临时文件备查，
+                                // 连接用的 DNS 由 WLAN 那一侧自己带上。
+                                let _ = fs::write("/data/local/tmp/resolv.conf", format!("nameserver {first}
+"));
+                            }
+                        }
+                        if !extra.is_empty() {
+                            let _ = std::process::Command::new("/system/bin/sh").arg("-c").arg(&extra[2..]).output();
+                        }
+                        skyward_sys::kmsg(&format!("the WLAN takes {address}/{prefix} by hand"))?;
+                    }
+                    Ok(o) => {
+                        let said = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                        skyward_sys::kmsg(&format!("the static address was refused: {said}"))?;
+                    }
+                    Err(e) => skyward_sys::kmsg(&format!("could not run ip: {e}"))?,
+                }
+            }
+            Effect::WlanDhcp => {
+                let iface = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.interface.clone();
+                let script = format!("ip addr flush dev {iface}; ip link set {iface} up");
+                let _ = std::process::Command::new("/system/bin/sh").arg("-c").arg(&script).output();
+                // 清掉走过的路，让名单里那第一张重新问一次 DHCP。
+                self.wlan_networks.clear();
+                self.wlan_tried.clear();
+                self.wlan_trying = None;
+                skyward_sys::kmsg("the WLAN asks DHCP again")?;
+            }
             Effect::CheckUpdate => self.check_update()?,
             Effect::Download(release) => self.download(release, now)?,
             Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),
@@ -6629,4 +6675,20 @@ fn remove_data_app(package: &str, dir: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `255.255.255.0` 或 `24` 都收：算出前缀长度，写不出就按 24（2026-11-29）。
+fn prefix_of(mask: &str) -> u8 {
+    let text = mask.trim();
+    if let Ok(bits) = text.parse::<u8>() {
+        return bits.min(32);
+    }
+    let mut len = 0u8;
+    for part in text.split('.') {
+        match part.parse::<u8>() {
+            Ok(byte) => len += byte.count_ones() as u8,
+            Err(_) => return 24,
+        }
+    }
+    if len == 0 { 24 } else { len.min(32) }
 }

@@ -30,6 +30,11 @@ pub struct Adding {
 pub enum Field {
     Name,
     Password,
+    /// 手动 IP 那四格：地址、掩码、网关、DNS（2026-11-29）。
+    Address,
+    Mask,
+    Gateway,
+    Dns,
 }
 
 /// How a network added by hand can be protected, in the order the stock
