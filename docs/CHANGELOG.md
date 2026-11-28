@@ -1,3 +1,32 @@
+## v0.8.22 基线 + skyward-pudding v0.5.15 的主题（2026-11-29）
+
+工作树从 `f2748cc`（0.8.22）切出，只把 0.5.15 的**主题与壁纸**部分搬上来，逐文件编译：
+
+| 文件 | 内容 |
+|---|---|
+| `wallpaper.rs`（新） | `Wallpaper::read/read_zoomed/read_placed/placed/dimmed/average/dimmed_veiled/shade_of` |
+| `color.rs` / `glow.rs` | `ink_on`、`GLASS`、`DUSK`（与补丁基座哈希一致，精确命中） |
+| `theme.rs` | `veil`、`glass()/dusk()/id()`、GLASS/DUSK 与两套 Hero |
+| `canvas.rs` | `paint_wallpaper`、`paint_picture_in`、`slide_over(bed)`、`darken` 保 alpha、`fill_rect` 透明不写、`glass_round_rect_cheap` |
+| `app/mod.rs` | `theme()` 四套 + 主色/底色/壁纸薄纱、`recolour()`、14 个新 `Slider` |
+| `app/prefs.rs` | `set_level`、`accent_of/background_of/tile_of`、`wallpaper_read/thumb_ready/wallpaper_files` |
+| `pages.rs` | `accent()`（壁纸块最上、四组可折叠、五根滑杆一张卡）、`wallpaper_browse()`、`wallpaper_folder()`、设置页「主题颜色」入口 |
+| `widgets.rs` | 主题选择器四格 + 右上角带勾圆标 |
+| `app/draw.rs` | `paint_backdrop()`、页面画布与屏幕画布每帧都铺、控制中心按主题取色、磁贴底色与点亮色分开 |
+| `skyward/src/ui.rs` | `Effect::ListWallpapers` / `Effect::ReadWallpaper` / 开机每 2 s 补读 |
+
+修掉的四处坑：
+
+1. `set_level` 被补丁塞进 `if which == Slider::ThermalLimit {}` → 四套主题与三组 RGB、前景/压暗/
+   缩放/上下左右**全都不响应**；
+2. 挑图时路径拼了两遍（`/sdcard/Skyward//sdcard/Skyward/x.jpg`）→ 选壁纸报错；
+3. 只把壁纸铺进页面画布、没铺屏幕画布 → 一选壁纸滑动就**重影**；
+4. 缩放/平移在已缩放的图上再 `placed()` → 算出空块，整屏变成 `(20,23,31)`；改为从
+   `state.wallpaper_original` 重采。
+
+**刷机注意**：`adb reboot recovery` 这台是从 `recovery_b` 启动的，只刷 `recovery_a` 会看不到任何
+变化。两槽都刷才算刷上。
+
 # 版本记录
 
 镜像名固定：`skyward-OS4.0.8.0-XiaoMi17ProMax.img`（品牌版，首页与关于页写「卑鄙坑Baby」）
