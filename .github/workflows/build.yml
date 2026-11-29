@@ -28,7 +28,7 @@ env:
   DEVICE: popsicle
   # 产物名固定（用户 2026-11-29 定的）：对外只认 V1、V2 这样迭代，文件名跟着走。
   # 出新版时这里与 scripts/local_build.py 的 --product 一起改成 V2。
-  NAME: skyward-V3-XiaoMi17ProMax
+  NAME: skyward-V4-XiaoMi17ProMax
 
 jobs:
   tools:
@@ -184,7 +184,7 @@ jobs:
         if: github.ref_type == 'tag'
         with:
           # 名字直接用产物名 —— 页面上看到的就是
-          # `skyward-V3-XiaoMi17ProMax`（官方版带 `-official`），
+          # `skyward-V4-XiaoMi17ProMax`（官方版带 `-official`），
           # 不是内部代号 `image-brand` 那种（2026-11-24 用户问过为什么叫这个）。
           name: ${{ steps.pack.outputs.name }}
           path: dist/*
@@ -216,8 +216,7 @@ jobs:
       - name: Take the release notes
         env:
           TAG: ${{ github.ref_name }}
-        run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"
-      - name: Sum the two images
+        run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"      - name: Sum the two images
         working-directory: images
         run: |
           # 发行版只放两个裸镜像。以前还各压了一份 zip，页面上于是出现四个
@@ -232,6 +231,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           {
+            # 版本更新页的「本次更新」读的就是这几行：GitHub 给的 release 说明里，
+            # 第一个 `## ` 标题之前的那几条项目符号（见 skyward-net/src/github.rs
+            # 的 brief()）。所以每版的要点先写进 docs/whats-new.md，别只写表格。
+            cat docs/whats-new.md
+            echo
             echo "小米 17 Pro Max（\`popsicle\`，交付代号 \`4.0.8.0\`，底座 \`OS4.0.6.0.XPBCNXM\`）。同一棵树、同一份源码，两版只差品牌字。"
             echo
             echo "| 文件 | 是什么 |"

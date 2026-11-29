@@ -6480,6 +6480,28 @@ fn downloaded(l: Lang, progress: Progress, rate: u64) -> (&'static str, String, 
     }
 }
 
+/// 两个版本写法是不是同一版：`V4`、`v4`、`4.0.0` 都算 4.0.0。
+fn same_release(one: &str, other: &str) -> bool {
+    let cut = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_string();
+    cut(one) == cut(other)
+}
+
+/// 已经是最新时，那一行下面写什么：发布的就是这一版，就说发布的是哪一版；
+/// 本机比所有已发布的都新（自己编的、还没发），就说清是哪一边新 ——
+/// 不然「已是最新版本」下面挂着一个比本机旧的号，看着自相矛盾。
+fn up_to_date(l: Lang, version: &str) -> String {
+    let running = RUNNING;
+    if same_release(version, running) {
+        return tr!(l, "最新发布的版本为 {version}", "最新發佈的版本為 {version}", "The newest release is {version}");
+    }
+    tr!(
+        l,
+        "本机 {running} 比已发布的 {version} 新",
+        "本機 {running} 比已發佈的 {version} 新",
+        "This build, {running}, is newer than the newest release, {version}"
+    )
+}
+
 /// Skyward's own update: the build running now; Skyward's newest release
 /// on GitHub, and updating to it; then what to note before updating.
 pub fn skyward_update(cx: &Ctx) -> Frame {
@@ -6492,8 +6514,14 @@ pub fn skyward_update(cx: &Ctx) -> Frame {
     let y = widgets::section(&mut c, t, f, y, l.pick(["在线更新", "線上更新", "Online update"]));
     let y = skyward_online(&mut c, cx, y, &mut out);
     // What the release says it changed, cut to the few lines that fit here.
+    //
+    // Only a release that is this build or the one offered: another version's
+    // words under this build's number read as this build's own. That is what
+    // the page showed while it asked upstream — 0.5.17's changelog beneath
+    // 3.0.0, and「已是最新版本」beside it (2026-11-29).
     if let Some(newest) = cx.state.skyward_newest()
         && !newest.notes.is_empty()
+        && (newest.newer || same_release(&newest.version, RUNNING))
     {
         let points: Vec<&str> = newest.notes.iter().map(String::as_str).collect();
         let y2 = widgets::notes(&mut c, t, f, y + t.m.card_gap, l.pick(["本次更新", "本次更新", "What changed"]), &points);
@@ -6548,10 +6576,7 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             tr!(l, "新版本 {version}", "新版本 {version}", "New version {version}"),
             l.pick(["没有本机的安装包", "沒有本機的安裝包", "No package for this phone"]).to_string(),
         ),
-        (false, _) => (
-            l.pick(["已是最新版本", "已是最新版本", "Up to date"]).to_string(),
-            tr!(l, "最新发布的版本为 {version}", "最新發佈的版本為 {version}", "The newest release is {version}"),
-        ),
+        (false, _) => (l.pick(["已是最新版本", "已是最新版本", "Up to date"]).to_string(), up_to_date(l, version)),
     };
     let y = widgets::list(c, t, f, y, &[Row::new(&title).icon(GREEN, Icon::Install).subtitle(&detail).trail(Trail::None)]).bottom;
     if !newest.newer || newest.build.is_none() {

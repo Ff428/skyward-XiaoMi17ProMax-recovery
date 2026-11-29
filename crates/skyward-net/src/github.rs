@@ -5,11 +5,14 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 
 /// Where GitHub answers which release of Skyward is the newest.
-/// Our own releases, not upstream's: upstream's newest is ahead of this fork
-/// in its numbering and carries builds this phone does not run, and the page
-/// offered it as the newest. Our zips are named `skyward-v<tag>-pudding-…`, so
-/// the codename match below finds them.
-pub const LATEST: &str = "https://api.github.com/repos/mariusarva/skyward-pudding/releases/latest";
+///
+/// This fork's own releases, not upstream's. Upstream's newest is `v0.5.17`
+/// and counts 0.5.17, while this build counts 4.0.0: asking upstream made the
+/// page say「已是最新版本」under a number it had never run, and printed
+/// upstream's changelog beneath this build's version (2026-11-29). Ours are
+/// tagged `V4` and carry `skyward-V4-XiaoMi17ProMax.img`, which [`pick`]
+/// below finds beside upstream's `skyward-v0.5.17-<codename>-….zip`.
+pub const LATEST: &str = "https://api.github.com/repos/Ff428/skyward-XiaoMi17ProMax-recovery/releases/latest";
 
 /// The version of GitHub's API the answer is read as.
 const API_VERSION: &str = "2022-11-28";
@@ -28,11 +31,13 @@ pub struct Newest {
     pub notes: Vec<String>,
 }
 
-/// A phone's zip in a release, which holds Skyward's image for the phone.
+/// A phone's build in a release, which holds Skyward's image for the phone:
+/// upstream ships it as a zip, this fork as the bare image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Build {
-    /// The zip's own name, such as
-    /// skyward-v0.1.4-ishtar-OS3.0.308.0.WMACNXM.zip.
+    /// The file's own name, such as
+    /// skyward-v0.1.4-ishtar-OS3.0.308.0.WMACNXM.zip, or
+    /// skyward-V4-XiaoMi17ProMax.img.
     pub name: String,
     /// Where GitHub's API hands it out, which [`locate`] asks for where the
     /// file itself is.
@@ -103,30 +108,57 @@ struct Message {
 }
 
 /// The newest release that `answer`, GitHub's answer at [`LATEST`], tells
-/// of, and its zip for the phone `codename` names, as the build of version
+/// of, and its build for the phone `codename` names, as the build of version
 /// `running` sees it.
 pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
     let release: Release = serde_json::from_str(answer).context("read GitHub's answer")?;
     let tag = release.tag_name;
-    let version = tag.strip_prefix('v').with_context(|| format!("the newest release is tagged {tag}, which is not v and a version"))?;
-    let newest = semver::Version::parse(version).with_context(|| format!("the newest release is tagged {tag}"))?;
+    let newest = version_of(&tag).with_context(|| format!("the newest release is tagged {tag}"))?;
     // A build may name itself with the release's `v` in front, as a tag has it:
     // the version behind it is what is compared (2026-11-15, a build made with
     // SKYWARD_RELEASE=v0.3.1 could not ask GitHub at all).
-    let this_version = running.strip_prefix('v').unwrap_or(running);
-    let this = semver::Version::parse(this_version).with_context(|| format!("this build's version is {running}"))?;
-    // Each zip is named skyward-, the tag, the phone's codename, and the
-    // stock build the image is made on.
-    let start = format!("skyward-{tag}-{codename}-");
-    let build = match release.assets.into_iter().find(|a| a.name.starts_with(&start) && a.name.ends_with(".zip")) {
-        None => None,
-        Some(a) => {
-            let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).with_context(|| format!("GitHub gives no SHA-256 of {}", a.name))?;
-            ensure!(sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()), "GitHub gives {} the SHA-256 {sha256}", a.name);
-            Some(Build { sha256: sha256.to_lowercase(), name: a.name, url: a.url, link: a.browser_download_url, size: a.size })
+    let this = version_of(running).with_context(|| format!("this build's version is {running}"))?;
+    let build = pick(release.assets, &tag, codename)?;
+    Ok(Newest { version: newest.to_string(), newer: newest > this, build, notes: brief(release.body.as_deref()) })
+}
+
+/// The version behind a tag or a build's own name.
+///
+/// Two spellings are in use: upstream tags `v0.5.17`, semver as it is; this
+/// fork tags `V4` and counts it `4.0.0` (see the workspace `Cargo.toml`), so a
+/// bare number is taken as a major version. Either `v` is optional
+/// (2026-11-29, a build running 4.0.0 could not compare itself against `V4`
+/// and the page fell back to upstream's number).
+fn version_of(tag: &str) -> Result<semver::Version> {
+    let rest = tag.strip_prefix('v').or_else(|| tag.strip_prefix('V')).unwrap_or(tag);
+    if let Ok(version) = semver::Version::parse(rest) {
+        return Ok(version);
+    }
+    let major: u64 = rest.parse().with_context(|| format!("{tag} is neither v and a version nor V and one"))?;
+    Ok(semver::Version::new(major, 0, 0))
+}
+
+/// The asset of a release built for this phone: its zip, as upstream ships a
+/// build, or the bare image this fork publishes, which is what gets flashed.
+/// The brand image wins over the `-official` one, the two being the same tree
+/// with a different wordmark; which phone an image is for is settled by
+/// checking the image itself before anything is written.
+fn pick(assets: Vec<Asset>, tag: &str, codename: &str) -> Result<Option<Build>> {
+    let zipped = format!("skyward-{tag}-{codename}-");
+    let bare = format!("skyward-{tag}-");
+    let (mut zip, mut image) = (None, None);
+    for asset in assets {
+        let name = &asset.name;
+        if name.starts_with(&zipped) && name.ends_with(".zip") {
+            zip.get_or_insert(asset);
+        } else if name.starts_with(&bare) && name.ends_with(".img") && !name.ends_with("-official.img") {
+            image.get_or_insert(asset);
         }
-    };
-    Ok(Newest { version: version.to_string(), newer: newest > this, build, notes: brief(release.body.as_deref()) })
+    }
+    let Some(asset) = zip.or(image) else { return Ok(None) };
+    let sha256 = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).with_context(|| format!("GitHub gives no SHA-256 of {}", asset.name))?;
+    ensure!(sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()), "GitHub gives {} the SHA-256 {sha256}", asset.name);
+    Ok(Some(Build { sha256: sha256.to_lowercase(), name: asset.name, url: asset.url, link: asset.browser_download_url, size: asset.size }))
 }
 
 /// The few lines of a release's own words worth showing on a phone's screen:
@@ -383,5 +415,25 @@ mod tests {
         let untagged = ANSWERED_013.replace("\"tag_name\":\"v0.1.3\"", "\"tag_name\":\"nightly\"");
         assert!(newest(&untagged, "ishtar", "0.1.2").is_err());
         assert!(newest("{}", "ishtar", "0.1.2").is_err());
+    }
+
+    /// What this fork's releases answer: the tag is `V4`, and the images are
+    /// the bare ones that get flashed, the brand first.
+    const ANSWERED_V4: &str = r#"{"tag_name":"V4","body":"- 壁纸读不到的问题修好了：默认文件夹改成 /sdcard/Skyward\n- 版本更新页问的是本仓库的 V 系列版本\n\n| 文件 | 是什么 |\n|---|---|\n","assets":[{"url":"https://api.github.com/repos/Ff428/skyward-XiaoMi17ProMax-recovery/releases/assets/1","name":"SHA256SUMS","size":201,"digest":"sha256:8a49bd3deda20c9ee7a894475d00cc28bc59eb511ad390c3e5ff26273052ac27","browser_download_url":"https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/download/V4/SHA256SUMS"},{"url":"https://api.github.com/repos/Ff428/skyward-XiaoMi17ProMax-recovery/releases/assets/2","name":"skyward-V4-XiaoMi17ProMax-official.img","size":104857600,"digest":"sha256:79a6c391c8c28c6411c995e33e4c434b1b13c1292f4b1536b8c16779f8572bd4","browser_download_url":"https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/download/V4/skyward-V4-XiaoMi17ProMax-official.img"},{"url":"https://api.github.com/repos/Ff428/skyward-XiaoMi17ProMax-recovery/releases/assets/3","name":"skyward-V4-XiaoMi17ProMax.img","size":104857600,"digest":"sha256:a42c862ae2668b2af5eaecc3634608258e887dae54ee9507a921c90fa53ac5ad","browser_download_url":"https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/download/V4/skyward-V4-XiaoMi17ProMax.img"}]}"#;
+
+    #[test]
+    fn this_forks_v_tag_and_bare_image_are_read() {
+        let n = newest(ANSWERED_V4, "popsicle", "4.0.0").unwrap();
+        assert_eq!(n.version, "4.0.0", "V4 counts 4.0.0, as Cargo.toml has it");
+        assert!(!n.newer, "the build running is the release");
+        let build = n.build.clone().unwrap();
+        assert_eq!(build.name, "skyward-V4-XiaoMi17ProMax.img", "the brand image, not the official one");
+        assert_eq!(build.sha256, "a42c862ae2668b2af5eaecc3634608258e887dae54ee9507a921c90fa53ac5ad");
+        assert_eq!(n.notes.len(), 2, "the bullets meant for the phone: {:?}", n.notes);
+        assert!(n.notes[0].starts_with("壁纸读不到的问题修好了"), "{:?}", n.notes);
+        assert!(newest(ANSWERED_V4, "popsicle", "3.0.0").unwrap().newer, "the build before the release");
+        assert!(!newest(ANSWERED_V4, "popsicle", "5.0.0").unwrap().newer, "a build ahead of the release");
+        assert!(!newest(ANSWERED_V4, "popsicle", "V3").unwrap().newer, "a build that names itself as the tag does");
+        assert_eq!(newest(ANSWERED_V4, "ishtar", "3.0.0").unwrap().build.unwrap().name, "skyward-V4-XiaoMi17ProMax.img", "which phone an image is for is checked before it is written");
     }
 }

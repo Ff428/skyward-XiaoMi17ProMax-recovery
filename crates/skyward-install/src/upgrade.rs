@@ -1,7 +1,7 @@
-//! A newer build of Skyward, as its release zips it: the image in the zip,
-//! checked to be Skyward for this phone, and the recovery partitions it
-//! goes into, those of the slot that starts next and of any other slot
-//! that holds Skyward.
+//! A newer build of Skyward, as its release hands it out: the image, zipped
+//! as upstream ships it or bare as this fork does, checked to be Skyward for
+//! this phone, and the recovery partitions it goes into, those of the slot
+//! that starts next and of any other slot that holds Skyward.
 
 use crate::image;
 use anyhow::{ensure, Context, Result};
@@ -12,8 +12,24 @@ use std::path::{Path, PathBuf};
 
 const PARTITION: &str = "recovery";
 
-/// The image the zip at `path` holds, its only entry, read whole.
-pub fn unzip(path: &Path) -> Result<Vec<u8>> {
+/// The image at `path`: the one its zip holds, read whole, or the image
+/// itself where the release publishes it bare.
+///
+/// This fork's releases carry `skyward-V4-XiaoMi17ProMax.img`, not a zip of it
+/// (see `.github/workflows/build.yml`), and the page updates from those. The
+/// file itself says which it is: a zip starts `PK\x03\x04` (2026-11-29, the
+/// page could only update from upstream once it started asking this fork).
+pub fn image_at(path: &Path) -> Result<Vec<u8>> {
+    let mut head = [0u8; 4];
+    let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let zipped = file.read_exact(&mut head).is_ok_and(|()| head == *b"PK\x03\x04");
+    drop(file);
+    if !zipped {
+        let mut image = Vec::new();
+        File::open(path).with_context(|| format!("open {}", path.display()))?.read_to_end(&mut image).with_context(|| format!("read {}", path.display()))?;
+        ensure!(!image.is_empty(), "{} is empty", path.display());
+        return Ok(image);
+    }
     let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut zip = zip::ZipArchive::new(file).with_context(|| format!("read {} as a zip", path.display()))?;
     ensure!(zip.len() == 1, "{} holds {} entries, and a release's zip holds its image alone", path.display(), zip.len());
@@ -75,17 +91,19 @@ mod tests {
     }
 
     #[test]
-    fn the_image_in_a_releases_zip_is_taken_whole() {
+    fn the_image_a_release_hands_out_is_taken_whole() {
         let image = skyward_for("ishtar");
         let zip = zipped(&[("skyward-v0.1.4-ishtar-OS3.0.308.0.WMACNXM.img", &image)]);
-        assert_eq!(unzip(zip.path()).unwrap(), image);
+        assert_eq!(image_at(zip.path()).unwrap(), image, "the image in a release's zip");
         let two = zipped(&[("a.img", &image), ("b.img", &image)]);
-        assert!(unzip(two.path()).is_err(), "a zip with more than the image");
+        assert!(image_at(two.path()).is_err(), "a zip with more than the image");
         let other = zipped(&[("notes.txt", b"not an image")]);
-        assert!(unzip(other.path()).is_err());
-        let unzipped = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(unzipped.path(), &image).unwrap();
-        assert!(unzip(unzipped.path()).is_err(), "an image that is not zipped");
+        assert!(image_at(other.path()).is_err());
+        let bare = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(bare.path(), &image).unwrap();
+        assert_eq!(image_at(bare.path()).unwrap(), image, "an image published bare, as this fork's releases have it");
+        let empty = tempfile::NamedTempFile::new().unwrap();
+        assert!(image_at(empty.path()).is_err(), "an empty file is no image");
     }
 
     #[test]

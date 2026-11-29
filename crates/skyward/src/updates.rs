@@ -412,7 +412,7 @@ fn fetch(
 fn write(path: &Path, codename: &str, tell: &dyn Fn(Event)) -> End {
     let dir = Path::new(skyward_block::BY_NAME);
     let ready = || -> Result<(Vec<u8>, Vec<Slot>)> {
-        let image = upgrade::unzip(path)?;
+        let image = upgrade::image_at(path)?;
         upgrade::check(&image, codename)?;
         let next = skyward_vab::boot::next_slot().context("ask which slot starts next")?;
         Ok((image, upgrade::slots(dir, next)?))

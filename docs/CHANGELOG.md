@@ -1,3 +1,45 @@
+# V4 · 版本更新页问的是本仓库（2026-11-29 · 22:3x）
+
+**症状**（真机截图，`Screenshot_2026-11-29-22-27-42-540_Skyward.png`）：版本更新页
+「本机 · 当前版本 `3.0.0`」，下面「在线更新」写「已是最新版本 / 最新发布的版本为
+`0.5.17`」，再下面「本次更新」列的却是上游 `v0.5.17` 的更新日志（网络修好、DNS、
+zip 改 -6 重打、补丁是全量补丁）。
+
+**根因**：这一页问的是上游，不是本仓库。
+
+- `skyward-net/src/github.rs` 的 `LATEST` 指向
+  `api.github.com/repos/mariusarva/skyward-pudding/releases/latest`，拿到的是
+  `v0.5.17`；本机是 `3.0.0`，semver 一比 `3.0.0 > 0.5.17`，于是判成「已是最新版本」，
+  可「最新发布的版本」那行还是把上游的 `0.5.17` 摆在本机版本号下面。
+- `newest()` 只认 `v<semver>` 的 tag，本仓库的 tag 是 `V1`/`V2`/`V3`（`V3` 记作
+  `3.0.0`），真问到自己仓库会直接报「不是 v 加一个版本」。
+- 资产只找 `skyward-<tag>-<codename>-….zip`（上游格式）；本仓库发的是裸
+  `skyward-V3-XiaoMi17ProMax.img`，一个也匹配不上。
+- 「本次更新」用的是那次 release 的说明正文，不看它是不是本版，于是别的版本的
+  更新日志挂在了本机版本号下面。
+
+**改法**：
+
+- `LATEST` 换成 `api.github.com/repos/Ff428/skyward-XiaoMi17ProMax-recovery/releases/latest`。
+- 新增 `version_of()`：`v0.5.17`、`V4`、`4.0.0` 三种写法都认，`V4` 记作 `4.0.0`
+  （与 `Cargo.toml` 的 `4.0.0` 对齐）。
+- 新增 `pick()`：先找上游那种 zip（`skyward-<tag>-<codename>-….zip`），没有就取本仓库
+  的裸镜像 `skyward-<tag>-….img`，`-official.img` 跳过（同树，只差品牌字）；镜像是哪台
+  机的，写之前由 `upgrade::check()` 按镜像里的 device 配置核一遍。
+- `skyward-install/src/upgrade.rs`：`unzip()` 改名 `image_at()`，按文件头 `PK\x03\x04`
+  判是不是 zip，不是就整份当裸镜像读 —— 本仓库的 release 就是裸 `img`。
+- `pages.rs`：「本次更新」只在「待更新的那一版」或「就是本机这一版」时登它的说明，
+  别的版本一律不登；`same_release()` 比版本时把 `V4`/`v4`/`4.0.0` 归一。
+- 「已是最新版本」那行的副标题分两种：发布的就是本机这版 → 「最新发布的版本为
+  `4.0.0`」；本机比所有已发布的都新（自己编的、还没发）→「本机 `5.0.0` 比已发布的
+  `4.0.0` 新」。
+- CI（`.github/workflows/build.yml`）：release 说明开头先 `cat docs/whats-new.md`，
+  这几条项目符号就是版本更新页的「本次更新」；`NAME` 改成
+  `skyward-V4-XiaoMi17ProMax`。
+
+**验证**：释出 `V4` 后真机打开版本更新页 —— 本机 `4.0.0`、在线更新「已是最新版本 /
+最新发布的版本为 `4.0.0`」、本次更新登的是 V4 这四条，不再出现 `0.5.17`。
+
 # V3 · 壁纸读取修好了（2026-11-29 · 22:2x）
 
 **症状**：主题颜色 → 壁纸 → 挑一张图，页面说「读不到 …」，内核日志
