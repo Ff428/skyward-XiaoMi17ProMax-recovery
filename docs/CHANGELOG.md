@@ -1,3 +1,44 @@
+# V1 · 版本号改 V 系列，同步上游 v0.5.16（2026-11-29 · 16:xx）
+
+**从这一版起不再用 `0.8.x`**：对外只认 `V1`、`V2`、`V3` 这样迭代，镜像文件名
+跟着走（`skyward-V1-XiaoMi17ProMax.img`）。Cargo 的 semver 把 `V1` 记作
+`1.0.0`，git tag 直接是 `V1`；V2 时两边一起改成 `2.0.0` / `V2`。
+
+**同步上游 `mariusarva/skyward-pudding` v0.5.16**（`84ecafe5d1`，相对 v0.5.15
+15 个文件、309 增 83 删）：
+
+- **术语「分类」→「分组」**：排序页、分组二级页、首页栏名全部改口，中/繁/英
+  三语同步（新建分组 / 分组展开 / 上移此分组 / 下移此分组 / 删除此分组 /
+  给此分组改名 / 首页分组 / 此分组还是空的 / New group / Groups open /
+  Home groups / Remove this group…）。
+- **所有「＞」加 30dp 圆底**：新增 `widgets::arrow_button` / `arrow_d`，与分组头
+  的 `fold_button` 同径同心（30dp、同 `search` 底、同 `subtitle` 墨）。行尾
+  `Trail::Arrow` / `Trail::Value`、头像行、设备卡、`facts` 的 link 行、系统应用
+  卡的 `Opens` 六个绘制点全换；布局让位从「一笔折角」改成「一个圆」，长标题
+  按圆钮让位截断（头像行的标题以前 `None` 不截断）。
+- **返回键 / 右上圆钮的圆底换料**：`chip()` 的底从写死 `(248,248,248)` /
+  `(38,38,38)` 改成 `pal.search`，rim 改白色 alpha（深 26 / 浅 140）；深色主题下
+  原来圆底和底色几乎同色、看不出有圆。`draw.rs` 的 chip 缓存键加上
+  `pal.search` 的 alpha，前景变薄时重画。
+- **滑动确认条跟「前景」**：`recolour()` 里 `pal.badge` / `pal.danger_soft` 的
+  alpha 各乘 `fg`；以前前景调薄了它俩还是实的。
+- **去掉壁纸连解锁页副本一起删**：新 `Effect::ClearWallpaper`，平台层
+  `forget_unlock_wallpaper()` 删 `/mnt/vendor/persist/skyward/wallpaper.jpg`、
+  `/persist/skyward/wallpaper.jpg`、`/cache/skyward/wallpaper.jpg` 三处。
+- **壁纸文件夹页**：路径边打边列（`App::wallpaper_dir_typed`，绝对路径且 `/`
+  ≥ 2 层才列）；从这一页返回时草稿路径落定并重列（`nav.rs`）；新增实心
+  「确认并读取」键，位置退到键盘与 42dp 拼音条之上；两页补选取说明。
+
+**顺手修掉的一个真 bug**：`App::typing()` 里没有 `Screen::WallpaperFolder` 这一支，
+壁纸路径页点输入框再按一个键就 panic 到 `has no text field`；`Cap::Enter` 也没有
+这一页，键盘上的「完成」会落到 `unreachable!`。两处都补上了。
+
+**验证**：本机 `skyward-V1-XiaoMi17ProMax.img`
+（`f4683e7948355ac868b6f4597aba344e89c1f04a2876ada68fbc67638bd756b7`）
+与官方版 `…-official.img`
+（`e0e3f2085d9e35352a9d8f78288e449d5a155ed08c96a9988be06557bd3d007c`），
+两槽都刷，真机逐页点过。
+
 # 0.8.24 · 从 0.8.22 重开（2026-11-29 · 06:05）
 
 这一版把仓库搬空后重推：历史、tag、Release、Assets 全部删掉，源码从 0.8.22

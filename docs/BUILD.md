@@ -85,7 +85,7 @@ python scripts/local_build.py --zip             # 额外压一份 zip
 python scripts/local_build.py --keep-old        # 不归档旧包
 ```
 
-- 产物名固定 `skyward-OS4.0.8.0-XiaoMi17ProMax.img`（`--official` 加 `-official`）；版本号只进 tag 与 Release 标题。
+- 产物名固定 `skyward-V1-XiaoMi17ProMax.img`（`--official` 加 `-official`）；对外只认 V1、V2、V3，出新版时改 `scripts/local_build.py` 的 `--product` 与 CI 的 `NAME`。
 - `stock/recovery.img` 有缓存：摘要与 `devices/popsicle.toml` 的 `[stock] recovery` 对得上就跳过下载。
 - 同树同机重出逐字节相同。本机与 CI 的 ramdisk 压缩数据长度会差一点（`lz4.exe` 1.10 与 ubuntu 的 1.9.4 压缩参数不同），但条目、权限、AVB 与分区大小一致。
 

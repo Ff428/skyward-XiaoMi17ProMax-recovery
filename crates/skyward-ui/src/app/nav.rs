@@ -101,6 +101,17 @@ impl App {
         }
         let left = self.screen();
         match left {
+            // 从壁纸文件夹页返回：草稿路径直接落定，并且重新列一遍。原来只有
+            // 按「完成」才会列，从这一页退回去列表还是空的（2026-11-29 真机）。
+            Screen::WallpaperFolder => {
+                let dir = self.state.wallpaper_dir_edit.trim().to_string();
+                if !dir.is_empty() && dir != self.state.wallpaper_dir {
+                    self.state.wallpaper_dir = dir;
+                    self.state.wallpaper_dir_files.clear();
+                    self.state.wallpaper_dir_note = None;
+                }
+                fx.push(Effect::ListWallpapers);
+            }
             Screen::Mount => self.state.mount_failure = None,
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,

@@ -458,8 +458,8 @@ pub fn home(cx: &Ctx) -> Frame {
         out.extend(list.rows.iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
         y = list.bottom + t.m.card_gap;
     }
-    // 首页：置顶的散条 → 各分类 → 「其他」。每栏是一张卡，第一行是栏名，
-    // 点一下就折叠/展开（折叠状态记在设置里）。没有分类时置顶与「其他」
+    // 首页：置顶的散条 → 各分组 → 「其他」。每栏是一张卡，第一行是栏名，
+    // 点一下就折叠/展开（折叠状态记在设置里）。没有分组时置顶与「其他」
     // 合成一张卡（2026-11-28，取自 skyward-pudding v0.5.13）。
     let systems_text = systems_value(cx);
     let wlan_text = cx.state.wlan.as_ref().map(|w| fmt::wlan_value(l, w));
@@ -468,10 +468,10 @@ pub fn home(cx: &Ctx) -> Frame {
     let offered = |entries: &[Entry]| -> Vec<Entry> { entries.iter().copied().filter(|entry| home_offers(cx, *entry)).collect() };
     // 第一次用（设置里没有任何分栏）：显示层给一栏内置的「刷机与备份」。
     let fresh = cx.state.home_sections.is_empty() && cx.state.home_top.is_empty() && rest_is_default(&cx.state.home_rest);
-    // 只有第一次用（显示层补一栏内置分类）才需要自己造一份；其余情况直接借用
+    // 只有第一次用（显示层补一栏内置分组）才需要自己造一份；其余情况直接借用
     // `State` 里的，首页是常驻页，滑一下不该克隆整张布局。
     let (sections, top_all, rest_all): (std::borrow::Cow<[Section]>, std::borrow::Cow<[Entry]>, std::borrow::Cow<[Entry]>) = if fresh {
-        // 出厂的四栏：刷机备份 / 文件模块 / 其他分类 / 系统设置，无线网络单独
+        // 出厂的四栏：刷机备份 / 文件模块 / 其他分组 / 系统设置，无线网络单独
         // 摆在最上面（2026-11-28 按用户给的图定的口径）。
         let (top, sections, rest) = factory(l);
         (std::borrow::Cow::Owned(sections), std::borrow::Cow::Owned(top), std::borrow::Cow::Owned(rest))
@@ -503,7 +503,7 @@ pub fn home(cx: &Ctx) -> Frame {
             out.push(Hit { rect: one.rows[0], action: entry.action() });
             y = one.bottom + t.m.card_gap;
         }
-        // 「其他」也是一栏：位置由 `home_rest_at` 说，删掉的分类的条目都落到
+        // 「其他」也是一栏：位置由 `home_rest_at` 说，删掉的分组的条目都落到
         // 这里，所以它能上下挪，却不能删。
         let rest_at = cx.state.home_rest_at.unwrap_or(sections.len()).min(sections.len());
         for (i, section) in sections.iter().enumerate() {
@@ -603,7 +603,7 @@ fn section_card<'a>(
     list.bottom
 }
 
-/// 「其他」这一栏：删掉的分类的条目都落到这里，所以它在排序页能上下挪，
+/// 「其他」这一栏：删掉的分组的条目都落到这里，所以它在排序页能上下挪，
 /// 却不能删。空着就什么都不画。
 #[allow(clippy::too_many_arguments)]
 fn rest_card<'a>(
@@ -700,7 +700,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
     let hint = l.pick([
         "点一条拎起来，再点一条放到它前面；点栏标题放到那栏末尾。",
         "點一條拎起來，再點一條放到它前面；點欄標題放到那欄末尾。",
-        "Tap an entry to pick it up, then tap where it goes; tap a heading to put it at that section's end.",
+        "Tap an entry to pick it up, then tap where it goes; tap a heading to put it at that group's end.",
     ]);
     let pick = s.home_pick;
     // 正被拎着的那一条：从它所在的列表里拿掉，最后单独画在手指底下，
@@ -753,7 +753,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
     }
 
     // 每一栏：小标题（点它就是「放进这一栏」或进它的二级页）+ 一张条目卡。
-    // 分类画成标题而不是一张卡：卡挨着卡会粘在一起，标题天然分开。
+    // 分组画成标题而不是一张卡：卡挨着卡会粘在一起，标题天然分开。
     let rest_at = s.home_rest_at.unwrap_or(sections.len()).min(sections.len());
     // 刚挪过的那一栏从原位滑过来：画在偏移上，排版仍按它该在的位置算，别的
     // 栏不跟着抖（2026-11-28，照系统设置那个观感）。
@@ -860,10 +860,10 @@ pub fn home_order(cx: &Ctx) -> Frame {
         &[
             Row::new(l.pick(["首页标题", "首頁標題", "Home title"])).icon(SLATE, Icon::Pencil).trail(Trail::Arrow),
             Row::new(l.pick(["布局备份", "佈局備份", "Layout backup"])).icon(PURPLE, Icon::Backup).trail(Trail::Arrow),
-            Row::new(l.pick(["新建分类", "新增分類", "New section"])).icon(BLUE, Icon::Layers).trail(Trail::Arrow),
-            // 分类展开的记录就在「新建分类」下面：开着 = 记住每栏上次的展开，
+            Row::new(l.pick(["新建分组", "新增分組", "New group"])).icon(BLUE, Icon::Layers).trail(Trail::Arrow),
+            // 分组展开的记录就在「新建分组」下面：开着 = 记住每栏上次的展开，
             // 关掉 = 每次起来全折起（2026-11-28 用户要的位置）。
-            Row::new(l.pick(["首页分类展开", "首頁分類展開", "Home sections open"]))
+            Row::new(l.pick(["首页分组展开", "首頁分組展開", "Groups open"]))
                 .icon(SLATE, Icon::Layers)
                 .trail(Trail::Switch(s.home_keep_open)),
             Row::new(l.pick(["恢复默认顺序", "恢復預設順序", "Restore the default order"])).tint(t.pal.danger),
@@ -887,7 +887,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
             "Tap a heading to rename or remove it; its entries go back to Others. Entries the phone has none of are left out, their places kept.",
         ]),
     );
-    Frame::new(t, fit(c, t, note), out, l.pick(["首页分类", "首頁分類", "Home sections"]), m.content_top)
+    Frame::new(t, fit(c, t, note), out, l.pick(["首页分组", "首頁分組", "Home groups"]), m.content_top)
 }
 
 /// 排序页每一条右边一枚铅笔：点它进改名页；整行仍然是拎起来 / 放下。
@@ -906,7 +906,7 @@ fn pencil_buttons(c: &mut Canvas, t: &Theme, out: &mut Vec<Hit>, rows: &[Rect], 
 }
 
 /// 排序页上的「其他」：标题（点它把拎着的条目放进来）、改名与上下挪，以及
-/// 它里面的条目。它不能删——删掉的分类的条目都落到这里。
+/// 它里面的条目。它不能删——删掉的分组的条目都落到这里。
 #[allow(clippy::too_many_arguments)]
 fn order_rest_block(
     c: &mut Canvas,
@@ -987,7 +987,7 @@ pub fn home_section_view(cx: &Ctx) -> Frame {
     let mut c = long_page(cx);
     let mut out = Vec::new();
     let mut y = m.content_top;
-    let title = l.pick(["首页分类", "首頁分類", "Home sections"]);
+    let title = l.pick(["首页分组", "首頁分組", "Home groups"]);
     let Some(i) = s.section_view.filter(|i| *i < s.home_sections.len()) else {
         return Frame::new(t, fit(c, t, y), out, title, m.content_top);
     };
@@ -1009,7 +1009,7 @@ pub fn home_section_view(cx: &Ctx) -> Frame {
             l.pick([
                 "这一栏还是空的：下面「其他」里的条目点一下就进来。",
                 "這一欄還是空的：下面「其他」裡的條目點一下就進來。",
-                "This section is empty: tap entries under Others to bring them in.",
+                "This group is empty: tap entries under Others to bring them in.",
             ]),
         );
     } else {
@@ -1057,7 +1057,7 @@ pub fn home_section_view(cx: &Ctx) -> Frame {
             Row::new(l.pick(["改名", "改名", "Rename"])).trail(Trail::Arrow),
             Row::new(l.pick(["上移这一栏", "上移這一欄", "Move up"])).trail(Trail::Arrow),
             Row::new(l.pick(["下移这一栏", "下移這一欄", "Move down"])).trail(Trail::Arrow),
-            Row::new(l.pick(["删除这一栏", "刪除這一欄", "Remove this section"])).tint(t.pal.danger),
+            Row::new(l.pick(["删除这一栏", "刪除這一欄", "Remove this group"])).tint(t.pal.danger),
         ],
     );
     out.extend(hits(&more.rows, &[
@@ -1071,7 +1071,7 @@ pub fn home_section_view(cx: &Ctx) -> Frame {
         t,
         f,
         more.bottom,
-        l.pick(["删掉的栏里的条目回到「其他」。", "刪掉的欄裡的條目回到「其他」。", "Entries of a section removed go back to Others."]),
+        l.pick(["删掉的栏里的条目回到「其他」。", "刪掉的欄裡的條目回到「其他」。", "Entries of a removed group go back to Others."]),
     );
     Frame::new(t, fit(c, t, note), out, title, m.content_top)
 }
@@ -1113,8 +1113,8 @@ pub fn home_section(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = m.content_top;
     let title = match s.section_edit {
-        Some(_) => l.pick(["给这一栏改名", "給這一欄改名", "Rename the section"]),
-        None => l.pick(["新建分类", "新增分類", "New section"]),
+        Some(_) => l.pick(["给这一栏改名", "給這一欄改名", "Rename this group"]),
+        None => l.pick(["新建分组", "新增分組", "New group"]),
     };
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["名字", "名字", "Name"]));
     let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.section_name);
@@ -1138,7 +1138,7 @@ pub fn home_section(cx: &Ctx) -> Frame {
             t,
             f,
             bottom + m.card_gap,
-            &[Row::new(l.pick(["删除这一栏", "刪除這一欄", "Remove this section"])).tint(t.pal.danger)],
+            &[Row::new(l.pick(["删除这一栏", "刪除這一欄", "Remove this group"])).tint(t.pal.danger)],
         );
         out.extend(hits(&gone.rows, &[Action::HomeDeleteSection(i)]));
         bottom = gone.bottom;
@@ -1236,7 +1236,7 @@ pub fn layout(cx: &Ctx) -> Frame {
     let held: usize = s.home_top.len() + s.home_rest.len() + s.home_sections.iter().map(|section| section.entries.len()).sum::<usize>();
     let about = format!(
         "{} {} · {} {} · {} {}",
-        l.pick(["分类", "分類", "Sections"]),
+        l.pick(["分组", "分組", "Groups"]),
         s.home_sections.len(),
         l.pick(["条目", "條目", "Entries"]),
         held,
@@ -1316,7 +1316,7 @@ pub fn layout(cx: &Ctx) -> Frame {
         l.pick([
             "导入会按文件里那一份改掉首页的分组、顺序、名字、标题，以及控制中心的磁贴；文件本身不动。文件名里的时间是导出它的那一刻。",
             "匯入會按檔案裡那一份改掉首頁的分組、順序、名字、標題，以及控制中心的磁貼；檔案本身不動。檔名裡的時間是匯出它的那一刻。",
-            "Importing changes the home page's sections, order, names and title, and the control centre's tiles, to what the file holds; the file itself is left alone. The time in its name is when it was written out.",
+            "Importing changes the home page's groups, order, names and title, and the control centre's tiles, to what the file holds; the file itself is left alone. The time in its name is when it was written out.",
         ]),
     );
     Frame::new(t, fit(c, t, note), out, l.pick(["布局备份", "佈局備份", "Layout backup"]), m.content_top)
@@ -5743,10 +5743,17 @@ pub fn wallpaper_browse(cx: &Ctx) -> Frame {
     out.push(Hit { rect: folder.rows[0], action: Action::EditWallpaperDir });
     y = folder.bottom;
 
+    // 主人问「是不是每次都要确认文件夹路径才显示」：不是，选中的图记住的是
+    // 完整文件路径，开机直接读它。这里把怎么选、选完会记住说清楚（2026-11-29）。
     let note = widgets::footnote(&mut c, t, f, y + m.card_gap * 2.0, l.pick([
-        "点一张就换上；压暗、缩放、左右上下和「前景」都在「主题颜色」那一页调。",
-        "點一張就換上；壓暗、縮放、左右上下和「前景」都在「主題顏色」那一頁調。",
-        "Tap one to use it; dim, zoom, position and foreground are set on the colours page.",
+        "点一张缩略图就换上，打勾的是当前壁纸。选中的图会记住，下次开机直接显示，不用回来重设路径。",
+        "點一張縮圖就換上，打勾的是當前壁紙。選中的圖會記住，下次開機直接顯示，不用回來重設路徑。",
+        "Tap a thumbnail to use it; the tick marks the one in use. The file is remembered and shown on every start, with no need to revisit this path.",
+    ]));
+    let note = widgets::footnote(&mut c, t, f, note + m.card_gap, l.pick([
+        "压暗、缩放、左右上下和「前景」都在「主题颜色」那一页调。",
+        "壓暗、縮放、左右上下和「前景」都在「主題顏色」那一頁調。",
+        "Dim, zoom, position and foreground are set on the colours page.",
     ]));
     Frame::new(t, fit(c, t, note), out, l.pick(["挑一张壁纸", "挑一張壁紙", "Choose a wallpaper"]), m.content_top)
 }
@@ -5764,15 +5771,37 @@ pub fn wallpaper_folder(cx: &Ctx) -> Frame {
         rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0)),
         action: Action::TypeInto(Field::Name),
     });
-    widgets::footnote(
+    // 填好路径按下面的键列一遍（键盘上的「完成」也一样）。路径预填不动、
+    // 直接从这一页退回去，也会重列（见 nav.rs），不必每次回来重设（2026-11-29）。
+    let after = widgets::footnote(
         &mut c,
         t,
         f,
         below + m.dp(8.0),
         l.pick([
-            "往里丢 jpg、png 就能在挑壁纸那一页选到。默认是 /storage/emulated/0/Skyward。",
-            "往裡丟 jpg、png 就能在挑壁紙那一頁選到。預設是 /storage/emulated/0/Skyward。",
-            "Drop jpg or png files in it and they show up on the wallpaper page. The default is /storage/emulated/0/Skyward.",
+            "填好路径按下面的「确认并读取」（键盘上的「完成」也一样）：会列出文件夹里的图。",
+            "填好路徑按下面的「確認並讀取」（鍵盤上的「完成」也一樣）：會列出資料夾裡的圖。",
+            "Tap Confirm and read below (Done on the keyboard does the same) to list the pictures.",
+        ]),
+    );
+    // 键盘占了下半屏，键盘上面还有一条拼音/中英切换条（`pinyin_bar`，42dp），
+    // 它画在页面之后、会盖住先画的东西：确认键要退到那一条上面去，否则
+    // 只露出半截（2026-11-29 真机截图）。
+    let floor = m.h as f32 - widgets::keyboard_height(t) - m.dp(widgets::PINYIN_BAR_DP);
+    let top_of_button = (floor - m.dp(48.0) - m.dp(12.0)).max(after + m.dp(16.0));
+    let confirm = widgets::button(&mut c, t, f, top_of_button, l.pick(["确认并读取", "確認並讀取", "Confirm and read"]));
+    out.push(Hit { rect: confirm, action: Action::WallpaperDirDone });
+    // 主人问「是不是每次都要确认文件夹路径才显示」：不是，选中的图记住的是
+    // 完整文件路径，开机直接读它。这里把怎么选、选完会记住说清楚（2026-11-29）。
+    widgets::footnote(
+        &mut c,
+        t,
+        f,
+        top_of_button + m.dp(48.0) + m.dp(10.0),
+        l.pick([
+            "回「主题颜色」→「挑一张图」点一张就换上；选中的会记住，下次开机直接显示。",
+            "回「主題顏色」→「挑一張圖」點一張就換上；選中的會記住，下次開機直接顯示。",
+            "Then open Accent colour → Choose a picture and tap one; the file is remembered and shown at every start.",
         ]),
     );
     keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), false, &mut out);

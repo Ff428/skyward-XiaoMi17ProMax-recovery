@@ -105,20 +105,20 @@ pub struct Settings {
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
-    /// 自己建的首页分类；空着就是不分栏，全部落在「其他」。
+    /// 自己建的首页分组；空着就是不分栏，全部落在「其他」。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_sections: Vec<HomeSection>,
     /// 「其他」在首页折起来了，以及它的名字。
-    /// 自己建的首页分类；空着就是不分栏，全部落在「其他」。2026-11-27。
+    /// 自己建的首页分组；空着就是不分栏，全部落在「其他」。2026-11-27。
     #[serde(default, skip_serializing_if = "is_false")]
     pub home_rest_collapsed: bool,
-    /// 记住分类的展开状态。默认关：每次起来全折起，老文件里没有这一项也按关算
+    /// 记住分组的展开状态。默认关：每次起来全折起，老文件里没有这一项也按关算
     /// （同步自 Ff428，2026-11-28）。
     #[serde(default)]
     pub home_open: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub home_rest_name: String,
-    /// 「其他」摆在分类之间的哪个位置；没有就是末尾。2026-11-27。
+    /// 「其他」摆在分组之间的哪个位置；没有就是末尾。2026-11-27。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_rest_at: Option<usize>,
     /// 首页顶上那个大字；空着就是 Skyward。2026-11-27。

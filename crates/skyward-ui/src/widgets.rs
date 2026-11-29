@@ -121,7 +121,7 @@ impl Tone {
 
 /// 展开/折叠用的折角：展开时朝上，折叠时朝下。
 /// 展开/折叠的圆钮：小圆底 + 中间一枚折角（折叠朝下、展开朝上）。
-/// 一枚圆钮里画一个图标：栏目上的改名、上移、下移、删除都用它，尺寸一致。
+/// 一枚圆钮里画一个图标：分组上的改名、上移、下移、删除都用它，尺寸一致。
 pub fn icon_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, ink: Rgba, icon: crate::icons::Icon) {
     c.fill_circle(cx, cy, d / 2.0, t.pal.search);
     crate::icons::glyph(c, icon, cx, cy, d * 0.52, ink);
@@ -139,6 +139,24 @@ pub fn fold_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, collapse
         c.line(cx - w / 2.0, cy + h / 2.0, cx, cy - h / 2.0, sw, ink);
         c.line(cx, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0, sw, ink);
     }
+}
+
+/// 一枚「＞」圆钮：和分组头的展开钮同一套料——同样 30dp 的圆、同样的底与墨、
+/// 右边缘贴在卡片内侧的同一条线上，这样所有「点进去」的行看起来是一套
+/// （2026-11-29 主人要求）。
+pub fn arrow_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32) {
+    let m = &t.m;
+    c.fill_circle(cx, cy, d / 2.0, t.pal.search);
+    let ink = t.pal.subtitle;
+    let (w, h, sw) = (d * 0.20, d * 0.36, m.chevron_stroke * 1.1);
+    let (x0, x1) = (cx - w / 2.0 + sw / 2.0, cx + w / 2.0 - sw / 2.0);
+    c.line(x0, cy - h / 2.0, x1, cy, sw, ink);
+    c.line(x1, cy, x0, cy + h / 2.0, sw, ink);
+}
+
+/// 那枚圆钮的直径：与 `fold_button` 的 30dp 一致，两边好对齐。
+pub fn arrow_d(t: &Theme) -> f32 {
+    t.m.dp(30.0)
 }
 
 pub fn chevron_down(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
@@ -169,6 +187,7 @@ pub fn cross_button(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, d: f32, fill: R
     c.line(cx + r, cy - r, cx - r, cy + r, sw, ink);
 }
 
+#[allow(dead_code)]
 fn chevron(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
     let m = &t.m;
     let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
@@ -956,7 +975,15 @@ pub fn back_chip(t: &Theme) -> (Canvas, i32, i32) {
 /// Such a chip about the disc centred at (`cx`, `cy`) of radius `r`.
 fn chip(t: &Theme, (cx, cy, r): (f32, f32, f32)) -> (Canvas, i32, i32) {
     let m = &t.m;
-    let (fill, rim) = if t.dark { (Rgba::rgb(38, 38, 38), Rgba::rgb(62, 62, 62)) } else { (Rgba::rgb(248, 248, 248), Rgba::rgb(255, 255, 255)) };
+    // 圆底跟别的圆钮（分组展开、行尾 ＞）用同一个 `search` 灰：原来这里写死
+    // 248/38 的不透明色，深色主题下跟底色几乎一样、看不出有圆（2026-11-29
+    // 主人：返回键也要圆圈背景）。`search` 已按「前景」调过透明度，跟着走。
+    let fill = t.pal.search;
+    let rim = if t.dark {
+        Rgba::rgb(255, 255, 255).with_alpha(26)
+    } else {
+        Rgba::rgb(255, 255, 255).with_alpha(140)
+    };
     let spread = m.dp(7.0);
     let reach = r + spread;
     let (x0, y0) = ((cx - reach).floor() as i32 - 1, (cy - reach).floor() as i32 - 1);
@@ -1577,8 +1604,8 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     };
     let trail_w = match r.trail {
         Trail::None => m.inner,
-        Trail::Arrow => m.chevron_inset + m.chevron_w + m.value_gap,
-        Trail::Value(s) => m.chevron_inset + m.chevron_w + m.value_gap * 2.0 + c.text_width(&f.value, s, m.sub_px),
+        Trail::Arrow => m.inner + arrow_d(t) + m.value_gap,
+        Trail::Value(s) => m.inner + arrow_d(t) + m.value_gap * 2.0 + c.text_width(&f.value, s, m.sub_px),
         Trail::Text(s) => m.inner + m.value_gap + c.text_width(&f.value, s, m.sub_px),
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
         Trail::Badge(_) => m.inner + m.badge_w + m.value_gap,
@@ -1650,12 +1677,16 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
     }
     match r.trail {
         Trail::None => {}
-        Trail::Arrow => chevron(c, t, right - m.chevron_inset, cy, tone.chevron),
+        Trail::Arrow => {
+            let d = arrow_d(t);
+            arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
+        }
         Trail::Value(s) => {
-            let chev_left = right - m.chevron_inset - m.chevron_w;
-            chevron(c, t, right - m.chevron_inset, cy, tone.chevron);
+            let d = arrow_d(t);
+            let left = right - m.inner - d;
+            arrow_button(c, t, left + d / 2.0, cy, d);
             let w = c.text_width(&f.value, s, m.sub_px);
-            c.text_vc(&f.value, s, chev_left - m.value_gap - w, cy, m.sub_px, tone.value, None);
+            c.text_vc(&f.value, s, left - m.value_gap - w, cy, m.sub_px, tone.value, None);
         }
         Trail::Text(s) => {
             let w = c.text_width(&f.value, s, m.sub_px);
@@ -1944,18 +1975,20 @@ pub fn account_card(
             let (st, sb) = f.body.ink(m.sub_px);
             let block = (tb - tt) + m.sub_gap + (sb - st);
             let ink_top = cy - block / 2.0;
-            c.text_top(&f.heading, name, tx, ink_top, m.account_title_px, t.pal.text, None);
-            // Kept clear of the chevron: a long name is cut rather than run
-            // under it.
-            let room = right - m.chevron_inset - m.inner - tx;
+            // Kept clear of the round button: a long name is cut rather than
+            // run under it.
+            let room = right - m.inner - arrow_d(t) - m.value_gap - tx;
+            c.text_top(&f.heading, name, tx, ink_top, m.account_title_px, t.pal.text, Some(room));
             c.text_top(&f.body, sub, tx, ink_top + (tb - tt) + m.sub_gap, m.sub_px, t.pal.subtitle, Some(room));
         }
         None => {
             let ink_top = cy - (tb - tt) / 2.0;
-            c.text_top(&f.heading, name, tx, ink_top, m.account_title_px, t.pal.text, None);
+            let room = right - m.inner - arrow_d(t) - m.value_gap - tx;
+            c.text_top(&f.heading, name, tx, ink_top, m.account_title_px, t.pal.text, Some(room));
         }
     }
-    chevron(c, t, right - m.chevron_inset, cy, t.pal.chevron);
+    let d = arrow_d(t);
+    arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
 
     // The band under the name: one column per reading, each figure centred
     // over its word, as the stock settings page sets them.
@@ -2008,9 +2041,11 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     let (st, sb) = f.body.ink(m.sub_px);
     let block = (tb - tt) + m.sub_gap + (sb - st);
     let ink_top = cy - block / 2.0;
-    c.text_top(&f.heading, title, tx, ink_top, m.account_title_px, t.pal.text, None);
-    c.text_top(&f.body, sub, tx, ink_top + (tb - tt) + m.sub_gap, m.sub_px, t.pal.subtitle, None);
-    chevron(c, t, right - m.chevron_inset, cy, t.pal.chevron);
+    let room = right - m.inner - arrow_d(t) - m.value_gap - tx;
+    c.text_top(&f.heading, title, tx, ink_top, m.account_title_px, t.pal.text, Some(room));
+    c.text_top(&f.body, sub, tx, ink_top + (tb - tt) + m.sub_gap, m.sub_px, t.pal.subtitle, Some(room));
+    let d = arrow_d(t);
+    arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
 
     let tone = Tone::page(t);
     let mut rects = vec![Rect::new(card_x, top, right - card_x, m.account_row_h)];
@@ -2689,8 +2724,9 @@ pub fn facts(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Fact], tone
         let tx = card_x + m.inner;
         let tw = c.text_vc(&f.heading, r.title, tx, cy, m.row_title_px, tone.text, None);
         let value_right = if r.link {
-            chevron(c, t, right - m.chevron_inset, cy, tone.chevron);
-            right - m.chevron_inset - m.chevron_w - m.value_gap
+            let d = arrow_d(t);
+            arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
+            right - m.inner - d - m.value_gap
         } else {
             right - m.inner
         };
@@ -2984,7 +3020,10 @@ fn system_card(c: &mut Canvas, t: &Theme, f: &Fonts, r: Rect, card: &SystemCard)
     let right = r.x + r.w;
     match card.mark {
         SystemMark::Check(on) => check_circle(c, t, right - m.inner - m.dp(12.0), cy, on),
-        SystemMark::Opens => chevron(c, t, right - m.chevron_inset, cy, t.pal.chevron),
+        SystemMark::Opens => {
+            let d = arrow_d(t);
+            arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
+        }
     }
 }
 

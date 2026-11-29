@@ -70,7 +70,7 @@ pub enum Switch {
     ShowPassword,
     /// Keep the time zone the installed system is set to.
     SystemTimeZone,
-    /// 首页的分类栏全都摊开（关掉就全折起来）。单独点某一栏只改那一栏，
+    /// 首页的分组栏全都摊开（关掉就全折起来）。单独点某一栏只改那一栏，
     /// 记住每一栏打开还是折着：开着就按上次的来，关掉就每次起来全折起
     /// （同步自 Ff428，2026-11-28）。
     /// 而且都记得住（2026-11-28 用户要的）。
