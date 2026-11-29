@@ -5,10 +5,11 @@
 //! a time zone, a part or a place by its name, so a later version that lists
 //! them otherwise reads them the same.
 
-use crate::app::{listed, SystemZone, Place, State, SCREEN_OFF, TIME_ZONES};
+use crate::app::{default_wallpaper_dir, listed, SystemZone, Place, State, SCREEN_OFF, TIME_ZONES, WALLPAPER_DIRS};
 use crate::Lang;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// How long settings stand unchanged before they are written, so a slider
 /// dragged across the page is written once, after the hand stops.
@@ -358,7 +359,16 @@ impl Settings {
         // 老设置文件里没有这一栏：空着就保留默认的文件夹，别把主人
         // 手上的路径清掉（2026-11-28）。
         if !self.wallpaper_dir.trim().is_empty() {
-            state.wallpaper_dir = self.wallpaper_dir.trim().to_string();
+            let saved = self.wallpaper_dir.trim();
+            // 存下来的若是默认那几个写法之一、而这一台上那个位置又不存在
+            // （典型是从 `/storage/emulated/0/Skyward` 存下来的，recovery 里
+            // 压根没有 emulated 视图），就换回这台真能读的那个；主人自己
+            // 敲的别的路径一律照原样留着（2026-11-29）。
+            let known = WALLPAPER_DIRS.contains(&saved);
+            state.wallpaper_dir = match known && !Path::new(saved).is_dir() {
+                true => default_wallpaper_dir(),
+                false => saved.to_string(),
+            };
         }
         state.wallpaper_file = self.wallpaper_file.clone();
         state.dark = state.theme == 1 || state.theme == 3;

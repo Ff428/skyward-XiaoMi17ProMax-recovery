@@ -1,3 +1,26 @@
+# V3 · 壁纸读取修好了（2026-11-29 · 22:2x）
+
+**症状**：主题颜色 → 壁纸 → 挑一张图，页面说「读不到 …」，内核日志
+`the wallpaper folder /storage/emulated/0/Skyward: 0 pictures (读不到 …: No such file or directory)`。
+
+**根因**：壁纸文件夹的默认值是写死的常量 `/storage/emulated/0/Skyward`。那是
+Android 起来之后由 sdcardfs / FUSE 建出来的视图，**recovery 里根本没有**
+（`/storage` 是空目录，没有 `emulated` 这一层）；recovery 只把 userdata 直接挂在
+`/sdcard`（这台机上是 `/dev/block/dm-9`）。真机上图确实在 `/sdcard/Skyward`，
+按老常量去 `read_dir` 只能拿 ENOENT，所以一张也列不出来。
+
+**改法**：
+
+- `state.rs`：`WALLPAPER_DIR` 换成 `WALLPAPER_DIRS`（`/sdcard/Skyward` →
+  `/storage/emulated/0/Skyward` → `/data/media/0/Skyward`）加
+  `default_wallpaper_dir()`，取第一个 `is_dir()` 为真的；一个都没挂上就按
+  `/sdcard/Skyward` 算（挂载点本身，挂上来就有）。
+- `settings.rs`：存下来的若是这几个默认写法之一、而这一台上那个位置不存在，
+  加载时换回真能读的那个；主人自己敲的别的路径不动。
+
+**验证**：真机 `/sdcard/Skyward` 里 4 张 jpg/jpeg/png（另有一张 webp 不在
+白名单里），改后页面列出缩略图并能点选。
+
 # V2 · 底包回到主人点名的那版，v0.5.16 重新移植（2026-11-29 · 22:xx）
 
 **底包换了**：V1 是从 0.8.24（`2130b2d`）那棵树上打出来的；这一版回到主人给的

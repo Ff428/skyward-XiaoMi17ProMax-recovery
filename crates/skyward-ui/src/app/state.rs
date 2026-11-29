@@ -745,9 +745,30 @@ pub struct State {
     pub latest_magisk: Option<String>,
 }
 
-/// 放壁纸的文件夹：往这儿丢 jpg\/png，挑壁纸那一页就能选到
+/// 放壁纸的文件夹：往这儿丢 jpg/png，挑壁纸那一页就能选到
 /// （2026-11-28 主人指定）。
-pub const WALLPAPER_DIR: &str = "/storage/emulated/0/Skyward";
+///
+/// recovery 里**没有 emulated 存储**：`/storage/emulated/0` 那个 FUSE 视图是
+/// Android 起来之后才建的，recovery 只把 userdata 直接挂在 `/sdcard`
+/// （这台机上 `/dev/block/dm-9`）。同一个文件夹因此有三个写法，按顺序取第一个
+/// 存在的那个 —— 2026-11-29 真机：`/sdcard/Skyward` 里躺着 5 张图，而按老常量
+/// 去读 `/storage/emulated/0/Skyward` 只会拿到 `ENOENT`。
+pub const WALLPAPER_DIRS: [&str; 3] = [
+    "/sdcard/Skyward",
+    "/storage/emulated/0/Skyward",
+    "/data/media/0/Skyward",
+];
+
+/// 这一台上真能读的那个默认文件夹。一个都还没挂上就按第一个算 ——
+/// `/sdcard` 是挂载点本身，挂上来就有了。
+pub fn default_wallpaper_dir() -> String {
+    WALLPAPER_DIRS
+        .iter()
+        .find(|dir| std::path::Path::new(dir).is_dir())
+        .copied()
+        .unwrap_or(WALLPAPER_DIRS[0])
+        .to_string()
+}
 
 impl Default for State {
     fn default() -> Self {
@@ -766,7 +787,7 @@ impl Default for State {
             wallpaper_pan_y: 0.5,
             foreground: 0.8,
             // 主人指定的壁纸文件夹：往这里丢图就能选（2026-11-28）。
-            wallpaper_dir: WALLPAPER_DIR.into(),
+            wallpaper_dir: default_wallpaper_dir(),
             wallpaper_dir_files: Vec::new(),
             wallpaper_dir_note: None,
             wallpaper_file: None,
