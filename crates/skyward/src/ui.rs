@@ -113,6 +113,34 @@ const STORAGE_APKS: &str = "Skyward/apps";
 /// 布局备份落在存储的哪儿：`/sdcard/Skyward`。
 const STORAGE_SKYWARD: &str = "Skyward";
 
+/// 解锁页那张放在哪：解锁页显示时 `/sdcard` 还没挂（要等 data 解密），只能
+/// 先从不加密的分区拿。这台机器**没有 cache 分区**，persist 才是能持久写的
+/// 那个（`device.toml` 的 `[partitions] mounted = ["persist"]`，里面本来就
+/// 有 TWRP 的目录）；`/cache` 与 `/persist` 只是不同机型上的备选
+/// （2026-11-28 真机：`/dev/block/by-name/` 里没有 cache）。
+const UNLOCK_WALLPAPERS: [&str; 3] = [
+    "/mnt/vendor/persist/skyward/wallpaper.jpg",
+    "/persist/skyward/wallpaper.jpg",
+    "/cache/skyward/wallpaper.jpg",
+];
+
+/// 去掉壁纸：把解锁页那几处的副本也删掉。解锁页在 `/sdcard` 挂上之前
+/// 只读这几处，清设置里的路径对它毫无作用——主人点完「去掉壁纸」，下次
+/// 开锁那张图还在（2026-11-29）。三个位置都不在也算清干净了。
+fn forget_unlock_wallpaper() {
+    for target in UNLOCK_WALLPAPERS {
+        match std::fs::remove_file(target) {
+            Ok(()) => {
+                let _ = skyward_sys::kmsg(&format!("the kept wallpaper at {target} is removed"));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("cannot remove {target}: {e}"));
+            }
+        }
+    }
+}
+
 /// The folder of internal storage the system saves its own screenshots in,
 /// which the gallery shows as its screenshots, and where in the recovery
 /// service's own folder a screenshot waits for internal storage to open.
@@ -4836,6 +4864,12 @@ impl Pages<'_> {
                     None => Err("还没有挑壁纸".to_string()),
                 };
                 self.app.wallpaper_read(outcome, now);
+            }
+            // 去掉壁纸：设置里的路径由页面清掉，这里把解锁页那份副本删掉
+            // （2026-11-29）。
+            Effect::ClearWallpaper => {
+                forget_unlock_wallpaper();
+                self.app.refresh();
             }
             Effect::ReadLayouts => {
                 let into = Path::new(skyward_crypto::data::SDCARD).join(STORAGE_SKYWARD);

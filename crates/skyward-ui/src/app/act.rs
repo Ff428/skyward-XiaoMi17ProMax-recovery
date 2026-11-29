@@ -250,7 +250,12 @@ impl App {
             Action::WallpaperClear => {
                 self.state.wallpaper_file = None;
                 self.state.wallpaper_paper = None;
+                self.state.wallpaper_original = None;
+                self.state.wallpaper_thumbs.clear();
                 self.refresh();
+                // 解锁页那一份不写在设置里：光清状态，下次开机那张老图还在
+                // （2026-11-29 主人：去掉壁纸失效）。让平台层把副本也删掉。
+                return vec![Effect::ClearWallpaper];
             }
             // The switch moves at once; the runtime then tells how the WLAN
             // came up, or went off.
@@ -272,7 +277,7 @@ impl App {
                 self.state.follow_system_zone = !self.state.follow_system_zone;
                 self.refresh();
             }
-            // 首页分类展开：一下全摊开 / 一下全折起。单独点某一栏只改那一栏，
+            // 首页分组展开：一下全摊开 / 一下全折起。单独点某一栏只改那一栏，
             // 两者都记进设置，重进 REC 还是那个样子（2026-11-28 用户要的）。
             // 它不是「一下全摊开」：开着 = 记住这一栏那一栏的展开状态，下次起来
             // 照旧；关掉 = 每次起来全折起（2026-11-28 用户纠正的）。
@@ -1016,7 +1021,7 @@ impl App {
             }
             // 「其他」在各栏之间挪：它不能删，只能挪。
             Action::HomeShiftRest { up } => {
-                // 第一次用的时候分类还只在显示层：先把它落进 state，不然没有东西可越过。
+                // 第一次用的时候分组还只在显示层：先把它落进 state，不然没有东西可越过。
                 self.materialize_home();
                 let len = self.state.home_sections.len();
                 let at = self.state.home_rest_at.unwrap_or(len).min(len);
@@ -1194,7 +1199,7 @@ impl App {
                 self.refresh();
             }
             Action::TypeInto(field) => {
-                // 只有「添加网络」这一页有格可指。名字页（分类名、条目的名字、
+                // 只有「添加网络」这一页有格可指。名字页（分组名、条目的名字、
                 // 首页标题）的输入框也发这个动作，键盘本来就指着它，这里什么都不
                 // 用做：原来直接 expect，点一下输入框就把整个恢复界面停掉了
                 // （2026-11-28 的闪退就是这么来的）。
@@ -1774,11 +1779,14 @@ impl App {
             Screen::Decrypt => &mut self.state.code,
             Screen::Rename => &mut self.state.new_name,
             Screen::WlanPassword => &mut self.state.password,
-            // 分类名、条目的名字、首页标题：各一个字符串。
+            // 分组名、条目的名字、首页标题：各一个字符串。
             Screen::HomeSection => &mut self.state.section_name,
             Screen::EntryName => &mut self.state.entry_name,
             Screen::HomeTitle => &mut self.state.home_title_edit,
             Screen::Fetch => &mut self.state.fetch_url,
+            // 壁纸文件夹页的路径（2026-11-29）。原来这里没有这一支，点输入框
+            // 再按一个键就 panic 到 `has no text field`。
+            Screen::WallpaperFolder => &mut self.state.wallpaper_dir_edit,
             Screen::WlanAdd => {
                 let a = self.state.adding.as_mut().expect("the page adds a network");
                 match a.field {
@@ -1903,6 +1911,8 @@ impl App {
                 Screen::HomeSection => return self.act(Action::HomeSectionDone, now),
                 Screen::EntryName => return self.act(Action::EntryNameDone, now),
                 Screen::HomeTitle => return self.act(Action::HomeTitleDone, now),
+                // 壁纸文件夹页上的回车就是那个「确认并读取」。
+                Screen::WallpaperFolder => return self.act(Action::WallpaperDirDone, now),
                 Screen::Fetch if self.fetching() => return self.act(Action::FetchStop, now),
                 Screen::Fetch => return self.act(Action::FetchStart, now),
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(["请输入锁屏密码", "請輸入螢幕鎖定密碼", "Enter the screen lock"]), now),
@@ -1984,7 +1994,32 @@ impl App {
         } else {
             self.refresh();
         }
-        Vec::new()
+        // 壁纸文件夹页：路径一边打一边列（2026-11-29）。
+        if matches!(cap, Cap::Char(_) | Cap::Space | Cap::Backspace) {
+            self.wallpaper_dir_typed()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// 壁纸文件夹页路径一改就自动列一遍，省掉那次「完成」（2026-11-29）。
+    /// 只认绝对路径里带一层子目录的写法，免得每敲一个字符都去 FUSE 上白跑。
+    pub(super) fn wallpaper_dir_typed(&mut self) -> Vec<Effect> {
+        if self.screen() != Screen::WallpaperFolder {
+            return Vec::new();
+        }
+        let dir = self.state.wallpaper_dir_edit.trim().to_string();
+        if !dir.starts_with('/') || dir.matches('/').count() < 2 {
+            return Vec::new();
+        }
+        if self.state.wallpaper_dir == dir {
+            return Vec::new();
+        }
+        self.state.wallpaper_dir = dir;
+        self.state.wallpaper_dir_files.clear();
+        self.state.wallpaper_dir_note = None;
+        self.refresh();
+        vec![Effect::ListWallpapers]
     }
 
     /// What a swipe-to-confirm control slid to its end does.
@@ -2265,7 +2300,7 @@ mod tests {
     use super::*;
     use crate::app::testing::*;
 
-    /// 「首页分类展开」不是「一下全摊开」：开着 = 记住上次的样子，关掉 = 每次
+    /// 「首页分组展开」不是「一下全摊开」：开着 = 记住上次的样子，关掉 = 每次
     /// 起来全折起（2026-11-28 用户纠正的）。
     #[test]
     fn the_home_open_switch_is_about_remembering_not_expanding() {
@@ -2290,7 +2325,7 @@ mod tests {
         assert!(!again.state.home_sections[0].collapsed, "第 1 栏本来就没折");
         assert!(again.state.home_sections[2].collapsed, "第 3 栏照旧折着");
         assert!(again.state.home_sections[3].collapsed, "第 4 栏照旧折着");
-        // 入口只有一处：排序页「新建分类」下面那一行（设置页与首页条目都没有了）。
+        // 入口只有一处：排序页「新建分组」下面那一行（设置页与首页条目都没有了）。
         let mut order = App::new(Screen::HomeOrder, W, H, PPD);
         order.materialize_home();
         let hits = order.frame(&f, &i).hits.clone();
@@ -2512,7 +2547,7 @@ mod tests {
         app.frame(f, i).hits.iter().filter(|h| h.action == Action::Open(Screen::Files)).count()
     }
 
-    /// 一条不少：分类里、置顶里、与「其他」里加起来正好是全部条目。
+    /// 一条不少：分组里、置顶里、与「其他」里加起来正好是全部条目。
     fn held_entries(app: &App) -> usize {
         app.state.home_top.len() + app.state.home_rest.len() + app.state.home_sections.iter().map(|s| s.entries.len()).sum::<usize>()
     }
@@ -2553,7 +2588,7 @@ mod tests {
         assert_eq!(app.screen(), Screen::HomeSectionView);
         tap(&mut app, &f, &i, Action::HomeAdopt(Entry::Files));
         assert_eq!(app.state.home_sections[at].entries, vec![Entry::Files]);
-        assert!(!app.state.home_rest.contains(&Entry::Files), "收进分类的条目不再留在「其他」");
+        assert!(!app.state.home_rest.contains(&Entry::Files), "收进分组的条目不再留在「其他」");
         // 删掉这一栏：条目回到「其他」，一条不丢。
         tap(&mut app, &f, &i, Action::HomeDeleteSection(at));
         assert_eq!(app.state.home_sections.len(), at);

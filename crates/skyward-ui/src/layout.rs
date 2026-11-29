@@ -22,7 +22,7 @@ pub struct Layout {
     pub version: u32,
     /// 首页顶上那个大字。
     pub home_title: String,
-    /// 自建的分类。
+    /// 自建的分组。
     pub home_sections: Vec<HomeSection>,
     /// 单独放在首页最上面的条目，按 `Entry::id()` 写。
     pub home_top: Vec<String>,
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(after.home_rest_at, Some(0));
         assert!(after.home_rest_collapsed);
         assert_eq!(after.tiles, vec![crate::app::Tile::Wlan, crate::app::Tile::Decrypt]);
-        assert!(!after.home_rest.contains(&Entry::Files), "进了分类就不在「其他」里");
+        assert!(!after.home_rest.contains(&Entry::Files), "进了分组就不在「其他」里");
         assert_eq!(Layout::of(&after), Layout::of(&before), "再导出一次是同一份");
     }
 

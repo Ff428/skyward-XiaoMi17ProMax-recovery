@@ -107,9 +107,9 @@ pub enum Screen {
     Settings,
     /// 首页排序：一条条拖动/上下调顺序（2026-11-27）。
     HomeOrder,
-    /// 给分类起名字（新建或改名）。2026-11-27。
+    /// 给分组起名字（新建或改名）。2026-11-27。
     HomeSection,
-    /// 给分类挑一个图标（全部图标里选）。
+    /// 给分组挑一个图标（全部图标里选）。
     HomeIcon,
     /// 给首页的某一条改名（2026-11-27）。
     EntryName,
@@ -655,7 +655,7 @@ pub enum Action {
     HomePlace(Entry),
     /// 把拎着的那条放到某一栏的末尾：`None` 是「其他」。
     HomeToSection(Option<usize>),
-    /// 把拎着的那条单独放到首页最上面（不进任何分类）。
+    /// 把拎着的那条单独放到首页最上面（不进任何分组）。
     HomeToTop,
     /// 打开某一栏的二级页。
     HomeOpenSection(usize),
@@ -701,7 +701,7 @@ pub enum Action {
     HomePickIcon(usize),
     /// 给栏目图标挑一个预设色，或用主题自带的（2026-11-28）。
     HomePickIconColor(Option<(u8, u8, u8)>),
-    /// 首页恢复默认（分类清空、条目回默认顺序）。
+    /// 首页恢复默认（分组清空、条目回默认顺序）。
     HomeReset,
     CheckUpdate,
     /// Download the newest system's full package, or carry on downloading
@@ -963,6 +963,8 @@ pub enum Effect {
     ExportLogs { recovery: bool, kernel: bool, storage: bool },
     /// 把选中的内置壁纸按屏幕大小算出来（2026-11-28）。
     ReadWallpaper,
+    /// 去掉壁纸：连解锁页那份持久化副本一起删掉（2026-11-29）。
+    ClearWallpaper,
     /// 列一遍主人指定的壁纸文件夹里的图（2026-11-28）。
     ListWallpapers,
     /// Back up the parts ticked, by their place in [`BACKUP_PARTS`], into
@@ -1845,11 +1847,11 @@ pub struct App {
     /// its words and the theme.
     search_words: Option<((&'static str, bool), Canvas)>,
     /// The `<` chip for the theme (dark or not), and where it goes.
-    chip: Option<(bool, Canvas, i32, i32)>,
+    chip: Option<(bool, u8, Canvas, i32, i32)>,
     /// 拖着一条排序时手指最后落在哪（屏幕坐标），松手要用它。
     /// The chip behind the round button at the right end of the bar, as
     /// for `<`.
-    button_chip: Option<(bool, Canvas, i32, i32)>,
+    button_chip: Option<(bool, u8, Canvas, i32, i32)>,
     /// 页面自己画在标题旁那几枚圆钮的命中框（屏幕坐标，每帧重算）：
     /// 文件管理那四枚（排序、多选、U 盘、搜索）。
     bar_chip_rects: Vec<(Rect, Action)>,
@@ -2132,6 +2134,13 @@ impl App {
             theme.pal.card = crate::color::Rgba { r: c.r, g: c.g, b: c.b, a: (fg * 255.0).round() as u8 };
             let q = theme.pal.search;
             theme.pal.search = crate::color::Rgba { r: q.r, g: q.g, b: q.b, a: (fg * 230.0).round() as u8 };
+            // 滑动确认条用的是 `badge` / `danger_soft`：这两个原来是不透明的，
+            // 前景调薄了它还是实的，看起来没跟着走（2026-11-29 主人）。
+            // 按各自原来的透明度乘以前景，强调色自带的半透明也保持。
+            let badge = theme.pal.badge;
+            theme.pal.badge = crate::color::Rgba { r: badge.r, g: badge.g, b: badge.b, a: (f32::from(badge.a) * fg).round() as u8 };
+            let soft = theme.pal.danger_soft;
+            theme.pal.danger_soft = crate::color::Rgba { r: soft.r, g: soft.g, b: soft.b, a: (f32::from(soft.a) * fg).round() as u8 };
         }
         theme
     }
@@ -2866,7 +2875,7 @@ impl App {
 
     /// 长按之后把这一条拎起来：整页第一行的顶、行距、行数，全取这一帧画出来
     /// 的命中框，不再另算一遍（免得「画在那儿、拖不动」）。第一次用的时候
-    /// 分类还只在显示层，先落进 state 再拎。
+    /// 分组还只在显示层，先落进 state 再拎。
     fn lift_entry(&mut self, entry: Entry) -> Option<EntryDrag> {
         self.materialize_home();
         let (edges, row_h) = {
@@ -3034,7 +3043,7 @@ impl App {
         // 上一版的出厂摆法（一栏「刷机与备份」+ 其余全在「其他」）换成这一版
         // 的四栏；自己分过组、改过名的一律不动（2026-11-28）。
         home::upgrade(&mut self.state);
-        // 「首页分类展开」关掉：不用记，每次起来都是全折起（2026-11-28 用户的
+        // 「首页分组展开」关掉：不用记，每次起来都是全折起（2026-11-28 用户的
         // 意思：开着才按上次的来，关掉就一律收起）。
         if !self.state.home_keep_open {
             for section in &mut self.state.home_sections {
@@ -3042,7 +3051,7 @@ impl App {
             }
             self.state.home_rest_collapsed = true;
         }
-        // 「首页分类展开」关掉：不用记，每次起来都是全折起（同步自 Ff428，
+        // 「首页分组展开」关掉：不用记，每次起来都是全折起（同步自 Ff428，
         // 2026-11-28。开着才按上次的来）。
         if !self.state.home_keep_open {
             for section in &mut self.state.home_sections {

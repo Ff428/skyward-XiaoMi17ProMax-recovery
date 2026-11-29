@@ -942,14 +942,16 @@ impl App {
                 self.search_words = Some((key, widgets::search_words(&t, f, fold.bar, fold.hint)));
             }
         }
-        if self.chip.as_ref().is_none_or(|c| c.0 != t.dark) {
+        // 圆底用的是 `search`：缓存键跟着它的透明度走。
+        let chip_alpha = t.pal.search.a;
+        if self.chip.as_ref().is_none_or(|c| c.0 != t.dark || c.1 != chip_alpha) {
             let (art, x, y) = widgets::back_chip(&t);
-            self.chip = Some((t.dark, art, x, y));
+            self.chip = Some((t.dark, chip_alpha, art, x, y));
         }
         let button = self.frame.as_ref().is_some_and(|fr| fr.button.is_some());
-        if button && self.button_chip.as_ref().is_none_or(|c| c.0 != t.dark) {
+        if button && self.button_chip.as_ref().is_none_or(|c| c.0 != t.dark || c.1 != chip_alpha) {
             let (art, x, y) = widgets::button_chip(&t);
-            self.button_chip = Some((t.dark, art, x, y));
+            self.button_chip = Some((t.dark, chip_alpha, art, x, y));
         }
         let slide = self.slid(now);
         // 切页时「两页之间那条缝」与「页面背后」填什么：有壁纸就让 `out` 上
@@ -1214,7 +1216,7 @@ impl App {
             shine(out, Group::Dock);
         }
         if frame.back {
-            let (_, chip, x, y) = self.chip.as_ref().expect("a page's `<` is drawn with it");
+            let (_, _, chip, x, y) = self.chip.as_ref().expect("a page's `<` is drawn with it");
             out.lay(chip, *x, *y, bar);
             if pressing == Some(Action::Back) {
                 widgets::back_held(out, t);
@@ -1223,7 +1225,7 @@ impl App {
             }
         }
         if let Some((glyph, action)) = frame.button {
-            let (_, chip, x, y) = self.button_chip.as_ref().expect("a page's round button is drawn with its chip");
+            let (_, _, chip, x, y) = self.button_chip.as_ref().expect("a page's round button is drawn with its chip");
             out.lay(chip, *x, *y, bar);
             if pressing == Some(action) {
                 widgets::button_held(out, t, glyph);

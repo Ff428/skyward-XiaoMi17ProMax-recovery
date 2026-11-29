@@ -342,8 +342,8 @@ pub struct State {
     /// 的文件（假）（2026-11-27）。
     pub layout_dir: Folder,
     pub layout_exporting: bool,
-    /// 「其他」摆在分类之间的哪个位置：`None` 是末尾（老设置就是这样）。
-    /// 它在首页与排序页都能上下挪，但不能删：删掉的分类的条目都落到这里。
+    /// 「其他」摆在分组之间的哪个位置：`None` 是末尾（老设置就是这样）。
+    /// 它在首页与排序页都能上下挪，但不能删：删掉的分组的条目都落到这里。
     pub home_rest_at: Option<usize>,
     /// 正在改名的那一条，以及名字页输入框里的字（2026-11-27）。
     pub entry_edit: Option<Entry>,
@@ -679,11 +679,11 @@ pub struct State {
     pub static_ip: crate::settings::StaticV4,
     /// 手动 IP 页上正在打的那一格。
     pub static_field: Field,
-    /// 自己建的首页分类，想建几个建几个。
+    /// 自己建的首页分组，想建几个建几个。
     pub home_sections: Vec<Section>,
-    /// 单独放在首页最上面的条目（不进任何分类）。
+    /// 单独放在首页最上面的条目（不进任何分组）。
     pub home_top: Vec<Entry>,
-    /// 没进任何分类、也不置顶的条目，落在首页最下面的「其他」里。
+    /// 没进任何分组、也不置顶的条目，落在首页最下面的「其他」里。
     pub home_rest: Vec<Entry>,
     /// 「其他」在首页折起来了，以及它的名字（空着用「其他」）。
     /// 排序页上正被拎着的那一条，以及它跟到哪儿（页面坐标里那一行的顶）。
@@ -693,7 +693,7 @@ pub struct State {
     /// 每 16 ms 衰减一半，滑到位就清掉（2026-11-28，照系统设置的观感）。
     /// 手动 IP 页上填的值（地址、掩码、网关、DNS），以及键盘现在进哪一格。
     /// 手动 IP 现在生效，而不是 DHCP。2026-11-27。
-    /// 自己建的首页分类，想建几个建几个。2026-11-27。
+    /// 自己建的首页分组，想建几个建几个。2026-11-27。
     pub home_rest_collapsed: bool,
     /// 记住每一栏打开还是折着：开着就按上次的来，关掉就每次起来全折起
     /// （同步自 Ff428，2026-11-28）。
@@ -704,7 +704,7 @@ pub struct State {
     /// 按住拖起来的那一条，和它现在画在整页的哪个 y（同步自 Ff428，
     /// 2026-11-28）。
     pub home_slide: Option<(usize, f32)>,
-    /// 正在改名/新建的那个分类：`None` 是新建。
+    /// 正在改名/新建的那个分组：`None` 是新建。
     pub section_edit: Option<usize>,
     /// 二级页正在看的那一栏。
     pub section_view: Option<usize>,
@@ -713,7 +713,7 @@ pub struct State {
     pub section_icon: crate::icons::Icon,
     /// 正在给栏目图标挑的颜色（2026-11-28）。
     pub section_icon_color: Option<(u8, u8, u8)>,
-    /// 名字页改的是「其他」而不是某个分类（它不能删）。2026-11-27。
+    /// 名字页改的是「其他」而不是某个分组（它不能删）。2026-11-27。
     pub section_rest: bool,
     pub update_server: bool,
     pub check: Check,

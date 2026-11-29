@@ -1,7 +1,7 @@
 //! 首页的一栏栏：有哪些、按什么顺序摆、什么时候不摆（2026-11-28，取自
 //! skyward-pudding v0.5.13）。
 //!
-//! 分类（想建几个建几个）各有名字与自己的条目；没进任何分类的条目落在
+//! 分组（想建几个建几个）各有名字与自己的条目；没进任何分组的条目落在
 //! 「其他」那一栏里（[`State::home_rest`]）。两边合起来必须正好覆盖每一条
 //! 一次，[`normalize`] 负责把它修成这样。
 
@@ -49,7 +49,7 @@ pub const FACTORY_REST: [Entry; 8] = [
 ];
 
 /// 出厂的三栏。名字、图标、折叠状态都能改，删掉也随用户。三栏出厂都折着
-/// （截图上就是折的；「首页分类展开」默认关，起来本来就全折）。
+/// （截图上就是折的；「首页分组展开」默认关，起来本来就全折）。
 pub fn default_sections(l: Lang) -> Vec<Section> {
     vec![
         Section {
@@ -108,7 +108,7 @@ fn old_four(l: Lang) -> Vec<Section> {
             collapsed: true,
         },
         Section {
-            name: l.pick(["其他分类", "其他分類", "Tools"]).to_string(),
+            name: l.pick(["其他分组", "其他分組", "Tools"]).to_string(),
             entries: vec![
                 Entry::Decrypt,
                 Entry::Terminal,
@@ -217,7 +217,7 @@ pub enum Entry {
     Reboot,
     Wipe,
     SkywardUpdate,
-    /// 打开首页排序页；它自己也是一条，可以摆在首页或任何分类里。
+    /// 打开首页排序页；它自己也是一条，可以摆在首页或任何分组里。
     HomeOrder,
     /// 文件传输：点进去是它自己的页，开关在那页上。
     FileTransfer,
@@ -501,7 +501,7 @@ pub fn default_rest() -> Vec<Entry> {
     rest
 }
 
-/// 把「分类 + 其他」修成不重不漏：分类里先到的留下，后到的重复丢掉；
+/// 把「分组 + 其他」修成不重不漏：分组里先到的留下，后到的重复丢掉；
 /// 没被任何地方提到的条目按默认顺序补进「其他」。
 pub fn normalize(sections: &mut Vec<Section>, top: &mut Vec<Entry>, rest: &mut Vec<Entry>) {
     let mut seen: Vec<Entry> = Vec::new();
@@ -531,7 +531,7 @@ pub fn normalize(sections: &mut Vec<Section>, top: &mut Vec<Entry>, rest: &mut V
             true
         }
     });
-    // 每一条都得在某个地方：分类里、置顶里，或者「其他」里。
+    // 每一条都得在某个地方：分组里、置顶里，或者「其他」里。
     for entry in default_rest() {
         if !seen.contains(&entry) {
             rest.push(entry);
@@ -539,7 +539,7 @@ pub fn normalize(sections: &mut Vec<Section>, top: &mut Vec<Entry>, rest: &mut V
     }
 }
 
-/// 某一条现在在哪一栏：`None` 是「其他」，`Some(0..)` 是第几个分类。
+/// 某一条现在在哪一栏：`None` 是「其他」，`Some(0..)` 是第几个分组。
 pub fn section_of(sections: &[Section], entry: Entry) -> Option<usize> {
     sections.iter().position(|s| s.entries.contains(&entry))
 }
@@ -599,7 +599,7 @@ mod tests {
         let mut rest = vec![Entry::Install, Entry::Backup];
         normalize(&mut sections, &mut Vec::new(), &mut rest);
         assert_eq!(sections[0].entries, vec![Entry::Files, Entry::Wlan], "重复的丢掉");
-        assert!(!rest.contains(&Entry::Install), "分类拿走的不会同时留在其他");
+        assert!(!rest.contains(&Entry::Install), "分组拿走的不会同时留在其他");
         assert_eq!(rest[0], Entry::Backup, "其他里原有的先后不变");
         assert_eq!(sections.len(), 2);
     }
