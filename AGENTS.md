@@ -93,13 +93,13 @@ $env:SKYWARD_BRAND_TITLE="Skyward"; $env:SKYWARD_BRAND_AUTHOR="© 2026 Skyward";
 python scripts/local_build.py --deliver --official
 ```
 
-- 产物名固定：`skyward-OS4.0.8.0-XiaoMi17ProMax.img` / `…-official.img`；版本号只进 tag 与 Release 标题。
+- 产物名固定：`skyward-V4-XiaoMi17ProMax.img` / `…-official.img`（`V4` 是当前对外版本，Cargo 里记 `4.0.0`）。改版要同时动三处：`Cargo.toml` 的 `version`、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace`。
 - `--deliver` 拷到 `D:\WorkBuddyAI\2026-11-13-20-45-53\output\`，只留当前这一对，更旧的进 `output/archive/`。出官方版会把品牌版挪进 archive，记得拷回来并重写 `SHA256SUMS`。
 - **不设 `RUSTUP_HOME`**。同树同机逐字节相同；zip 不可复现（内含时间戳）。
 
 ### CI（发布用）
 
-推 `main` → 只编译自检。打 `v*` 标签 → `build.yml` 的 matrix 出**两版**，release job 建
+推 `main` → 只编译自检。打 `V*`（或 `v*`）标签 → `build.yml` 的 matrix 出**两版**，release job 建
 **一个** Release（两个 img + `SHA256SUMS` + `<tag>-release-notes.md`，说明来自 `docs/CHANGELOG.md`）。
 
 ```powershell

@@ -85,7 +85,7 @@ python scripts/local_build.py --zip             # 额外压一份 zip
 python scripts/local_build.py --keep-old        # 不归档旧包
 ```
 
-- 产物名固定 `skyward-V1-XiaoMi17ProMax.img`（`--official` 加 `-official`）；对外只认 V1、V2、V3，出新版时改 `scripts/local_build.py` 的 `--product` 与 CI 的 `NAME`。
+- 产物名固定 `skyward-V4-XiaoMi17ProMax.img`（`--official` 加 `-official`）；对外只认 `V1`→`V2`→`V3`→`V4` 这样迭代，出新版要同时改三处：`Cargo.toml` 的 `version`（`V4` 记 `4.0.0`）、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace` 同步 `Cargo.lock`。
 - `stock/recovery.img` 有缓存：摘要与 `devices/popsicle.toml` 的 `[stock] recovery` 对得上就跳过下载。
 - 同树同机重出逐字节相同。本机与 CI 的 ramdisk 压缩数据长度会差一点（`lz4.exe` 1.10 与 ubuntu 的 1.9.4 压缩参数不同），但条目、权限、AVB 与分区大小一致。
 
@@ -104,7 +104,7 @@ python scripts/local_build.py --keep-old        # 不归档旧包
 
 ## CI 发布
 
-推 `main` 只编译自检（产物随 job 走完即丢）；打 `v*` 标签才出镜像并发 Release。
+推 `main` 只编译自检（产物随 job 走完即丢）；打 `V*`（或 `v*`）标签才出镜像并发 Release。
 
 | job | 干什么 |
 |---|---|

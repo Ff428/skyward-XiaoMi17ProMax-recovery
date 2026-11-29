@@ -6,10 +6,12 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.6.0.XPBCNXM` 的 recovery 分区（交付代号 4.0.8.0） |
-| 镜像 | `skyward-OS4.0.8.0-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
+| 镜像 | `skyward-V4-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
 | 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
 
-基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.5 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
+基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
+
+对外版本从 `V1` 起按 `V2` / `V3` / `V4` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V4` 记作 `4.0.0`（semver 不允许纯数字主版本以外写法）。
 
 ## 能做什么
 
@@ -45,7 +47,7 @@
 | 无线 | 最多记 8 张网、最近优先，连不上换下一张、最多三轮 |
 | 输入法 | 中文 26 键打拼音（候选条一页 3 条），英文 26 键小写直落；密码、网址这类页不收汉字 |
 | 首页设备卡 | 名字下面一行四格：`当前槽位` / `数据分区` / `可用空间` / 电池。插着线时电池格带这一刻的功率（`100% / 充电中 · 7.9W`，充满也给），拔线只剩状态 |
-| 首页编排 | 31 条入口可拖进任意分类（分类自己建、自己改名、可折叠），「其他」也能挪，改动永不丢条目；分类名 / 条目名 / 首页大字都能改，搜索认新名字 |
+| 首页编排 | 31 条入口可拖进任意分组（分组自己建、自己改名、可折叠），「其他」也能挪，改动永不丢条目；分组名 / 条目名 / 首页大字都能改，搜索认新名字 |
 | 布局备份 | 整套摆法导出成 `layout-<时间戳>.json`（写 `/sdcard/Skyward/` 或自己挑目录），从任意 `layout-*.json` 导入 |
 | 文件传输 | 独立一页，开关说真话（没开 / 开着没人连 / 连着） |
 
@@ -55,7 +57,7 @@
 |---|---|
 | 一条命令 | `scripts/local_build.py` 跑完编译、取底包、补 HAL、打包、AVB、四项自检、算摘要 |
 | 两版品牌 | 同一棵树出品牌版与官方版，品牌常量是编译期环境变量，其余字节一致 |
-| CI | 推 `main` 只编译自检；打 `v*` 标签才出镜像、发 Release（两版 + `SHA256SUMS` + 版本说明） |
+| CI | 推 `main` 只编译自检；打 `V*`（或 `v*`）标签才出镜像、发 Release（两版 + `SHA256SUMS` + 版本说明） |
 | 可复现 | 同树同机重出逐字节相同，两次 CI 出的镜像摘要一致 |
 
 ## 下载与刷入
@@ -63,24 +65,26 @@
 到 [Releases](../../releases) 下最新的两个 `.img` 与 `SHA256SUMS`，校验后：
 
 ```sh
-adb shell getprop ro.boot.slot_suffix       # _a 就写 recovery_a，_b 就写 recovery_b
 adb reboot bootloader
-fastboot flash recovery_a skyward-OS4.0.8.0-XiaoMi17ProMax.img
+fastboot flash recovery_a skyward-V4-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V4-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
 - 需要已解锁 BL；只动 `recovery_<slot>`，`boot` / `init_boot` 不碰
 - 出问题刷回原厂 recovery 即可恢复
-- 不要用 recovery 里的「检查更新」：它会把 Skyward 官方镜像写回分区，本分支的定制会被覆盖
+- recovery 里的「检查更新」问的是**本仓库**的 `V*` Release，下的是本仓库的裸 `.img`，校验 SHA-256 后写两个槽（V4 起的改动，之前问的是上游）
 
 ## 校验
 
 Release 里的两个 `.img` 都是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-28ab463f75053981a709886ddb889c963646a0afe915e1e8dda039bd5536ea0d  skyward-OS4.0.8.0-XiaoMi17ProMax.img
-6950a2dfeaeee4284942847b9f080654219e57ae7694c054dff4eba58966a99d  skyward-OS4.0.8.0-XiaoMi17ProMax-official.img
+37ffe54005f3cdec4608dfe4db057debb890fa86334b3b79b3cd2c550533cbe8  skyward-V4-XiaoMi17ProMax.img
+1e4710c902e3ba80f2c7c6c2015f54db7ff6ca8adc0d4fb30803f54c898b5c82  skyward-V4-XiaoMi17ProMax-official.img
 ```
+
+V4 这一对是 CI 出的。本机自己出的那份摘要不同（工具链环境差异，功能一致），以 `out/SHA256SUMS` 为准。
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -92,7 +96,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-OS4.0.8.0-XiaoMi17ProMax.zip skyward-OS4.0.8.0-XiaoMi17ProMax.img
+zip -9 -j skyward-V4-XiaoMi17ProMax.zip skyward-V4-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -105,8 +109,8 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-OS4.0.8.0-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
-- 走 CI：推 `main` 只做编译自检；打 `v*` 标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
+- 产物：`out/skyward-V4-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
+- 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 出官方版（品牌常量是编译期 `option_env!`，必须先 `touch` 让库重编）：
 
@@ -121,7 +125,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver --offici
 
 | 目录 | 内容 |
 |---|---|
-| `crates/` | 23 个 workspace 成员：`skyward`（recovery 主程序）、`skyward-ui`（界面与输入法）、`skyward-pack`（打包器）、`skyward-install`（applier）、`skyward-bootimg`、`skyward-config` 与十几个系统层 |
+| `crates/` | 24 个 workspace 成员：`skyward`（recovery 主程序）、`skyward-ui`（界面与输入法）、`skyward-pack`（打包器）、`skyward-install`（applier）、`skyward-bootimg`、`skyward-config` 与十几个系统层 |
 | `devices/` | `popsicle.toml`（生产用）+ `nezha.toml` / `ishtar.toml`（`skyward-config` 的解析回归夹具） |
 | `resources/` | `fonts/`（MiSansVF、KirkMono、两种 emoji）、`popsicle/recovery-hal.zip`（原厂 ramdisk 缺的 HAL 层） |
 | `third_party/` | `aosp-pinyin`（Apache-2.0，词典构建时生成并嵌进二进制） |
