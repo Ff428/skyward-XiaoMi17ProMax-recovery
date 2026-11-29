@@ -216,7 +216,8 @@ jobs:
       - name: Take the release notes
         env:
           TAG: ${{ github.ref_name }}
-        run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"      - name: Sum the two images
+        run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"
+      - name: Sum the two images
         working-directory: images
         run: |
           # 发行版只放两个裸镜像。以前还各压了一份 zip，页面上于是出现四个
