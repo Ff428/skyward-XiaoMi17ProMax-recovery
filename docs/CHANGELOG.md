@@ -95,6 +95,13 @@ DNS，于是更新页、下载、联网检查全报错，看着像「没网」�
 **我们**的列目录本来就不建目录（上游那半个 bug 我们没有：我们的 `read_dir`
 失败只报「读不到」，从不 `create_dir_all`），所以只搬去重这一半。
 
+## 产物
+
+- 本机：`skyward-V5-XiaoMi17ProMax.img`，sha256 `661ebc9ebdeab1980ba3b4aa6aa9400d690d187d9eab95b497a553e8cbcf0ce1`，
+  内层 `system/bin/recovery` md5 `0d31dffc917aeaf2497fc73763035b72`（双槽已刷，真机点验过）。
+- CI：品牌 `bd0482b5f36735630eaec4b9922dec3ff036e68d676aec01e0dd28a031113ee2`，
+  官方 `45ca7f853529e1a679f80017bd4bdfc0127ceb8b60ce8fd9fa2f197449abdd4d`。
+
 ## 没搬的
 
 - 上游 `zip -6` 重打与 `工作/mkzip.sh`：我们发裸 `.img`，不走 zip。
