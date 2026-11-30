@@ -158,7 +158,10 @@ pub struct Layout {
 }
 
 /// Lay out the terminal page's screen between `top` and the keyboard.
-pub fn layout(t: &Theme, f: &Fonts, top: f32) -> Layout {
+/// `keys` says whether the on-screen keyboard is up: down, the screen runs
+/// on to the keys row, and the shell's size is taken with it up so the pty
+/// keeps its shape (2026-11-30).
+pub fn layout(t: &Theme, f: &Fonts, top: f32, keys: bool) -> Layout {
     let m = &t.m;
     let px = m.dp(TEXT_DP);
     // 候选条（42 dp）画在键盘上方那一条。它上面是 Esc/Tab/Ctrl 那一行，下面是
@@ -166,7 +169,8 @@ pub fn layout(t: &Theme, f: &Fonts, top: f32) -> Layout {
     // （2026-11-24 用户报「终端打中文会被遮挡」）。面板与键行的高度因此固定，
     // 不随输入法开关跳动，pty 的行列数也就一直是它。
     let bar = m.dp(widgets::PINYIN_BAR_DP) + m.dp(2.0);
-    let keys_top = m.h as f32 - widgets::keyboard_height(t) - m.dp(KEYS_GAP_DP + KEYS_H_DP) - bar;
+    let seat = if keys { widgets::keyboard_height(t) + bar } else { 0.0 };
+    let keys_top = m.h as f32 - seat - m.dp(KEYS_GAP_DP + KEYS_H_DP);
     let card = Rect::new(m.margin, top, m.w as f32 - m.margin * 2.0, keys_top - m.dp(KEYS_GAP_DP) - top);
     let pad = m.dp(PAD_DP);
     let cell = cell_width(f, px);

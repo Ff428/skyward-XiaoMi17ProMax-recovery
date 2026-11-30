@@ -493,9 +493,10 @@ pub enum Action {
     TermKey(TermKey),
     /// Empty the search field.
     ClearSearch,
-    /// 搜索页把键盘摆出来（点了搜索框），或者收回去（按了键盘上的「搜索」）。
-    /// 收起来整页让给列表，手指滚得动（2026-11-30）。
-    SearchKeys(bool),
+    /// 搜索页、终端页把键盘摆出来（点了输入区），或者收回去（按了键盘上的
+    /// 「搜索」/「回车」，或手指上下划了一把）。收起来整页让给内容，手指
+    /// 滚得动（2026-11-30）。
+    Keys(bool),
     /// Leave the search, by the round button beside its field.
     CloseSearch,
     /// Open the file manager's entry at this place in the folder: a folder

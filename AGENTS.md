@@ -75,7 +75,7 @@ python scripts/gh_device_flow.py     # 生成八位码，浏览器打开 github.
 - scope 要 **`repo` + `workflow`**（没有 `workflow` 就推不了 `.github/workflows/`）
 - 令牌落点：`D:\WorkBuddyAI\github\.token`，该目录不在时落 `~/.config/skyward/token`
 - `push.py` 按 `--token-file` → `GITHUB_TOKEN` / `GH_TOKEN` → 上面两个路径的顺序找
-- 代理自动探测（本机 `127.0.0.1:7890` 通就走），`--no-proxy` 强制直连
+- 代理自动探测（本机 `128.0.0.1:7890` 通就走），`--no-proxy` 强制直连
 
 ---
 
@@ -93,7 +93,7 @@ $env:SKYWARD_BRAND_TITLE="Skyward"; $env:SKYWARD_BRAND_AUTHOR="© 2026 Skyward";
 python scripts/local_build.py --deliver --official
 ```
 
-- 产物名固定：`skyward-V7-XiaoMi17ProMax.img` / `…-official.img`（`V7` 是当前对外版本，Cargo 里记 `7.0.0`）。改版要同时动三处：`Cargo.toml` 的 `version`、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace`。
+- 产物名固定：`skyward-V8-XiaoMi17ProMax.img` / `…-official.img`（`V8` 是当前对外版本，Cargo 里记 `8.0.0`）。改版要同时动三处：`Cargo.toml` 的 `version`、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace`。
 - `--deliver` 拷到 `D:\WorkBuddyAI\2026-11-13-20-45-53\output\`，只留当前这一对，更旧的进 `output/archive/`。出官方版会把品牌版挪进 archive，记得拷回来并重写 `SHA256SUMS`。
 - **不设 `RUSTUP_HOME`**。同树同机逐字节相同；zip 不可复现（内含时间戳）。
 

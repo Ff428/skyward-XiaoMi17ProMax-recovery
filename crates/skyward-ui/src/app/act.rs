@@ -20,7 +20,7 @@ impl App {
                         self.top_mut().1 = rest;
                     }
                     // 首页搜索条飘上来是来打字的：键盘跟着一起上来（2026-11-30）。
-                    self.state.search_keys = true;
+                    self.state.keys_up = true;
                     self.start_morph(true, now);
                     self.push(s);
                 } else {
@@ -731,10 +731,15 @@ impl App {
                 self.edits += 1;
                 self.refresh();
             }
-            // 搜索页的键盘：点框摆出来，按「搜索」收回去。收起来整页让给
-            // 列表，手指才滚得动（2026-11-30 用户报文件搜索页键盘不退）。
-            Action::SearchKeys(up) if self.screen() == Screen::Search && self.state.search_keys != up => {
-                self.state.search_keys = up;
+            // 搜索页与终端页的键盘：点输入区摆出来，按「搜索」/「回车」收回去。
+            // 收起来整页让给内容，手指才滚得动（2026-11-30 用户要求）。
+            Action::Keys(up)
+                if matches!(
+                    self.screen(),
+                    Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch
+                ) && self.state.keys_up != up =>
+            {
+                self.state.keys_up = up;
                 // 键盘画在页面坐标里，页面滚着摆出来就会错位：先在顶上站住
                 // （2026-11-30）。
                 if up {
@@ -743,7 +748,7 @@ impl App {
                 self.edits += 1;
                 self.refresh();
             }
-            Action::SearchKeys(_) => {}
+            Action::Keys(_) => {}
             Action::OpenEntry(i) => {
                 let entry = self.state.files.entry(i).clone();
                 match entry.kind {
@@ -1227,10 +1232,18 @@ impl App {
                 // 首页标题）的输入框也发这个动作，键盘本来就指着它，这里什么都不
                 // 用做：原来直接 expect，点一下输入框就把整个恢复界面停掉了
                 // （2026-11-28 的闪退就是这么来的）。
+                // 点输入框就把它叫出来：添加网络进来时键盘收着，点哪一格才弹
+                // （2026-11-30 用户要求）。
+                if matches!(self.screen(), Screen::WlanAdd) && !self.state.keys_up {
+                    self.state.keys_up = true;
+                    self.top_mut().1 = 0.0;
+                }
                 if let Some(a) = self.state.adding.as_mut()
                     && a.field != field
                 {
                     a.field = field;
+                    self.refresh();
+                } else if matches!(self.screen(), Screen::WlanAdd) {
                     self.refresh();
                 }
             }
@@ -1384,7 +1397,7 @@ impl App {
                 self.state.search.clear();
                 // 从文件管理进来是来挑文件的：先看列表、先能滚，键盘点框才出来
                 // （2026-11-30）。
-                self.state.search_keys = false;
+                self.state.keys_up = false;
                 return self.act(Action::Open(Screen::Search), now);
             }
             Action::SearchApps | Action::SearchModules => {
@@ -1394,7 +1407,7 @@ impl App {
                     crate::app::SearchScope::Modules
                 };
                 self.state.search.clear();
-                self.state.search_keys = false;
+                self.state.keys_up = false;
                 return self.act(Action::Open(Screen::Search), now);
             }
             Action::ModulePage(by) => {
@@ -1922,8 +1935,8 @@ impl App {
                 // 键盘上的「搜索」就是搜索完了：列表本来就边打边筛，这一下把
                 // 键盘收回去，整屏让给结果，手指才滚得动（2026-11-30）。键盘
                 // 已经收着时（此时回车到不了）照旧开第一条。
-                Screen::Search if self.state.search_keys => {
-                    self.state.search_keys = false;
+                Screen::Search if self.state.keys_up => {
+                    self.state.keys_up = false;
                     self.refresh();
                     return Vec::new();
                 }
@@ -2510,7 +2523,7 @@ mod tests {
         // 键盘上的「搜索」把键盘收起来：列表本来就边打边筛，这一下整屏让给
         // 结果（2026-11-30）。
         tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert!(!app.state.search_keys, "「搜索」收起键盘");
+        assert!(!app.state.keys_up, "「搜索」收起键盘");
         assert_eq!(app.screen(), Screen::Search, "还在这一页，结果就在下面");
         let first = app
             .frame(&f, &i)
@@ -2533,7 +2546,7 @@ mod tests {
         let mut app = in_sdcard(&f, &i);
         app.state.search_scope = crate::app::SearchScope::Files;
         app.act(Action::SearchFiles, 0);
-        assert!(!app.state.search_keys, "从文件管理进来不带键盘");
+        assert!(!app.state.keys_up, "从文件管理进来不带键盘");
         let entries: Vec<FileRow> = (0..40).map(|k| entry(&format!("file{k:02}.txt"), FileKind::File)).collect();
         app.set_files("/sdcard".into(), Ok(entries), LISTED);
         app.frame(&f, &i);
@@ -2551,11 +2564,11 @@ mod tests {
         app.touch(Touch::Move(600.0, 2300.0), &f, 600);
         app.touch(Touch::Up, &f, 700);
         assert_eq!(app.top().1, 0.0, "滑回顶上看搜索框");
-        tap(&mut app, &f, &i, Action::SearchKeys(true));
-        assert!(app.state.search_keys, "点框叫出键盘");
+        tap(&mut app, &f, &i, Action::Keys(true));
+        assert!(app.state.keys_up, "点框叫出键盘");
         assert!(app.frame(&f, &i).no_scroll, "键盘摆着时页面不跟着手指滚");
         tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert!(!app.state.search_keys, "「搜索」收回去");
+        assert!(!app.state.keys_up, "「搜索」收回去");
         assert!(!app.frame(&f, &i).no_scroll, "收起来又能滚");
     }
 

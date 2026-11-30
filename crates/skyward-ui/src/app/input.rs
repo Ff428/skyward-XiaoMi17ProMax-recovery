@@ -518,8 +518,26 @@ impl App {
                             fx.extend(self.act(action, now));
                             Drag::Pager
                         }
-                        // 这一页带着键盘：上下滑不滚页面，手指只打字（2026-11-24）。
-                        _ if dy.abs() > slop && self.frame.as_ref().is_some_and(|fr| fr.no_scroll) => Drag::Held,
+                        // 这一页带着键盘：上下划一把先把键盘收回去，这一下就
+                        // 接着滚（2026-11-30 用户：「划动屏幕，键盘要收回去」）。
+                        // 收不起来（键盘常驻的输入页）就照旧不动。
+                        _ if dy.abs() > slop && self.frame.as_ref().is_some_and(|fr| fr.no_scroll) => {
+                            if !self.drop_keys() {
+                                Drag::Held
+                            } else {
+                                let history =
+                                    self.frame.as_ref().and_then(|fr| fr.scrollback).filter(|(r, _)| r.contains(x0, y0 + scroll));
+                                match history {
+                                    Some((_, pitch)) => self.scroll_history(y0, y, 0.0, pitch),
+                                    None => {
+                                        if !self.catch(now) {
+                                            self.drag_by(y0 - y);
+                                        }
+                                        Drag::Scroll { last: y }
+                                    }
+                                }
+                            }
+                        }
                         _ if dy.abs() > slop => {
                             let history = self.frame.as_ref().and_then(|fr| fr.scrollback).filter(|(r, _)| r.contains(x0, y0 + scroll));
                             if let Some((_, pitch)) = history {
@@ -748,6 +766,19 @@ impl App {
 
     /// No touchscreen answers: the keys work the pages, their light shown
     /// from now on.
+    /// 手指上下划一把时把键盘收回去：搜索页与终端页收了才滚得动
+    /// （2026-11-30 用户：「划动屏幕，键盘要收回去」）。返回真表示收下了，
+    /// 假表示这一页的键盘收不起来（改名、密码这些页）或本来就没摆着。
+    fn drop_keys(&mut self) -> bool {
+        if !self.state.keys_up || !self.frame.as_ref().is_some_and(|fr| fr.no_scroll) {
+            return false;
+        }
+        self.state.keys_up = false;
+        self.edits += 1;
+        self.refresh();
+        true
+    }
+
     pub fn touchscreen_missing(&mut self) {
         self.keys = true;
         self.dirty = true;

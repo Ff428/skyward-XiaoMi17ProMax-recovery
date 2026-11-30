@@ -490,7 +490,9 @@ const GLASS_HERO: Hero = Hero {
 const DUSK_HERO: Hero = Hero {
     glow: &glow::DUSK,
     version: Rgba::rgb(232, 236, 246).with_alpha(153),
-    card: Rgba::rgb(38, 46, 66).with_alpha(150),
+    // 卡片底调实了一档：150（≈59%）在默认那张亮壁纸上几乎看不见卡边界，
+    // 副标题的灰字也跟着糊（2026-11-30 用户报的第 1 项）。
+    card: Rgba::rgb(38, 46, 66).with_alpha(232),
     title: Rgba::rgb(232, 236, 246),
     value: Rgba::rgb(152, 162, 190),
     chevron: Rgba::rgb(112, 124, 156),

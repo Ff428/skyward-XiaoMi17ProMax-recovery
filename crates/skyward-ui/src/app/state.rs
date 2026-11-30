@@ -527,10 +527,11 @@ pub struct State {
     pub search: String,
     /// 搜索页在找什么：功能，还是应用、模块列表里的条目。
     pub search_scope: SearchScope,
-    /// 搜索页的键盘摆着没有：点搜索框摆出来，按键盘上的「搜索」收回去。
-    /// 收起来时整页都是列表，手指滚得动（2026-11-30 用户报：文件搜索页
-    /// 键盘一直占着下半屏，文件滚不上去）。
-    pub search_keys: bool,
+    /// 搜索页与终端页的键盘摆着没有：点输入区摆出来，按键盘上的「搜索」
+    /// /「回车」收回去，手指上下划一把也收回去。收起来时整页都让给内容，
+    /// 手指滚得动（2026-11-30 用户报：文件搜索页键盘一直占着下半屏；
+    /// 后来说「划动屏幕，键盘要收回去」「搜索界面和终端都这样呼出键盘」）。
+    pub keys_up: bool,
     /// The on-screen keyboard's layer.
     pub layer: Layer,
     /// 拼音输入的状态，键盘上方那条读它。
@@ -895,7 +896,7 @@ impl Default for State {
             search: String::new(),
             search_scope: SearchScope::Features,
             // 默认摆着：从首页搜索条飘进来就是来打字的。
-            search_keys: true,
+            keys_up: true,
             layer: Layer::Letters,
             pinyin: Pinyin::default(),
             record: Record::default(),

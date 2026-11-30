@@ -6,11 +6,14 @@ use super::*;
 use crate::icons::{self, Icon};
 
 /// 这一页带着键盘：手指只打字、只左右翻候选，页面不跟着上下滚。
-/// 搜索页的键盘是能收起来的：收起来就是整页列表，滚得动（2026-11-30）。
-fn keys_up(screen: Screen, search_keys: bool) -> bool {
+/// 搜索页与终端页的键盘是能收起来的：收起来就是整页内容，滚得动；
+/// 手指上下划一把也收回去（2026-11-30）。
+fn keys_up(screen: Screen, keys: bool) -> bool {
     match screen {
-        Screen::Search => search_keys,
-        Screen::Terminal | Screen::Editor | Screen::WlanPassword | Screen::WlanAdd | Screen::Decrypt => true,
+        // 搜索、终端、添加网络、网络下载：点输入区才叫键盘，划一把收回去
+        // （2026-11-30 用户要求，这四个页同一套）。
+        Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch => keys,
+        Screen::Editor | Screen::WlanPassword | Screen::Decrypt => true,
         _ => false,
     }
 }
@@ -49,7 +52,7 @@ impl App {
         if self.frame.is_some() && !self.stale.is_empty() {
             let t = self.theme();
             let screen = self.screen();
-            let keys = self.state.search_keys;
+            let keys = self.state.keys_up;
             for rows in std::mem::take(&mut self.stale) {
                 let band = Band { rows, cols: (0, self.cols) };
                 let cx = Ctx { t: &t, f, info, state: &self.state, term: self.term.as_ref(), band: Some(band) };
@@ -72,7 +75,7 @@ impl App {
             let mut frame = pages::render(screen, &cx);
             // 带着键盘的页面：手指只用来打字与左右翻候选，页面不跟着上下滚
             // （2026-11-24 用户按录屏提的）。
-            frame.no_scroll = keys_up(screen, self.state.search_keys);
+            frame.no_scroll = keys_up(screen, self.state.keys_up);
             // A page drawn in part across holds its rows whole, the columns
             // of them drawn on as they are needed.
             self.cols = frame.canvas.cols().end;

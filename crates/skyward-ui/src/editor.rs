@@ -323,7 +323,7 @@ impl Editor {
 /// saying where the file is, which stands as a page's first section does.
 pub fn layout(t: &Theme, f: &Fonts) -> Layout {
     let m = &t.m;
-    term::layout(t, f, m.content_top - m.section_label_top + m.dp(2.0) + m.section_block)
+    term::layout(t, f, m.content_top - m.section_label_top + m.dp(2.0) + m.section_block, true)
 }
 
 /// Draw where the file is as the caption over the card: a path too long

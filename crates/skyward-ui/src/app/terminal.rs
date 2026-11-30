@@ -17,7 +17,8 @@ impl App {
     /// How many rows and columns the terminal's screen holds.
     pub fn term_size(&self, f: &Fonts) -> (u16, u16) {
         let t = self.theme();
-        let l = term::layout(&t, f, t.m.content_top);
+        // 行列数按键盘摆着算：收起来只是露出更多空处，pty 的形状不跟着变。
+        let l = term::layout(&t, f, t.m.content_top, true);
         (l.rows, l.cols)
     }
 

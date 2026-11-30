@@ -714,7 +714,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
     // 单独放在首页的条目（最上面那一块）。点小标题把拎着的那条放上来。
     {
         let before = y;
-        y = widgets::section(&mut c, t, f, y, l.pick(["单独放在首页", "單獨放在首頁", "Loose on Home"]));
+        y = widgets::section_bar(&mut c, t, f, y, l.pick(["单独放在首页", "單獨放在首頁", "Loose on Home"]));
         out.push(Hit {
             rect: Rect::new(m.margin, before, m.w as f32 - m.margin * 2.0, m.section_block),
             action: Action::HomeToTop,
@@ -774,7 +774,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
         } else {
             format!("{} · {count}", section.name)
         };
-        y = widgets::section(&mut c, t, f, before, &label) - dy;
+        y = widgets::section_bar(&mut c, t, f, before, &label) - dy;
         out.push(Hit {
             rect: Rect::new(m.margin, before, m.w as f32 - m.margin * 2.0 - m.dp(56.0), m.section_block),
             action: match pick {
@@ -923,7 +923,7 @@ fn order_rest_block(
     } else {
         s.home_rest_name.clone()
     };
-    y = widgets::section(c, t, f, y, &format!("{rest_name} · {}", rest.len()));
+    y = widgets::section_bar(c, t, f, y, &format!("{rest_name} · {}", rest.len()));
     let d = m.dp(30.0);
     let step = m.dp(38.0);
     out.push(Hit {
@@ -3342,7 +3342,7 @@ pub fn search(cx: &Ctx) -> Frame {
     };
     // 键盘摆着才占下半屏：点搜索框叫出来，按键盘上的「搜索」收回去；收起来
     // 整页都是列表，手指滚得动（2026-11-30 用户报文件搜索页键盘一直占着）。
-    let keys = s.search_keys;
+    let keys = s.keys_up;
     let top = at.y + at.h + m.dp(12.0);
     let kb_top = m.h as f32 - widgets::keyboard_height(t);
     // 找什么由进来的地方说：整机的功能，或者某一页里的应用、模块。
@@ -3437,7 +3437,7 @@ pub fn search(cx: &Ctx) -> Frame {
     widgets::cancel_button(&mut c, t, cancel);
     out.push(Hit { rect: cancel, action: Action::CloseSearch });
     // 点一下搜索框就把键盘叫出来：键盘收着时，它是这一页唯一的入口。
-    out.push(Hit { rect: field.field, action: Action::SearchKeys(true) });
+    out.push(Hit { rect: field.field, action: Action::Keys(true) });
     let mut list_top = top;
     if tip.is_none() && query.is_empty() && s.search_scope != SearchScope::Features {
         let how = match (s.search_scope, &s.apps, &s.modules) {
@@ -4399,7 +4399,13 @@ pub fn fetch(cx: &Ctx) -> Frame {
         true => l.pick(["停止下载", "停止下載", "Stop"]),
         false => l.pick(["开始下载", "開始下載", "Download"]),
     };
-    keyboard_hits(&mut c, t, f, s, enter, false, &mut out);
+    // 键盘收着时先给整页：点网址框才叫出来，手指上下划一把收回去；键盘上的
+    // 「开始下载」只管下载（2026-11-30 用户要求）。
+    if s.keys_up {
+        keyboard_hits(&mut c, t, f, s, enter, false, &mut out);
+    } else {
+        out.push(Hit { rect: field.field, action: Action::Keys(true) });
+    }
     if let Some(rect) = field.clear {
         out.push(Hit { rect, action: Action::ClearSearch });
     }
@@ -6979,7 +6985,11 @@ pub fn wlan_add(cx: &Ctx) -> Frame {
         out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword)]));
     }
     // 只有「名称」那一格收汉字；密码格不按拼音打，但按了「中/英」照样能切中文键盘。
-    keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), a.field == Field::Name, &mut out);
+    // 键盘收着时不画：点哪一格才叫出来，手指上下划一把又收回去，键盘上的
+    // 「连接」只管连接（2026-11-30 用户要求）。保护类型的选择列表打开时也让开。
+    if s.keys_up && !a.choosing {
+        keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), a.field == Field::Name, &mut out);
+    }
     if !a.choosing {
         return Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(ADD_NETWORK), top) };
     }
@@ -7717,18 +7727,29 @@ pub fn file_job(cx: &Ctx) -> Frame {
 }
 
 /// A shell on a terminal: the screen it writes, the keys a phone keyboard
-/// lacks, and the keyboard, every key of which goes to the shell.
+/// lacks, and the keyboard, every key of which goes to the shell. The
+/// keyboard is called up by touching the screen and put away by a swipe,
+/// as on the search page (2026-11-30).
 pub fn terminal(cx: &Ctx) -> Frame {
     let (t, f, s) = (cx.t, cx.f, cx.state);
     let mut c = page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
-    keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), false, &mut out);
-    let l = term::layout(t, f, top);
+    // 键盘不再一直摆着：进来先给整屏输出，点一下屏幕才叫出来，手指上下划
+    // 一把又收回去（2026-11-30 用户要求，与搜索页同一套）。
+    let keys = s.keys_up;
+    if keys {
+        keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), false, &mut out);
+    }
+    let l = term::layout(t, f, top, keys);
     term::draw(&mut c, t, f, &l, cx.term);
     let held = cx.term.is_some_and(|term| term.ctrl);
-    let keys = term::keys(&mut c, t, f, &l, &term::TERM_KEYS, held);
-    out.extend(keys.into_iter().map(|(rect, key)| Hit { rect, action: Action::TermKey(key) }));
+    let row = term::keys(&mut c, t, f, &l, &term::TERM_KEYS, held);
+    out.extend(row.into_iter().map(|(rect, key)| Hit { rect, action: Action::TermKey(key) }));
+    // 收起键盘时，点屏幕任意处把它叫回来：这一页没有输入框，屏幕就是输入框。
+    if !keys {
+        out.push(Hit { rect: l.card, action: Action::Keys(true) });
+    }
     Frame { scrollback: Some((l.card, l.pitch)), ..Frame::new(t, c, out, s.lang.pick(TERMINAL), top) }
 }
 
