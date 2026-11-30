@@ -1686,16 +1686,19 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             let d = arrow_d(t);
             arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
         }
+        // 有副标题的行，右边的值跟标题那一行对齐：以前一律按整行垂直居中，
+        // 副标题换到两行时第二行正好压在值上（2026-11-30 真机，录屏页
+        // 「600×1304 · 每分钟约 28 MB」撞上右边的「标准 600×1304」）。
         Trail::Value(s) => {
             let d = arrow_d(t);
             let left = right - m.inner - d;
-            arrow_button(c, t, left + d / 2.0, cy, d);
+            arrow_button(c, t, left + d / 2.0, title_cy, d);
             let w = c.text_width(&f.value, s, m.sub_px);
-            c.text_vc(&f.value, s, left - m.value_gap - w, cy, m.sub_px, tone.value, None);
+            c.text_vc(&f.value, s, left - m.value_gap - w, title_cy, m.sub_px, tone.value, None);
         }
         Trail::Text(s) => {
             let w = c.text_width(&f.value, s, m.sub_px);
-            c.text_vc(&f.value, s, right - m.inner - w, cy, m.sub_px, tone.value, None);
+            c.text_vc(&f.value, s, right - m.inner - w, title_cy, m.sub_px, tone.value, None);
         }
         Trail::Switch(on) => switch(c, t, right - m.inner, cy, on),
         Trail::Badge(s) => {
@@ -1720,9 +1723,9 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         }
         Trail::Choice(s) => {
             let arrows = right - m.dp(UPDOWN_RIGHT);
-            updown(c, t, arrows, cy, tone.updown);
+            updown(c, t, arrows, title_cy, tone.updown);
             let w = c.text_width(&f.value, s, m.sub_px);
-            c.text_vc(&f.value, s, arrows - m.dp(UPDOWN_W + UPDOWN_VALUE_GAP) - w, cy, m.sub_px, tone.value, None);
+            c.text_vc(&f.value, s, arrows - m.dp(UPDOWN_W + UPDOWN_VALUE_GAP) - w, title_cy, m.sub_px, tone.value, None);
         }
     }
 }

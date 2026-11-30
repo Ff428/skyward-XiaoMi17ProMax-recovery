@@ -184,16 +184,12 @@ pub fn record(cx: &Ctx) -> Frame {
     let panel = (t.m.w, t.m.h);
     let scale_names = [l.pick(["原画", "原畫", "Full"]), l.pick(["高清", "高清", "Sharp"]), l.pick(["标准", "標準", "Std"]), l.pick(["流畅", "流暢", "Smooth"])];
     let quality_names = [l.pick(["高", "高", "High"]), l.pick(["中", "中", "Mid"]), l.pick(["低", "低", "Low"])];
-    let sizes: Vec<String> = (0..crate::record::SCALES.len())
-        .map(|k| {
-            let z = crate::record::Settings::of(panel, k, s.record.quality, s.record.fps);
-            format!("{}×{}", z.width, z.height)
-        })
-        .collect();
     let chosen = crate::record::Settings::of(panel, s.record.scale, s.record.quality, s.record.fps);
     let per_minute = chosen.per_frame() as f64 * chosen.fps as f64 * 60.0 / 1e6;
+    // 右边只写档位名，尺寸与码率在副标题里 —— 以前两边都把「600×1304」写了一遍，
+    // 副标题换到两行时还和右边的值撞在一起（2026-11-30 真机）。
     let values = [
-        format!("{} {}", scale_names[s.record.scale.min(3)], sizes[s.record.scale.min(3)]),
+        scale_names[s.record.scale.min(3)].to_string(),
         quality_names[s.record.quality.min(2)].to_string(),
         format!("{:.0} fps", crate::record::RATES[s.record.fps.min(3)]),
     ];
@@ -3356,7 +3352,9 @@ pub fn search(cx: &Ctx) -> Frame {
     // 空表放在外面：行借的是它们里面的字符串，得比 rows 活得久。
     let no_apps: Vec<crate::app::dataapp::DataApp> = Vec::new();
     // 行借的是它里面的字，得比 rows 活得久；只在没找到东西那一支里赋值。
-    let nothing_found: String;
+    let mut nothing_found = String::new();
+    // 空查询时那一句提示，攒在这里、等 rows 填完再统一画（占一行，列表接着往下排）。
+    let mut tip: Option<String> = None;
     let no_modules: Vec<crate::app::ModuleRow> = Vec::new();
     let no_files: Vec<crate::app::FileRow> = Vec::new();
     // 每行的大小得比 rows 活得久：先算好，再让行借它。
@@ -3414,29 +3412,27 @@ pub fn search(cx: &Ctx) -> Frame {
         }
         SearchScope::Features => {
             if query.is_empty() {
-                let how = l.pick([
+                tip = Some(l.pick([
                     "输入功能或分区名称，支持拼音全拼和首字母，例如输入 bf 可找到「备份」。",
                     "輸入功能或分割區名稱，支援英文和漢語拼音的全拼與首字母，例如輸入 bf 可找到「備份」。",
                     "Type the name of a feature or partition, such as backup to find Backup.",
-                ]);
-                widgets::footnote(&mut c, t, f, top, how);
+                ]).to_string());
             } else {
                 let found = search::find_on(&s.search, l, &s.entry_names, |screen| s.offers(screen));
-                if found.is_empty() {
-                    let typed = s.search.trim();
-                    nothing_found = tr!(l, "未找到\"{typed}\"", "找不到「{typed}」", "Nothing found for “{typed}”");
-                    rows.push(Row::new(&nothing_found).trail(Trail::None));
-                } else {
-                    for e in &found {
-                        rows.push(Row::new(l.pick(e.title)).subtitle(l.pick(e.place)));
-                        acts.push(Action::Open(e.screen));
-                    }
+                // 一条都没找到时不在这里说话：下面统一给一句「未找到」，几个范围
+                // 共用一段字，也省得多借一次 `nothing_found`。
+                for e in &found {
+                    rows.push(Row::new(l.pick(e.title)).subtitle(l.pick(e.place)));
+                    acts.push(Action::Open(e.screen));
                 }
             }
         }
     }
-    // 没输入时先说一句这页有多少东西可找。
-    if query.is_empty() && s.search_scope != SearchScope::Features {
+    // 没输入时先说一句这页有多少东西可找；这句占一行，下面的列表要接着它画 ——
+    // 以前 `footnote` 的返回值被丢掉，提示和第一行列表画在同一个 y 上，字叠字
+    // （2026-11-30 真机，文件搜索页的「输入名称筛选」压在 vendor_dlkm 上）。
+    let mut list_top = top;
+    if tip.is_none() && query.is_empty() && s.search_scope != SearchScope::Features {
         let how = match (s.search_scope, &s.apps, &s.modules) {
             (SearchScope::Apps, Some(Ok(list)), _) => {
                 let n = list.len();
@@ -3448,10 +3444,19 @@ pub fn search(cx: &Ctx) -> Frame {
             }
             _ => l.pick(["输入名称筛选", "輸入名稱篩選", "Type a name to narrow it"]).to_string(),
         };
-        widgets::footnote(&mut c, t, f, top, &how);
+        tip = Some(how);
+    }
+    if let Some(how) = &tip {
+        list_top = widgets::footnote(&mut c, t, f, list_top, how);
+    }
+    // 找过一圈什么都没有：说一句，不然整页只剩键盘，看不出是没找到还是坏了。
+    if rows.is_empty() && !query.is_empty() {
+        let typed = s.search.trim();
+        nothing_found = tr!(l, "未找到\"{typed}\"", "找不到「{typed}」", "Nothing found for “{typed}”");
+        rows.push(Row::new(&nothing_found).trail(Trail::None));
     }
     if !rows.is_empty() {
-        let list = widgets::list(&mut c, t, f, top, &rows);
+        let list = widgets::list(&mut c, t, f, list_top, &rows);
         // 键盘（和中文时压在它上面的候选条）盖住的地方不接点击：候选条就在
         // 最后那一行上面，谁的命中排在后面谁赢，不如干脆让行让开（2026-11-23
         // 真机：点候选「备份」把底下的模块页打开了）。
