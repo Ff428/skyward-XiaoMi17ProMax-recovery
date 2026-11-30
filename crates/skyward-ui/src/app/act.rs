@@ -1935,11 +1935,9 @@ impl App {
                 // 键盘上的「搜索」就是搜索完了：列表本来就边打边筛，这一下把
                 // 键盘收回去，整屏让给结果，手指才滚得动（2026-11-30）。键盘
                 // 已经收着时（此时回车到不了）照旧开第一条。
-                Screen::Search if self.state.keys_up => {
-                    self.state.keys_up = false;
-                    self.refresh();
-                    return Vec::new();
-                }
+                // 「搜索」键不收键盘：用户 2026-11-30 明确要「不要点击搜索回收
+                // 键盘动作」。收键盘只走两条路 —— 手指上下划、点屏幕上没有控件
+                // 的地方。回车恢复原来的意思：打开第一条结果。
                 Screen::Search => match self.state.search_scope {
                     crate::app::SearchScope::Features => {
                         if let Some(first) = search::find_on(&self.state.search, l, &self.state.entry_names, |screen| self.state.offers(screen)).first() {
@@ -2520,20 +2518,11 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearSearch);
         assert_eq!(app.state.search, "");
         type_text(&mut app, &f, &i, "xpsj");
-        // 键盘上的「搜索」把键盘收起来：列表本来就边打边筛，这一下整屏让给
-        // 结果（2026-11-30）。
+        // 键盘上的「搜索」不再收键盘（2026-11-30 用户要求），回车回到原来的
+        // 意思：打开第一条结果。
         tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert!(!app.state.keys_up, "「搜索」收起键盘");
-        assert_eq!(app.screen(), Screen::Search, "还在这一页，结果就在下面");
-        let first = app
-            .frame(&f, &i)
-            .hits
-            .iter()
-            .map(|h| h.action)
-            .find(|a| matches!(a, Action::Open(_)))
-            .expect("有一条结果是「息屏」");
-        tap(&mut app, &f, &i, first);
-        assert_eq!(app.screen(), Screen::ScreenOff, "点第一行进那一页");
+        assert!(app.state.keys_up, "「搜索」不收键盘");
+        assert_eq!(app.screen(), Screen::ScreenOff, "回车打开第一条结果");
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::Search);
     }
@@ -2567,8 +2556,30 @@ mod tests {
         tap(&mut app, &f, &i, Action::Keys(true));
         assert!(app.state.keys_up, "点框叫出键盘");
         assert!(app.frame(&f, &i).no_scroll, "键盘摆着时页面不跟着手指滚");
-        tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert!(!app.state.keys_up, "「搜索」收回去");
+        // 收键盘：手指上下划一把，或点屏幕上没有控件的地方（2026-11-30）。
+        tap(&mut app, &f, &i, Action::Keys(false));
+        assert!(!app.state.keys_up, "收回去");
+        assert!(!app.frame(&f, &i).no_scroll, "收起来又能滚");
+    }
+
+    /// 打开键盘后，点屏幕上没有控件的地方也把键盘收回去（2026-11-30 用户：
+    /// 「点击屏幕任意位置，也会回收键盘」）。
+    #[test]
+    fn tapping_empty_space_puts_the_search_keyboard_away() {
+        let (f, i) = (fonts(), info());
+        let mut app = in_sdcard(&f, &i);
+        app.state.search_scope = crate::app::SearchScope::Files;
+        app.act(Action::SearchFiles, 0);
+        let entries: Vec<FileRow> = (0..3).map(|k| entry(&format!("file{k}.txt"), FileKind::File)).collect();
+        app.set_files("/sdcard".into(), Ok(entries), LISTED);
+        app.frame(&f, &i);
+        tap(&mut app, &f, &i, Action::Keys(true));
+        assert!(app.state.keys_up, "点框叫出键盘");
+        let last = app.frame(&f, &i).hits.iter().filter(|h| !matches!(h.action, Action::Type(_))).map(|h| h.rect.y + h.rect.h).fold(0.0_f32, f32::max);
+        let y = (last + 120.0).min(H as f32 - 40.0);
+        app.touch(Touch::Down(600.0, y), &f, 900);
+        app.touch(Touch::Up, &f, 1000);
+        assert!(!app.state.keys_up, "点空白收键盘");
         assert!(!app.frame(&f, &i).no_scroll, "收起来又能滚");
     }
 

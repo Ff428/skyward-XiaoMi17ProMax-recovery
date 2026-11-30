@@ -448,6 +448,15 @@ impl App {
                         .map(|h| (h.action, h.rect))
                 };
                 let action = hit.map(|h| h.0);
+                // 键盘摆着时，点屏幕上没有控件的地方就把键盘收回去（边上那一下
+                // 留给返回手势）。用户 2026-11-30：上下滑动和点击屏幕任意位置，
+                // 都会回收键盘。
+                if action.is_none() && at_edge.is_none() && self.drop_keys() {
+                    // 收了键盘这一下还能接着滚：手指往下拖就走滚动，只是点一下
+                    // 就只是把键盘收走。
+                    self.drag = Drag::Scroll { last: y };
+                    return fx;
+                }
                 // 翻页键上的点击：把坐标记下来，日志里能看出点的是哪一个。
                 if let Some(a) = action {
                     match a {
@@ -521,7 +530,10 @@ impl App {
                         // 这一页带着键盘：上下划一把先把键盘收回去，这一下就
                         // 接着滚（2026-11-30 用户：「划动屏幕，键盘要收回去」）。
                         // 收不起来（键盘常驻的输入页）就照旧不动。
-                        _ if dy.abs() > slop && self.frame.as_ref().is_some_and(|fr| fr.no_scroll) => {
+                        _ if dy.abs() > slop
+                            && self.state.keys_up
+                            && self.frame.as_ref().is_some_and(|fr| fr.no_scroll) =>
+                        {
                             if !self.drop_keys() {
                                 Drag::Held
                             } else {

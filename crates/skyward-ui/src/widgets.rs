@@ -1355,10 +1355,16 @@ pub fn section_bar(c: &mut Canvas, t: &Theme, f: &Fonts, prev_bottom: f32, label
     let m = &t.m;
     let top = prev_bottom + m.dp(5.0);
     let h = m.section_block - m.dp(10.0);
-    // 底条压在卡片色上再暗一档：亮壁纸上、以及卡片色被调得很淡的主题下都
-    // 看得见，四枚圆钮也就不再裸在图上（2026-11-30 用户报的第 2 项）。
-    let tone = crate::color::over(Rgba::rgb(0, 0, 0).with_alpha(56), t.pal.card);
-    c.fill_round_rect(m.margin, top, m.w as f32 - m.margin * 2.0, h, m.card_radius * 0.7, tone);
+    // 半透明的暗条：透出壁纸，只把这一行的底压暗一点，四枚圆钮不再裸在图上
+    // （2026-11-30 用户要「透明版」，不要实色）。
+    c.fill_round_rect(
+        m.margin,
+        top,
+        m.w as f32 - m.margin * 2.0,
+        h,
+        m.card_radius * 0.7,
+        Rgba::rgb(0, 0, 0).with_alpha(56),
+    );
     let ink_top = top + (h - m.label_px) * 0.5;
     c.text_top(&f.label, label, m.margin + m.inner, ink_top, m.label_px, t.pal.section, None);
     prev_bottom + m.section_block

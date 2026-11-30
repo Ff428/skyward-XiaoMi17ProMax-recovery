@@ -6,12 +6,12 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.6.0.XPBCNXM` 的 recovery 分区（交付代号 4.0.8.0） |
-| 镜像 | `skyward-V8-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
+| 镜像 | `skyward-V9-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
 | 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
 
-对外版本从 `V1` 起按 `V2` / `V3` / … / `V8` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V8` 记作 `8.0.0`（semver 不允许纯数字主版本以外写法）。
+对外版本从 `V1` 起按 `V2` / `V3` / … / `V9` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V9` 记作 `9.0.0`（semver 不允许纯数字主版本以外写法）。
 
 ## 能做什么
 
@@ -66,8 +66,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V8-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V8-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V9-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V9-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -80,8 +80,8 @@ fastboot reboot recovery
 Release 里的两个 `.img` 都是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-fb5549c4137637c90e1663f04d09a36cf9f21018219a563bbd68821ad494e305  skyward-V8-XiaoMi17ProMax.img
-648a7323baac17fb95fbd0d445da69c64909add005e9f64bfcb24ae9cab61ac5  skyward-V8-XiaoMi17ProMax-official.img
+fb5549c4137637c90e1663f04d09a36cf9f21018219a563bbd68821ad494e305  skyward-V9-XiaoMi17ProMax.img
+648a7323baac17fb95fbd0d445da69c64909add005e9f64bfcb24ae9cab61ac5  skyward-V9-XiaoMi17ProMax-official.img
 ```
 
 上面是 CI 出的这一对（run `46434056445`）；本机自己出的那份是
@@ -98,7 +98,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V8-XiaoMi17ProMax.zip skyward-V8-XiaoMi17ProMax.img
+zip -9 -j skyward-V9-XiaoMi17ProMax.zip skyward-V9-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -111,7 +111,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V8-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
+- 产物：`out/skyward-V9-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 出官方版（品牌常量是编译期 `option_env!`，必须先 `touch` 让库重编）：
