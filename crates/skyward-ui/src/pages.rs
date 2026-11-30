@@ -3331,7 +3331,6 @@ fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, c
 pub fn search(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
-    let mut c = page(cx);
     let mut out = Vec::new();
     let (at, cancel) = widgets::search_layout(t);
     // 进来找什么，框里就提示什么：找模块、找应用，还是找功能。
@@ -3341,11 +3340,10 @@ pub fn search(cx: &Ctx) -> Frame {
         SearchScope::Files => l.pick(["搜索文件", "搜尋檔案", "Search files"]),
         SearchScope::Features => l.pick(SEARCH_HINT),
     };
-    let typing = with_preview(s, &s.search);
-    let field = widgets::search_field(&mut c, t, f, at.x, at.w, at.y + at.h / 2.0, &typing, hint);
-    widgets::cancel_button(&mut c, t, cancel);
-    out.push(Hit { rect: cancel, action: Action::CloseSearch });
-    let top = field.field.y + field.field.h + m.dp(12.0);
+    // 键盘摆着才占下半屏：点搜索框叫出来，按键盘上的「搜索」收回去；收起来
+    // 整页都是列表，手指滚得动（2026-11-30 用户报文件搜索页键盘一直占着）。
+    let keys = s.search_keys;
+    let top = at.y + at.h + m.dp(12.0);
     let kb_top = m.h as f32 - widgets::keyboard_height(t);
     // 找什么由进来的地方说：整机的功能，或者某一页里的应用、模块。
     let query = s.search.trim().to_lowercase();
@@ -3431,6 +3429,15 @@ pub fn search(cx: &Ctx) -> Frame {
     // 没输入时先说一句这页有多少东西可找；这句占一行，下面的列表要接着它画 ——
     // 以前 `footnote` 的返回值被丢掉，提示和第一行列表画在同一个 y 上，字叠字
     // （2026-11-30 真机，文件搜索页的「输入名称筛选」压在 vendor_dlkm 上）。
+    // 画布按行数要：一屏装不下的列表要能一直滚到底，末尾那张卡片的圆角与
+    // 最后几行才滚得到（跟无线网络页同一条路，2026-11-30）。
+    let mut c = long_page_rows(cx, rows.len());
+    let typing = with_preview(s, &s.search);
+    let field = widgets::search_field(&mut c, t, f, at.x, at.w, at.y + at.h / 2.0, &typing, hint);
+    widgets::cancel_button(&mut c, t, cancel);
+    out.push(Hit { rect: cancel, action: Action::CloseSearch });
+    // 点一下搜索框就把键盘叫出来：键盘收着时，它是这一页唯一的入口。
+    out.push(Hit { rect: field.field, action: Action::SearchKeys(true) });
     let mut list_top = top;
     if tip.is_none() && query.is_empty() && s.search_scope != SearchScope::Features {
         let how = match (s.search_scope, &s.apps, &s.modules) {
@@ -3455,12 +3462,17 @@ pub fn search(cx: &Ctx) -> Frame {
         nothing_found = tr!(l, "未找到\"{typed}\"", "找不到「{typed}」", "Nothing found for “{typed}”");
         rows.push(Row::new(&nothing_found).trail(Trail::None));
     }
+    let mut bottom = list_top;
     if !rows.is_empty() {
         let list = widgets::list(&mut c, t, f, list_top, &rows);
+        bottom = list.bottom;
         // 键盘（和中文时压在它上面的候选条）盖住的地方不接点击：候选条就在
         // 最后那一行上面，谁的命中排在后面谁赢，不如干脆让行让开（2026-11-23
-        // 真机：点候选「备份」把底下的模块页打开了）。
-        let covered = kb_top - if pinyin_bar_shown(s) { m.dp(widgets::PINYIN_BAR_DP) } else { 0.0 };
+        // 真机：点候选「备份」把底下的模块页打开了）。键盘收着时行行都接。
+        let covered = match keys {
+            true => kb_top - if pinyin_bar_shown(s) { m.dp(widgets::PINYIN_BAR_DP) } else { 0.0 },
+            false => f32::INFINITY,
+        };
         for (&rect, action) in list.rows.iter().zip(&acts) {
             if rect.y + rect.h <= covered {
                 out.push(Hit { rect, action: *action });
@@ -3468,12 +3480,16 @@ pub fn search(cx: &Ctx) -> Frame {
         }
     }
     let find = l.pick(["搜索", "搜尋", "Search"]);
-    // 搜索认的是拼音与首字母（`search.rs` 的 keys），汉字进去反而找不到：
-    // 这一页的键盘不攒拼音（2026-11-21）。
-    keyboard_hits(&mut c, t, f, s, find, true, &mut out);
+    if keys {
+        // 搜索认的是拼音与首字母（`search.rs` 的 keys），汉字进去反而找不到：
+        // 这一页的键盘不攒拼音（2026-11-21）。
+        keyboard_hits(&mut c, t, f, s, find, true, &mut out);
+    }
     if let Some(rect) = field.clear {
         out.push(Hit { rect, action: Action::ClearSearch });
     }
+    // 画布按真画到的地方裁短：不满一屏的仍是一屏，长列表滚到底就是最后一行。
+    let c = fit(c, t, bottom);
     Frame { back: false, header: false, caret: Some(field.caret), ..Frame::new(t, c, out, find, 0.0) }
 }
 

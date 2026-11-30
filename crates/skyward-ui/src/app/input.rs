@@ -434,7 +434,11 @@ impl App {
                     d.hits.iter().find(|h| h.rect.contains(x, y - top)).map(|h| (h.action, Rect { y: h.rect.y + top, ..h.rect }))
                 } else if let Some((p, top)) = on_strip {
                     p.hits.iter().find(|h| h.rect.contains(x, y - top)).map(|h| (h.action, Rect { y: h.rect.y + top, ..h.rect }))
-                } else if self.bar.on && y < widgets::bar_bottom(&t) {
+                } else if self.bar.on && y < widgets::bar_bottom(&t) && self.frame.as_ref().is_none_or(|fr| fr.header) {
+                    // 页面自己画大标题时，顶上那一条不接页面的点击（下面是标题
+                    // 与 `<`）。不画标题的页（搜索页、下载页）顶上就是控件本身，
+                    // 照常接 —— 搜索页的搜索框正好压在状态栏底下，不接就点不开
+                    // 键盘（2026-11-30）。
                     None
                 } else {
                     // A search bar folding away answers only on what is

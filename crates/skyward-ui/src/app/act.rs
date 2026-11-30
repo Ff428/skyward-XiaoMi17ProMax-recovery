@@ -19,6 +19,8 @@ impl App {
                     if let Some((rest, _)) = self.seek.take() {
                         self.top_mut().1 = rest;
                     }
+                    // 首页搜索条飘上来是来打字的：键盘跟着一起上来（2026-11-30）。
+                    self.state.search_keys = true;
                     self.start_morph(true, now);
                     self.push(s);
                 } else {
@@ -729,6 +731,19 @@ impl App {
                 self.edits += 1;
                 self.refresh();
             }
+            // 搜索页的键盘：点框摆出来，按「搜索」收回去。收起来整页让给
+            // 列表，手指才滚得动（2026-11-30 用户报文件搜索页键盘不退）。
+            Action::SearchKeys(up) if self.screen() == Screen::Search && self.state.search_keys != up => {
+                self.state.search_keys = up;
+                // 键盘画在页面坐标里，页面滚着摆出来就会错位：先在顶上站住
+                // （2026-11-30）。
+                if up {
+                    self.top_mut().1 = 0.0;
+                }
+                self.edits += 1;
+                self.refresh();
+            }
+            Action::SearchKeys(_) => {}
             Action::OpenEntry(i) => {
                 let entry = self.state.files.entry(i).clone();
                 match entry.kind {
@@ -1367,6 +1382,9 @@ impl App {
             Action::SearchFiles => {
                 self.state.search_scope = crate::app::SearchScope::Files;
                 self.state.search.clear();
+                // 从文件管理进来是来挑文件的：先看列表、先能滚，键盘点框才出来
+                // （2026-11-30）。
+                self.state.search_keys = false;
                 return self.act(Action::Open(Screen::Search), now);
             }
             Action::SearchApps | Action::SearchModules => {
@@ -1376,6 +1394,7 @@ impl App {
                     crate::app::SearchScope::Modules
                 };
                 self.state.search.clear();
+                self.state.search_keys = false;
                 return self.act(Action::Open(Screen::Search), now);
             }
             Action::ModulePage(by) => {
@@ -1900,6 +1919,14 @@ impl App {
             // 拼音条的键在终端与编辑器上不画，落到这里就当没按。
             Cap::Pick(_) | Cap::Page(_) | Cap::Language => {}
             Cap::Enter => match self.screen() {
+                // 键盘上的「搜索」就是搜索完了：列表本来就边打边筛，这一下把
+                // 键盘收回去，整屏让给结果，手指才滚得动（2026-11-30）。键盘
+                // 已经收着时（此时回车到不了）照旧开第一条。
+                Screen::Search if self.state.search_keys => {
+                    self.state.search_keys = false;
+                    self.refresh();
+                    return Vec::new();
+                }
                 Screen::Search => match self.state.search_scope {
                     crate::app::SearchScope::Features => {
                         if let Some(first) = search::find_on(&self.state.search, l, &self.state.entry_names, |screen| self.state.offers(screen)).first() {
@@ -2480,10 +2507,56 @@ mod tests {
         tap(&mut app, &f, &i, Action::ClearSearch);
         assert_eq!(app.state.search, "");
         type_text(&mut app, &f, &i, "xpsj");
+        // 键盘上的「搜索」把键盘收起来：列表本来就边打边筛，这一下整屏让给
+        // 结果（2026-11-30）。
         tap(&mut app, &f, &i, Action::Type(Cap::Enter));
-        assert_eq!(app.screen(), Screen::ScreenOff, "return opens the first result");
+        assert!(!app.state.search_keys, "「搜索」收起键盘");
+        assert_eq!(app.screen(), Screen::Search, "还在这一页，结果就在下面");
+        let first = app
+            .frame(&f, &i)
+            .hits
+            .iter()
+            .map(|h| h.action)
+            .find(|a| matches!(a, Action::Open(_)))
+            .expect("有一条结果是「息屏」");
+        tap(&mut app, &f, &i, first);
+        assert_eq!(app.screen(), Screen::ScreenOff, "点第一行进那一页");
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::Search);
+    }
+
+    /// 搜索页的键盘不再一直摆着：进来先是整页列表，滚得动；点搜索框才叫出
+    /// 键盘，按「搜索」又收回去（2026-11-30 用户报文件搜索页键盘挡住列表）。
+    #[test]
+    fn the_search_page_puts_its_keyboard_away_so_the_list_scrolls() {
+        let (f, i) = (fonts(), info());
+        let mut app = in_sdcard(&f, &i);
+        app.state.search_scope = crate::app::SearchScope::Files;
+        app.act(Action::SearchFiles, 0);
+        assert!(!app.state.search_keys, "从文件管理进来不带键盘");
+        let entries: Vec<FileRow> = (0..40).map(|k| entry(&format!("file{k:02}.txt"), FileKind::File)).collect();
+        app.set_files("/sdcard".into(), Ok(entries), LISTED);
+        app.frame(&f, &i);
+        assert!(app.frame(&f, &i).canvas.h as f32 > H as f32, "四十行装不下一屏，页面比屏幕长");
+        assert!(app.frame(&f, &i).hits.iter().all(|h| !matches!(h.action, Action::Type(_))), "没有键盘的命中");
+        // 手指往上滑：页面滚起来。
+        app.touch(Touch::Down(600.0, 2000.0), &f, 0);
+        app.touch(Touch::Move(600.0, 1200.0), &f, 100);
+        app.touch(Touch::Move(600.0, 900.0), &f, 200);
+        app.touch(Touch::Up, &f, 300);
+        assert!(app.top().1 > 0.0, "列表滚上去了");
+        // 点搜索框把键盘叫出来：这一页又不滚了，直到按「搜索」收回去。
+        app.touch(Touch::Down(600.0, 500.0), &f, 400);
+        app.touch(Touch::Move(600.0, 1500.0), &f, 500);
+        app.touch(Touch::Move(600.0, 2300.0), &f, 600);
+        app.touch(Touch::Up, &f, 700);
+        assert_eq!(app.top().1, 0.0, "滑回顶上看搜索框");
+        tap(&mut app, &f, &i, Action::SearchKeys(true));
+        assert!(app.state.search_keys, "点框叫出键盘");
+        assert!(app.frame(&f, &i).no_scroll, "键盘摆着时页面不跟着手指滚");
+        tap(&mut app, &f, &i, Action::Type(Cap::Enter));
+        assert!(!app.state.search_keys, "「搜索」收回去");
+        assert!(!app.frame(&f, &i).no_scroll, "收起来又能滚");
     }
 
     /// 中文 26 键：键上显示大写，按下去是小写字母，攒成拼音串；切到英文就是

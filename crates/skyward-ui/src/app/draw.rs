@@ -6,11 +6,13 @@ use super::*;
 use crate::icons::{self, Icon};
 
 /// 这一页带着键盘：手指只打字、只左右翻候选，页面不跟着上下滚。
-fn keys_up(screen: Screen) -> bool {
-    matches!(
-        screen,
-        Screen::Search | Screen::Terminal | Screen::Editor | Screen::WlanPassword | Screen::WlanAdd | Screen::Decrypt
-    )
+/// 搜索页的键盘是能收起来的：收起来就是整页列表，滚得动（2026-11-30）。
+fn keys_up(screen: Screen, search_keys: bool) -> bool {
+    match screen {
+        Screen::Search => search_keys,
+        Screen::Terminal | Screen::Editor | Screen::WlanPassword | Screen::WlanAdd | Screen::Decrypt => true,
+        _ => false,
+    }
 }
 
 impl App {
@@ -47,13 +49,14 @@ impl App {
         if self.frame.is_some() && !self.stale.is_empty() {
             let t = self.theme();
             let screen = self.screen();
+            let keys = self.state.search_keys;
             for rows in std::mem::take(&mut self.stale) {
                 let band = Band { rows, cols: (0, self.cols) };
                 let cx = Ctx { t: &t, f, info, state: &self.state, term: self.term.as_ref(), band: Some(band) };
                 let mut fresh = pages::render(screen, &cx);
                 // 局部重画也要带上这一条：否则滚一下就把「不许上下滑」丢了
                 // （2026-11-24 录屏里键盘上还能滑，就是这个）。
-                fresh.no_scroll = keys_up(screen);
+                fresh.no_scroll = keys_up(screen, keys);
                 let mut canvas = self.frame.take().expect("checked above").canvas;
                 assert_eq!(canvas.h, fresh.canvas.h, "a page drawn again in part is as tall as it was");
                 canvas.replace(&fresh.canvas);
@@ -69,7 +72,7 @@ impl App {
             let mut frame = pages::render(screen, &cx);
             // 带着键盘的页面：手指只用来打字与左右翻候选，页面不跟着上下滚
             // （2026-11-24 用户按录屏提的）。
-            frame.no_scroll = keys_up(screen);
+            frame.no_scroll = keys_up(screen, self.state.search_keys);
             // A page drawn in part across holds its rows whole, the columns
             // of them drawn on as they are needed.
             self.cols = frame.canvas.cols().end;
