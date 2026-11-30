@@ -1589,6 +1589,9 @@ struct Pages<'a> {
     /// Whether the panel's frame memory has been blacked out for an off
     /// panel; cleared once a real frame is shown again.
     blanked: bool,
+    /// 上一次列出来的壁纸：换文件夹时每敲一个字母都会重列一遍，同一批图
+    /// 不必重解缩略图（上游 v0.5.19，2026-11-30）。
+    listed_wallpapers: Vec<String>,
     /// When the panel gone dark began to rest.
     rested_at: Option<Instant>,
     /// Started for fastboot, the port goes to the phone's own fastbootd. The
@@ -2011,6 +2014,7 @@ impl<'a> Pages<'a> {
             frame_ms: 50,
             turn_ms: 120,
             blanked: false,
+            listed_wallpapers: Vec::new(),
             rested_at: None,
             fastboot,
             port_at,
@@ -4838,9 +4842,14 @@ impl Pages<'_> {
                     }
                     Err(e) => note = Some(format!("读不到 {dir}：{e}")),
                 }
-                for (at, path) in files.iter().enumerate().take(8) {
-                    if let Ok(paper) = skyward_ui::wallpaper::Wallpaper::read(Path::new(path), 240, 240) {
-                        self.app.thumb_ready(at, paper);
+                // 同一批图不重解：换文件夹时每敲一个字母都会重列一遍，而
+                // `/sdcard` 是 FUSE，一张就是几百毫秒（上游 v0.5.19）。
+                if files != self.listed_wallpapers {
+                    self.listed_wallpapers = files.clone();
+                    for (at, path) in files.iter().enumerate().take(8) {
+                        if let Ok(paper) = skyward_ui::wallpaper::Wallpaper::read(Path::new(path), 240, 240) {
+                            self.app.thumb_ready(at, paper);
+                        }
                     }
                 }
                 let _ = skyward_sys::kmsg(&format!(

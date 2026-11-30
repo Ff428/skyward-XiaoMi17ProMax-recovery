@@ -162,8 +162,17 @@ mod tests {
         app.skyward_checked(Err(Unanswered::Failed("GitHub answered 403 Forbidden: API rate limit exceeded".into())));
         app.key(Key::Back, 0);
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::SkywardUpdate)), vec![Effect::CheckSkyward], "a failed check is tried again");
-        app.skyward_checked(Ok(skyward_newest(false)));
-        assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::UpdateSkyward), "nothing newer to update to");
+        // 最新版也留一条路：同一个包可以重新下一遍再刷（上游 v0.5.18）。
+        // 夹具的版本号改成「本机这一版」，才算「发布的就是本机这版」。
+        let mut newest = skyward_newest(false);
+        newest.version = skyward_info::RUNNING.to_string();
+        let build = newest.build.clone().unwrap();
+        app.skyward_checked(Ok(newest));
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::UpdateSkyward),
+            vec![Effect::UpdateSkyward(build)],
+            "the newest release's own build is offered again"
+        );
         app.key(Key::Back, 0);
         assert!(tap(&mut app, &f, &i, Action::Open(Screen::SkywardUpdate)).is_empty(), "an answer heard is not asked again");
     }

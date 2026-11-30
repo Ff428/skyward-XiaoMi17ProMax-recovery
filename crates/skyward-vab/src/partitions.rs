@@ -381,7 +381,16 @@ fn dm_node(name: &str) -> Result<String> {
 fn unmap(name: &str, point: &Path) -> Result<()> {
     let Some(dev) = dm::status(name)? else { return Ok(()) };
     if mount::visible(point)?.is_some_and(|v| v.device == dev) {
-        mount::umount_over(point)?;
+        // 还有人开着这个分区上的文件时，硬卸会回 EBUSY 并把整件事停掉。
+        // 装东西那条路走 `release_partitions`，本来就有惰性卸载兜底；这里
+        // 是「整片卸掉」那条路（退出前清理、单分区卸载），同样兜一次 ——
+        // 惰性卸载照样把分区从树上摘下来，只是那些文件留在内存里到关闭
+        // 为止（上游 v0.5.22 真机：`unmount /vendor: Device or resource busy`）。
+        match mount::umount_over(point) {
+            Ok(()) => {}
+            Err(e) if is_busy(&e) => mount::umount_detach_over(point)?,
+            Err(e) => return Err(e),
+        }
     }
     snapshots::unmap_snapshot(name)
 }

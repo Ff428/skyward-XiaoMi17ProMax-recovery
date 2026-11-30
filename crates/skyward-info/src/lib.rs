@@ -360,6 +360,29 @@ where
     read_opt(path)?.map(|s| parse(&s, what)).transpose()
 }
 
+/// 读一个**无符号**的容量，把负数当成「还没有值」。
+///
+/// 有的机型会把没就绪的 `charge_full` 报成负数（上游 v0.5.21 真机：小米 17 /
+/// pudding 读到 `-1937387632`）。按 `u64` 解析会失败并让整条 `Battery` 读不
+/// 出来，而它只是容量显示用得上，不该拖垮装东西前的电量检查。
+fn parse_positive(path: impl AsRef<Path>) -> Result<Option<u64>> {
+    let Some(text) = read_opt(path)? else { return Ok(None) };
+    let text = text.trim();
+    // 带负号、或者解析不成数的，一律当没有。
+    if text.starts_with('-') {
+        return Ok(None);
+    }
+    Ok(text.parse::<u64>().ok())
+}
+
+/// 读一个只用于显示的整数：读不出来、或者是个解析不了的怪值，都当作没有。
+///
+/// 这些字段不该拖垮整条 `Battery` 的读取 —— 装东西前的电量检查要的是
+/// `level` 与 `charge`，一个显示字段的坏值不该把刷机拦下来。
+fn parse_lenient<T: FromStr>(path: impl AsRef<Path>) -> Option<T> {
+    read_opt(path).ok().flatten().and_then(|s| s.trim().parse::<T>().ok())
+}
+
 fn cpu(root: &Path) -> Result<Cpu> {
     let ids = cpulist(&read(root.join("possible"))?)?;
     let mut max_khz: Option<u32> = None;
@@ -468,16 +491,23 @@ fn battery(root: &Path) -> Result<Option<Battery>> {
     Ok(Some(Battery {
         level: parse(&read(dir.join("capacity"))?, "capacity")?,
         charge,
-        temp: parse_opt(dir.join("temp"), "temp")?,
+        // 下面这些都只是显示用，任何一个读不出来都不该让整条电池信息失败
+        // —— 装东西前的电量检查走的是同一个 `Battery`，一个显示字段的坏值
+        // 会把刷机拦下来（上游 v0.5.21 真机）。
+        temp: parse_lenient(dir.join("temp")),
         health: read_opt(dir.join("health"))?,
-        cycles: parse_opt(dir.join("cycle_count"), "cycle_count")?,
-        design: parse_opt(dir.join("charge_full_design"), "charge_full_design")?,
-        full: parse_opt(dir.join("charge_full"), "charge_full")?,
-        voltage: parse_opt(dir.join("voltage_now"), "voltage_now")?,
-        current: parse_opt(dir.join("current_now"), "current_now")?,
+        cycles: parse_lenient(dir.join("cycle_count")),
+        // 设计容量也可能没就绪，读成负数就当没有。
+        design: parse_positive(dir.join("charge_full_design"))?,
+        // 有的机型（小米 17 实测）`charge_full` 读出来是负数，像是一个没初始化
+        // 完的 u32 被当成了有符号数；按 u64 解析会整条失败，刷机就停在
+        // `charge_full: "-1937387632": invalid digit found in string` 上。
+        full: parse_positive(dir.join("charge_full"))?,
+        voltage: parse_lenient(dir.join("voltage_now")),
+        current: parse_lenient(dir.join("current_now")),
         // How quickly the charger charges: 0 normally, then fast, flash,
         // turbo and super, which the stock SystemUI all counts quick.
-        quick: parse_opt::<u8>(root.with_file_name("qcom-battery").join("quick_charge_type"), "quick_charge_type")?.is_some_and(|k| (1..=4).contains(&k)),
+        quick: parse_lenient::<u8>(root.with_file_name("qcom-battery").join("quick_charge_type")).is_some_and(|k| (1..=4).contains(&k)),
         plugged,
     }))
 }
@@ -534,6 +564,35 @@ mod tests {
     #[test]
     fn kernel_release_is_readable() {
         assert!(!kernel_release().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_negative_charge_full_does_not_stop_the_battery_from_being_read() {
+        // 上游 v0.5.21 真机（pudding）：`charge_full` 读出来是 -1937387632，
+        // 按 u64 解析失败，整条 Battery 读不出来，装东西前的电量检查跟着失败，
+        // 刷官改包就停在 `charge_full: "-1937387632": invalid digit found in string`。
+        let class = tempfile::tempdir().unwrap();
+        let supplies = class.path().join("power_supply");
+        let bat = supplies.join("battery");
+        fs::create_dir_all(&bat).unwrap();
+        for (name, value) in [
+            ("type", "Battery"),
+            ("status", "Discharging"),
+            ("capacity", "57"),
+            ("charge_full", "-1937387632"),
+            ("charge_full_design", "-1937387632"),
+            ("current_now", "-1200000"),
+            ("temp", "377"),
+        ] {
+            fs::write(bat.join(name), format!("{value}\n")).unwrap();
+        }
+        let b = battery(&supplies).unwrap().expect("a battery");
+        assert_eq!(b.level, 57, "电量照读");
+        assert_eq!(b.charge, Charge::Discharging, "充电状态照读");
+        assert_eq!(b.full, None, "负数的满电容量当作还没有值");
+        assert_eq!(b.design, None, "设计容量同理");
+        assert_eq!(b.temp, Some(377), "别的字段不受影响");
+        assert_eq!(b.current, Some(-1_200_000), "电流的符号要留着");
     }
 
     #[test]

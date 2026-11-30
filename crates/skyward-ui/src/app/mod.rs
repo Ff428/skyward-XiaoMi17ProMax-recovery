@@ -2132,6 +2132,11 @@ impl App {
             // 卡片跟着前景一起透，字照样压得住。
             let c = theme.pal.card;
             theme.pal.card = crate::color::Rgba { r: c.r, g: c.g, b: c.b, a: (fg * 255.0).round() as u8 };
+            // 「关于本机」那几张卡片走的是 `hero.card`，它是 `recolour` 按不透明
+            // 页面色算出来的：前景调薄了它还是实的，看着没跟着走（上游 v0.5.18，
+            // 2026-11-29 主人报的同一件事）。同样按前景定厚薄，保留它原来的 alpha。
+            let h = theme.hero.card;
+            theme.hero.card = crate::color::Rgba { r: h.r, g: h.g, b: h.b, a: (f32::from(h.a) * fg).round() as u8 };
             let q = theme.pal.search;
             theme.pal.search = crate::color::Rgba { r: q.r, g: q.g, b: q.b, a: (fg * 230.0).round() as u8 };
             // 滑动确认条用的是 `badge` / `danger_soft`：这两个原来是不透明的，

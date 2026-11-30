@@ -4291,20 +4291,49 @@ pub fn fetch(cx: &Ctx) -> Frame {
     // 二维码那块位置是固定的：门户的端口晚一步才有，它一出现就把下面的字
     // 推下去，看着就是「文字上下跳」（2026-11-23 用户报的）。所以不论画不画，
     // 先占住同样的高度，说明和状态卡都在它下面固定的位置。
-    let side = m.dp(168.0).min(wide);
+    // 先量出两条说明要几行，再决定码画多大。门的端口晚一步才有，说明的行数
+    // 却只随语言变 —— 所以按说明占的高度把码缩到放得下为止，门户一出现
+    // 下面的字也不会跳（2026-11-23 报的那个）。
+    let how = l.pick([
+        "用另一台手机扫这个码，在网页里输入网址，发回来就填进上面的框",
+        "用另一台手機掃這個碼，在網頁裡輸入網址，傳回來就填進上面的框",
+        "Scan this on another device, type the address there, and it fills the field above",
+    ]);
+    let saved = l.pick([
+        "文件保存到 /sdcard/Download，名字取网址里最后一段。",
+        "檔案儲存到 /sdcard/Download，名字取網址裡最後一段。",
+        "Files are saved in /sdcard/Download, named after the last part of the address.",
+    ]);
+    let wrap_x = m.title_x + m.dp(0.9);
+    let wrap_w = m.w as f32 - wrap_x - m.title_x;
+    let lines = |text: &str| widgets::wrap(&c, &f.value, text, m.sub_px, wrap_w).len() as f32;
+    // `footnote` 是「起点 + 10dp」才起画，两条各算一次这 10dp，最后一行下面
+    // 再留一个字身，别让它压在拼音条上（上游 v0.5.19 真机量的）。
+    let below = (lines(how) + lines(saved)) * m.sub_pitch + m.dp(20.0) + m.dp(10.0);
+    let floor = m.h as f32 - widgets::keyboard_height(t) - m.dp(10.0);
+    let side = m.dp(168.0).min(wide).min((floor - y - below).max(m.dp(120.0)));
+    // 静区（码四周的空白）要由白底板盖住，不能靠页面底色：深色主题下页面是
+    // 黑的，码框贴着背景就扫不出来（上游 v0.5.19：白边至少盖住静区，实测
+    // 四边各 85–86px 纯白才稳）。
+    let quiet = 3.0f32;
     let qr_top = y;
+    // 白底板比码大一圈，最多也就 18dp 一圈；不论门户起没起来、码多长，都按
+    // 这一圈占住位置，下面的字一律不动。
+    let slot = side + m.dp(36.0);
     if let Some(at) = s.fetch_portal.clone() {
-        let x0 = (m.w as f32 - side) / 2.0;
-        let quiet = 2.0f32;
         if let Ok(code) = qrcodegen::QrCode::encode_text(&at, qrcodegen::QrCodeEcc::Medium) {
             let n = code.size();
             let cell = side / (n as f32 + quiet * 2.0);
-            c.fill_round_rect(x0 - m.dp(12.0), y - m.dp(6.0), side + m.dp(24.0), side + m.dp(24.0), m.dp(14.0), Rgba::rgb(255, 255, 255));
+            let pad = m.dp(12.0).max(quiet * cell);
+            let board = side + pad * 2.0;
+            let x0 = (m.w as f32 - board) / 2.0;
+            let board_y = qr_top + (slot - board) / 2.0;
+            c.fill_round_rect(x0, board_y, board, board, m.dp(14.0), Rgba::rgb(255, 255, 255));
             for row in 0..n {
                 for col in 0..n {
                     if code.get_module(col, row) {
-                        let px = x0 + (col as f32 + quiet) * cell;
-                        let py = qr_top + m.dp(6.0) + (row as f32 + quiet) * cell;
+                        let px = x0 + pad + (col as f32 + quiet) * cell;
+                        let py = board_y + pad + (row as f32 + quiet) * cell;
                         c.fill_rect(px, py, cell + 0.5, cell + 0.5, Rgba::rgb(12, 12, 16));
                     }
                 }
@@ -4313,24 +4342,13 @@ pub fn fetch(cx: &Ctx) -> Frame {
     }
     // 不论门户起来没有，这块高度都算进去：以前只在有门户时才推进 y，于是它
     // 一起来，下面的字整段往下挪一次（2026-11-23，用户录屏里还在跳）。
-    y = qr_top + side + m.dp(20.0);
-    // 这段说明无条件画：它的行数也是固定的，门户起没起来都不影响下面的位置。
-    let how = l.pick([
-        "用另一台手机扫这个码，在网页里输入网址，发回来就填进上面的框",
-        "用另一台手機掃這個碼，在網頁裡輸入網址，傳回來就填進上面的框",
-        "Scan this on another device, type the address there, and it fills the field above",
-    ]);
+    y = qr_top + slot + m.dp(8.0);
     // 用 `footnote` 自己报的底边推进，不再按固定的 40 dp 猜 —— 折成两行时
     // 状态卡会压在字上。
     y = widgets::footnote(&mut c, t, f, y, how);
     match &s.fetch {
         Fetch::Idle => {
-            let how = l.pick([
-                "文件保存到 /sdcard/Download，名字取网址里最后一段。",
-                "檔案儲存到 /sdcard/Download，名字取網址裡最後一段。",
-                "Files are saved in /sdcard/Download, named after the last part of the address.",
-            ]);
-            widgets::footnote(&mut c, t, f, y, how);
+            widgets::footnote(&mut c, t, f, y, saved);
         }
         Fetch::Running { done, total } => {
             let share = total.map(|t| (*done as f32 / (t.max(1) as f32)).clamp(0.0, 1.0));
@@ -6579,7 +6597,11 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
         (false, _) => (l.pick(["已是最新版本", "已是最新版本", "Up to date"]).to_string(), up_to_date(l, version)),
     };
     let y = widgets::list(c, t, f, y, &[Row::new(&title).icon(GREEN, Icon::Install).subtitle(&detail).trail(Trail::None)]).bottom;
-    if !newest.newer || newest.build.is_none() {
+    // 最新版也留一条路：装坏了、换了槽位、想覆盖一遍，都能把同一个包重新下
+    // 一遍再刷（上游 v0.5.18）。两种时候没有可下的东西：发布里没有本机的包；
+    // 或者本机比发布的新 —— 那时「重新下载」实际是降级，不给这个入口。
+    let same = same_release(RUNNING, version);
+    if newest.build.is_none() || (!newest.newer && !same) {
         return y;
     }
     match &s.skyward_job {
@@ -6648,7 +6670,12 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                 Some(SkywardEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
                 None => {}
             }
-            let mut row = Row::new(l.pick(["下载并更新", "下載並更新", "Download and update"]));
+            let label = if newest.newer {
+                l.pick(["下载并更新", "下載並更新", "Download and update"])
+            } else {
+                l.pick(["重新下载并更新", "重新下載並更新", "Download and update again"])
+            };
+            let mut row = Row::new(label);
             if !s.online() {
                 row = row.subtitle(l.pick(WLAN_FIRST));
             }

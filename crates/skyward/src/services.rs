@@ -543,7 +543,10 @@ pub fn pin(mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
     let mut unlocked = 0usize;
     for file in files {
         let Some(m) = mounted.iter().find(|m| file.starts_with(&m.mount_point)) else { continue };
-        if !fs::metadata(&file).map(|md| md.is_file()).unwrap_or(false) {
+        // 只要求这个文件还在（能 stat 到就行），不要求它是 regular file：
+        // `/proc/PID/maps` 里也可能出现 `(deleted)` 这类名字，它们同样让
+        // 分区卸不掉（上游 v0.5.22）。目录不算，那不是一个可执行文件。
+        if !fs::metadata(&file).map(|md| !md.is_dir()).unwrap_or(false) {
             continue;
         }
         match lock(&file) {

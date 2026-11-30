@@ -9,7 +9,7 @@ pub const GROUP_FILES: [&str; 2] = ["/vendor/etc/group", "/odm/etc/group"];
 /// The accounts Android fixes once and for all. The rules, and the init
 /// scripts of the phone's own programs, name them rather than their
 /// numbers, and a recovery has no list of its own to look them up in.
-const ACCOUNTS: [(&str, u32); 33] = [
+const ACCOUNTS: [(&str, u32); 34] = [
     ("root", 0),
     ("system", 1000),
     ("radio", 1001),
@@ -39,6 +39,9 @@ const ACCOUNTS: [(&str, u32); 33] = [
     ("audioserver", 1041),
     ("cameraserver", 1047),
     ("shell", 2000),
+    // Android 的 inet：安全元件、weaver 的 socket 规则里有以它为组的，账户表
+    // 少了它那些服务起不来（上游 PR #100，v0.5.19 摘过来的）。
+    ("inet", 3003),
     ("readproc", 3009),
     ("wakelock", 3010),
     ("uhid", 3011),
@@ -185,6 +188,12 @@ mod tests {
 
     fn known() -> HashMap<String, u32> {
         accounts(&[])
+    }
+
+    #[test]
+    fn secure_service_sockets_can_use_androids_inet_group() {
+        // 上游 PR #100：安全元件的 socket 有以 inet 为组的，账户表少了它就起不来。
+        assert_eq!(known().get("inet").copied(), Some(3003));
     }
 
     #[test]

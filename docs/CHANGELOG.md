@@ -1,3 +1,108 @@
+# V5 · 把上游 v0.5.17 → v0.5.22 搬进来（2026-11-30 · 17:xx）
+
+上游这六个版本（v0.5.20、v0.5.21 的 release 已删，改动在 v0.5.22 里）改的东西
+逐条对过，能落在我们这棵树上的都落了；两处按我们的实现改写（见每条的「我们」）。
+
+## 一、DNS 兜底（上游 v0.5.17）
+
+**症状**：手动 IP 模式下没填 DNS 时退化成网关；旁路由、企业网、软路由不转发
+DNS，于是更新页、下载、联网检查全报错，看着像「没网」。
+
+**改法**：`skyward-net/src/dns.rs` 新增 `FALLBACK`（223.5.5.5 / 119.29.29.29 /
+1.1.1.1）与 `ask_in_turn_with_fallback()`：系统给了服务器就先按顺序问它们，
+一个都不答再逐个问兜底；`lookup()` 走这条。系统已经给过的服务器不会重复问。
+
+**测试**：`the_servers_the_network_gave_are_asked_before_the_fallback`、
+`a_network_whose_server_says_nothing_falls_back_to_a_public_one`。
+
+## 二、「关于本机」的卡片跟「前景」（上游 v0.5.18）
+
+带壁纸时页面卡片、搜索框、滑动确认条都按「前景」乘过透明度，只有 About 页用的
+`hero.card` 漏了 —— 颜色跟着前景变、透明度钉在 255，滑杆拉到底卡片还是实的。
+
+**改法**：`app/mod.rs` 的壁纸分支里，`pal.card` 之后补 `hero.card`：
+`a = 原 alpha × fg`，深色主题里那份半透白（36/255）在前景 1.0 时回到 36，
+不会被顶成纯白。
+
+## 三、已是最新版本也能重新下载（上游 v0.5.18）
+
+原来最新版把「下载并更新」整行跳过。下载、校验 SHA-256、写 recovery 分区这
+一整套和「有新版本」时一样，只是页面上没给入口 —— 装坏了、换了槽位、想覆盖
+一遍都没法做。
+
+**改法**：`pages.rs` 的版本更新页只在 `newest.build.is_none()`（发布里没有本机
+的包）时才收手；否则按 `newest.newer` 给「下载并更新」或「重新下载并更新」。
+`app/skyward.rs` 的测试从「最新版点不到」改成「最新版点得到，下的是同一个包」。
+
+## 四、二维码静区与排版（上游 v0.5.19）
+
+三件事：白底板没盖住静区（深色主题下码框贴黑边）、边长跟着剩余空间伸缩导致
+模块落在半像素上（拍照边缘发灰）、说明文字折行后压到拼音条。
+
+**改法**（`pages.rs` 的 `fetch`）：
+
+- `pad = max(12dp, 静区)`，白底板 = 码 + 两圈 pad，模块从 `pad + 静区` 起画；
+  静区从 2 个模块改成 3 个。
+- 先按 `widgets::wrap` 量出两条说明要几行，把码缩到「放得下」为止
+  （最小 120dp），说明就不会被键盘顶掉。
+- **我们**：这块高度仍按「码 + 36dp」固定占位，门户晚一步出现时下面的字不跳
+  （2026-11-23 录屏报的那个）；上游是让码跟着剩余空间长，门户一起来会推一次。
+
+## 五、上游 PR #100 的两处防御（上游 v0.5.19）
+
+- `skyward-sys/src/ueventd.rs`：账户表补 `inet`（3003）——某些机型的 weaver /
+  安全元件 socket 规则写 `group inet`，缺这条服务起不来。
+- `skyward/src/secure.rs`：写 VINTF 描述前先 `create_dir_all` 那个目录并开 0755
+  ——老底包可能没有 `/system/etc/vintf`，`fs::write` 直接 ENOENT。
+
+## 六、`charge_full` 是负数时不拦刷机（上游 v0.5.21）
+
+真机上 `charge_full` 读出 `-1937387632`（没初始化完的 u32 被当有符号数），按
+`u64` 解析失败 → 整条 `Battery` 读不出来 → 装东西前的电量检查失败，刷官改包
+停在 `charge_full: "-1937387632": invalid digit found in string`。
+
+**改法**：`skyward-info/src/lib.rs` 新增 `parse_positive()`（负数当「还没有值」）
+与 `parse_lenient()`（读不出来就当没有）。`capacity` 与 `status` 仍严格读；
+`temp` / `cycle_count` / `voltage_now` / `current_now` / `quick_charge_type` 走宽容；
+`charge_full` 与 `charge_full_design` 走 `parse_positive`。
+
+**测试**：`a_negative_charge_full_does_not_stop_the_battery_from_being_read`。
+
+## 七、`/vendor` 卸不掉（上游 v0.5.20 → v0.5.22）
+
+上游的路径是「`pin()` 只认配置里的服务 → 按文件名再找进程 → 还找不到就 EBUSY
+降级惰性卸载 → 加诊断日志」。
+
+**我们**的 `services::pin()` 从 2026-11-20 起就扫整个 `/proc`（每个进程的 maps
+与打开的 fd），不依赖配置里的名单，所以上游前三处（`Service::at`、
+`ourselves()`、按名字找进程）在我们这儿没有对应的问题，不搬。搬的是与实现无关
+的两点：
+
+- `services.rs`：锁文件不再要求是 regular file（`(deleted)` 这类名字同样让分区
+  卸不掉），只要求 stat 得到、不是目录。
+- `skyward-vab/src/partitions.rs`：`unmap()` 遇 EBUSY 也降级惰性卸载
+  （`umount_detach_over`）。装东西那条路（`release_partitions`）本来就有这个兜底，
+  这次补的是「整片卸掉」那条路（退出前清理、单分区卸载）。
+
+## 八、壁纸缩略图不重解（上游 v0.5.19）
+
+换壁纸文件夹时每敲一个字母发一次列目录，同一批图重解一遍就是白烧几百毫秒，
+而 `/sdcard` 是 FUSE。
+
+**改法**：`skyward/src/ui.rs` 的 `Effect::ListWallpapers` 记住上次列出的列表，
+一样就跳过缩略图（`listed_wallpapers`）。
+
+**我们**的列目录本来就不建目录（上游那半个 bug 我们没有：我们的 `read_dir`
+失败只报「读不到」，从不 `create_dir_all`），所以只搬去重这一半。
+
+## 没搬的
+
+- 上游 `zip -6` 重打与 `工作/mkzip.sh`：我们发裸 `.img`，不走 zip。
+- 上游 `Service::at()` / `ourselves()` / `pin()` 按名字找进程：我们的 `pin()`
+  扫全 `/proc`，已覆盖（见第七节）。
+- 上游 preview 的三张二维码样张（`crates/skyward-preview`）：那是他们出图用的
+  页面清单，我们这棵树没有对应的样张表。
+
 # V4 · 版本更新页问的是本仓库（2026-11-29 · 22:3x）
 
 **症状**（真机截图，`Screenshot_2026-11-29-22-27-42-540_Skyward.png`）：版本更新页

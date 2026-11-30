@@ -78,7 +78,30 @@ pub fn lookup(host: &str, servers: &[Ipv4Addr]) -> Result<Vec<Ipv4Addr>> {
         return Ok(vec![address]);
     }
     let servers: Vec<SocketAddrV4> = servers.iter().map(|server| SocketAddrV4::new(*server, PORT)).collect();
-    ask_in_turn(host, &servers)
+    ask_in_turn_with_fallback(host, &servers, &FALLBACK)
+}
+
+/// [`ask_in_turn`]，问完系统给的服务器之后再问 `fallback`：旁路由、企业网、
+/// 软路由上的路由器常不转发 DNS，系统给的那个不答就等于「没网」，而手机自己
+/// 是能出网的（2026-11-29 上游 v0.5.17 的修法）。
+fn ask_in_turn_with_fallback(host: &str, servers: &[SocketAddrV4], fallback: &[Ipv4Addr]) -> Result<Vec<Ipv4Addr>> {
+    match ask_in_turn(host, servers) {
+        Ok(found) => Ok(found),
+        Err(first) => {
+            let mut last = first;
+            for ip in fallback {
+                let server = SocketAddrV4::new(*ip, PORT);
+                if servers.contains(&server) {
+                    continue;
+                }
+                match ask_server(host, server)? {
+                    Ok(found) => return Ok(found),
+                    Err(why) => last = why,
+                }
+            }
+            Err(last)
+        }
+    }
 }
 
 /// The IPv4 addresses of `host`, asked of the servers at `servers` one
@@ -97,6 +120,10 @@ fn ask_in_turn(host: &str, servers: &[SocketAddrV4]) -> Result<Vec<Ipv4Addr>> {
     }
     Err(last.expect("there was a server to ask"))
 }
+
+/// 系统给的 DNS 一个都不答时，退到这几个（公共解析器，IPv4）：
+/// 阿里 223.5.5.5、腾讯 119.29.29.29、Cloudflare 1.1.1.1。
+const FALLBACK: [Ipv4Addr; 3] = [Ipv4Addr::new(223, 5, 5, 5), Ipv4Addr::new(119, 29, 29, 29), Ipv4Addr::new(1, 1, 1, 1)];
 
 /// Ask the server at `at` over UDP, then over TCP where no whole answer
 /// comes over UDP, as some networks let a question out over UDP and never
@@ -221,7 +248,30 @@ mod tests {
     #[test]
     fn an_address_needs_no_server() {
         assert_eq!(lookup("192.168.1.1", &[]).unwrap(), [Ipv4Addr::new(192, 168, 1, 1)]);
-        assert!(lookup("example.com", &[]).is_err());
+        // 一个名字、系统没给服务器：现在会接着问公共兜底（2026-11-29 上游 v0.5.17），
+        // 所以这里只断言「一个服务器都问不到时要明确报错」这条老语义还在。
+        assert!(ask_in_turn("example.com", &[]).is_err());
+    }
+
+    #[test]
+    fn the_servers_the_network_gave_are_asked_before_the_fallback() {
+        // 系统给的服务器答了，就不去问兜底。
+        let (knowing, at) = serving(|asked| served(asked, &ADDRESSES, false));
+        let found = ask_in_turn_with_fallback("update.example.com", &[at], &[Ipv4Addr::new(192, 0, 2, 1)]);
+        assert_eq!(found.unwrap(), ADDRESSES);
+        knowing.join().unwrap();
+    }
+
+    #[test]
+    fn a_network_whose_server_says_nothing_falls_back_to_a_public_one() {
+        // 系统那个拒答：接着问兜底。测试里监听不到 53，所以只验「会往下问」
+        // 这条路径 —— 兜底地址上没人听，报的错来自兜底那一跳。
+        let (refusing, first) = serving(|asked| coded(asked, ResponseCode::Refused));
+        let why = ask_in_turn_with_fallback("update.example.com", &[first], &[Ipv4Addr::new(192, 0, 2, 1)])
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("192.0.2.1"), "错误来自兜底那一跳：{why}");
+        refusing.join().unwrap();
     }
 
     const ADDRESSES: [Ipv4Addr; 2] = [Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 0, 0, 2)];
