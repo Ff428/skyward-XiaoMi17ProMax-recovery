@@ -11,7 +11,7 @@ impl App {
     pub(super) fn open(&mut self, screen: Screen) {
         // 终端和搜索页一样：进去先给整屏内容，点一下屏幕才叫键盘，手指上下
         // 划一把又收回去（2026-11-30 用户要求）。
-        if matches!(screen, Screen::Terminal | Screen::WlanAdd | Screen::Fetch) {
+        if matches!(screen, Screen::Terminal | Screen::WlanAdd | Screen::Fetch | Screen::WlanStatic) {
             self.state.keys_up = false;
         }
         self.leave(false);

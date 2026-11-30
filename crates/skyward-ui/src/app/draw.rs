@@ -10,9 +10,9 @@ use crate::icons::{self, Icon};
 /// 手指上下划一把也收回去（2026-11-30）。
 fn keys_up(screen: Screen, keys: bool) -> bool {
     match screen {
-        // 搜索、终端、添加网络、网络下载：点输入区才叫键盘，划一把收回去
-        // （2026-11-30 用户要求，这四个页同一套）。
-        Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch => keys,
+        // 搜索、终端、添加网络、网络下载、手动 IP：点输入区才叫键盘，划一把或点
+        // 空白收回去（2026-11-30 用户要求，这几个页同一套）。
+        Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch | Screen::WlanStatic => keys,
         Screen::Editor | Screen::WlanPassword | Screen::Decrypt => true,
         _ => false,
     }

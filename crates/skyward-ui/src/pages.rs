@@ -6948,7 +6948,11 @@ pub fn wlan_static(cx: &Ctx) -> Frame {
             "Give the mask as 255.255.255.0, or as 24. Leave the gateway or DNS empty to use the gateway.",
         ]),
     );
-    keyboard_hits(&mut c, t, f, s, l.pick(["应用", "套用", "Apply"]), false, &mut out);
+    // 键盘收着时先给整页：点哪一格才叫出来，手指上下划或点空白收回去；
+    // 键盘上的「应用」只管应用（2026-11-30 用户要求）。
+    if s.keys_up {
+        keyboard_hits(&mut c, t, f, s, l.pick(["应用", "套用", "Apply"]), false, &mut out);
+    }
     Frame { caret, ..Frame::new(t, fit(c, t, note), out, l.pick(["手动 IP", "手動 IP", "Manual IP"]), top) }
 }
 

@@ -736,7 +736,7 @@ impl App {
             Action::Keys(up)
                 if matches!(
                     self.screen(),
-                    Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch
+                    Screen::Search | Screen::Terminal | Screen::WlanAdd | Screen::Fetch | Screen::WlanStatic
                 ) && self.state.keys_up != up =>
             {
                 self.state.keys_up = up;
@@ -1234,16 +1234,21 @@ impl App {
                 // （2026-11-28 的闪退就是这么来的）。
                 // 点输入框就把它叫出来：添加网络进来时键盘收着，点哪一格才弹
                 // （2026-11-30 用户要求）。
-                if matches!(self.screen(), Screen::WlanAdd) && !self.state.keys_up {
+                if matches!(self.screen(), Screen::WlanAdd | Screen::WlanStatic) && !self.state.keys_up {
                     self.state.keys_up = true;
                     self.top_mut().1 = 0.0;
+                }
+                // 手动 IP 那四格：点哪一格就把键盘指到哪一格。
+                if matches!(self.screen(), Screen::WlanStatic) && self.state.static_field != field {
+                    self.state.static_field = field;
+                    self.refresh();
                 }
                 if let Some(a) = self.state.adding.as_mut()
                     && a.field != field
                 {
                     a.field = field;
                     self.refresh();
-                } else if matches!(self.screen(), Screen::WlanAdd) {
+                } else if matches!(self.screen(), Screen::WlanAdd | Screen::WlanStatic) {
                     self.refresh();
                 }
             }
@@ -1960,6 +1965,8 @@ impl App {
                 Screen::HomeTitle => return self.act(Action::HomeTitleDone, now),
                 // 壁纸文件夹页上的回车就是那个「确认并读取」。
                 Screen::WallpaperFolder => return self.act(Action::WallpaperDirDone, now),
+                // 手动 IP 上的「应用」键就应用这组地址，不收键盘。
+                Screen::WlanStatic => return self.act(Action::ApplyStatic, now),
                 Screen::Fetch if self.fetching() => return self.act(Action::FetchStop, now),
                 Screen::Fetch => return self.act(Action::FetchStart, now),
                 Screen::Decrypt if self.state.code.is_empty() => self.say(l.pick(["请输入锁屏密码", "請輸入螢幕鎖定密碼", "Enter the screen lock"]), now),
