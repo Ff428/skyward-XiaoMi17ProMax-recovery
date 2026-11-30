@@ -1,3 +1,51 @@
+# V6 · 排序页的铅笔与分组折不起来（2026-11-30 · 19:xx）
+
+## 一、排序页每一行右边的铅笔背后叠着一个「＞」
+
+**症状**：`首页分组`（排序页）每一行右边是一枚铅笔圆钮，圆钮底下能看见一圈更暗的
+「＞」—— 就是首页栏目头「折角里套着一个右箭头」的同一类叠影，2026-11-29 修栏目头
+时漏了排序页这三处。
+
+**原因**：`Row::new` 默认 `trail: Trail::Arrow`，排序页的行没改这个默认值，
+于是 `draw_row` 先在行尾画了一枚 `arrow_button`；`pencil_buttons` 随后在同一
+圆心、同一 30dp 直径上画铅笔圆钮，圆底是半透明的 `pal.search`（α≈230），
+箭头就透出来一层（实测圆内灰阶 40 的底上叠出 54 的一条「＞」）。
+
+**改法**：`widgets::Trail` 新增 `Button` 变体 —— 占着箭头的位子不画东西；
+`layout()` 里与 `Arrow` 同宽（文字不会顶到圆钮上），`draw_row()` 里与 `None`
+一样什么都不画。`pages.rs` 里排序页的三处行（顶置、各分组、其他）改成
+`.trail(Trail::Button)`。
+
+**真机点验**：`首页分组` 页裁圆钮放大，铅笔周围干净，没有第二层「＞」；
+行文字与圆钮的间距和原来一致（Trail::Button 与 Arrow 同宽）。
+
+## 二、刚刷完时点栏目头没反应，折叠的分组展不开
+
+**症状**：新刷的机器（`/metadata/skyward/settings.json` 还没有，或里面没有分栏）
+首页画的是出厂四栏，可是点「文件模块」这类折叠着的栏目头，折不起来也展不开 ——
+里面的「文件管理」「模块管理」自然进不去；换到 `首页分组` 页点栏目头也进不去
+那一栏的二级页。
+
+**原因**：首页在没有存过布局时用 `factory(l)` 只画在显示层（`home()` 的 `fresh`
+分支），`state.home_sections` 还是空的。`HomeFoldSection` / `HomeOpenSection`
+没有先 `materialize_home()`，`get_mut(i)` 拿到 `None`、`i < len` 也不成立，
+于是整下动作被静默丢掉；而 `HomePick`、`HomePlace`、`HomeShiftSection` 等
+早就先落地了，所以只有「折/进」这两条路是死的。
+
+**改法**：`app/act.rs` 的 `HomeFoldSection` 与 `HomeOpenSection` 开头各加一次
+`self.materialize_home()`（与旁边几条一致），注释写清是给「只在显示层」的
+首次使用兜底。
+
+**真机点验**：删掉 `settings.json` 重启 → 首页「文件模块 · 5」是折着的；
+点一下展开，五项都在，点「修复 SELinux 上下文」进得去；`首页分组` 页头部
+四个圆钮也都在。
+
+## 三、版本与产物
+
+- `Cargo.toml` `6.0.0`、`scripts/local_build.py --product` 与 CI 的 `NAME`
+  都是 `skyward-V6-XiaoMi17ProMax`。
+- 本机：品牌 `9b0361dd…`、官方 `09124136…`，双槽已刷，recovery md5 与本地一致。
+
 # V5 · 把上游 v0.5.17 → v0.5.22 搬进来（2026-11-30 · 17:xx）
 
 上游这六个版本（v0.5.20、v0.5.21 的 release 已删，改动在 v0.5.22 里）改的东西

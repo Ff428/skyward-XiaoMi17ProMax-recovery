@@ -730,7 +730,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
             let rows: Vec<Row> = shown
                 .iter()
                 .map(|entry| {
-                    let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon());
+                    let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Button);
                     if pick == Some(*entry) {
                         row = row.subtitle(hint);
                     }
@@ -811,7 +811,7 @@ pub fn home_order(cx: &Ctx) -> Frame {
         let rows: Vec<Row> = shown
             .iter()
             .map(|entry| {
-                let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon());
+                let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Button);
                 if pick == Some(*entry) {
                     row = row.subtitle(hint);
                 }
@@ -958,7 +958,7 @@ fn order_rest_block(
     let rows: Vec<Row> = shown
         .iter()
         .map(|entry| {
-            let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon());
+            let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Button);
             if pick == Some(*entry) {
                 row = row.subtitle(hint);
             }

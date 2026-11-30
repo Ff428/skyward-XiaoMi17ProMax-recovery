@@ -40,9 +40,9 @@ members = [
 # 控制中心圆角蓝边在这里修完。0.8.23 那版是另一条线，不再保留）。
 #
 # 从这一版起不再用 0.8.x 这种写法：对外只认 **V1、V2、V3** 这样迭代，
-# 镜像文件名里也是 `skyward-V5-XiaoMi17ProMax.img`（见 scripts/local_build.py
-# 与 CI 的 NAME）。Cargo 的版本是 semver，`V5` 记作 `5.0.0`，
-# 与 git tag `V5` 一一对应。
+# 镜像文件名里也是 `skyward-V6-XiaoMi17ProMax.img`（见 scripts/local_build.py
+# 与 CI 的 NAME）。Cargo 的版本是 semver，`V6` 记作 `6.0.0`，
+# 与 git tag `V6` 一一对应。
 #
 # V2（2026-11-29）：底包回到主人点名的那版 —— V1 的 sha256
 # 2abb99e8…（2026-11-29 05:58 出的 0.5.15 主题层，源码提交 f9e83b0），
@@ -57,7 +57,11 @@ members = [
 # V5（2026-11-30）：把上游 v0.5.17 → v0.5.22 六批改动搬进来 —— DNS 公共兜底、
 # About 卡片跟「前景」、最新版也能重新下载、二维码静区与排版、账户表 inet /
 # VINTF 目录、电池负数容量不拦刷机、EBUSY 惰性卸载兜底、壁纸缩略图不重解。
-version = "5.0.0"
+#
+# V6（2026-11-30）：排序页每行右边那枚铅笔背后的「＞」拿掉（新增
+# `Trail::Button`：占箭头的位子不画）；首页分组在「还没存过布局」时点栏目头
+# 折不起来、进不去二级页 —— `HomeFoldSection` / `HomeOpenSection` 先落地布局。
+version = "6.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 

@@ -958,6 +958,11 @@ impl App {
                 self.refresh();
             }
             Action::HomeOpenSection(i) => {
+                // 第一次用的时候分组只在显示层（首页拿 `factory` 画的），`state`
+                // 里还是空的：不先落地，这里 `i < len` 永远不成立，点栏标题
+                // 什么都不发生 —— 真机上就是「文件模块这一栏点不开，里面的
+                // 文件管理、模块管理也进不去」（2026-11-30 用户报的）。
+                self.materialize_home();
                 if i < self.state.home_sections.len() {
                     self.state.section_view = Some(i);
                     self.state.home_pick = None;
@@ -1033,6 +1038,10 @@ impl App {
                 }
             }
             Action::HomeFoldSection(i) => {
+                // 同上：刚刷完、还没存过布局时，首页画的是出厂分栏，`state`
+                // 里是空的。不先落地，点栏目头 `get_mut(i)` 拿到 None，那一栏
+                // 就折不起来也展不开。
+                self.materialize_home();
                 if let Some(section) = self.state.home_sections.get_mut(i) {
                     section.collapsed = !section.collapsed;
                     self.refresh();

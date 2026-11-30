@@ -1529,6 +1529,11 @@ pub fn button(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str) -> Re
 pub enum Trail<'a> {
     None,
     Arrow,
+    /// The arrow's room, left empty: a round button of the same size is drawn
+    /// there instead (the pencil that renames a row of the home order). The
+    /// arrow itself is not drawn — under a button it showed through the
+    /// button's circle as a second, fainter ＞.
+    Button,
     Value(&'a str),
     /// Right-aligned grey text with no chevron (read-only information).
     Text(&'a str),
@@ -1604,7 +1609,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     };
     let trail_w = match r.trail {
         Trail::None => m.inner,
-        Trail::Arrow => m.inner + arrow_d(t) + m.value_gap,
+        Trail::Arrow | Trail::Button => m.inner + arrow_d(t) + m.value_gap,
         Trail::Value(s) => m.inner + arrow_d(t) + m.value_gap * 2.0 + c.text_width(&f.value, s, m.sub_px),
         Trail::Text(s) => m.inner + m.value_gap + c.text_width(&f.value, s, m.sub_px),
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
@@ -1676,7 +1681,7 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         c.text_center(&f.body, tag, x + w / 2.0, title_cy, m.dp(TAG_PX), tone.value);
     }
     match r.trail {
-        Trail::None => {}
+        Trail::None | Trail::Button => {}
         Trail::Arrow => {
             let d = arrow_d(t);
             arrow_button(c, t, right - m.inner - d / 2.0, cy, d);
