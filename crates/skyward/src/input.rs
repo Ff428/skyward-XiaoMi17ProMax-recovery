@@ -44,8 +44,12 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 /// 2026-12-01 用户报「进 rec 解密完点屏幕没反应，要等五秒」：启动那几秒里
 /// 这个开关被写了三次 —— 副屏面板先注册（4.4 s）、主屏随后顶掉它（4.47 s）、
 /// 主页上来又写一次（5.3 s）。每写一次 THP 重配一次，触摸就断一段，三下叠
-/// 起来正好是「等五秒」。现在接管与后来的两次共用一个十秒的静默期：一次
-/// 启动只写一次，亮屏很久之后那一次照写。
+/// 起来正好是「等五秒」。
+///
+/// 接管与换面板那两次必须写（raw 模式按 input 节点各管各的，见 take_panel），
+/// 它们只隔 70 ms，用户感觉不到；真正多余的是主页上来那次，所以 `poke` 与
+/// `on_wake` 共用这个十秒的静默期 —— 启动时不再补写第三次，亮屏很久之后
+/// 那一次照写。
 const POKE_GAP: Duration = Duration::from_secs(10);
 
 const KEYS: [KeyCode; 4] = [KeyCode::KEY_POWER, KeyCode::KEY_VOLUMEUP, KeyCode::KEY_VOLUMEDOWN, KeyCode::KEY_BACK];
@@ -470,10 +474,11 @@ impl Inputs {
                 self.wakeful.add(panel.dev.as_raw_fd())?;
             }
             self.panel_wait_until = None;
-            if self.writes_at.is_none_or(|at| at.elapsed() >= POKE_GAP) {
-                self.tell(&self.touch_writes)?;
-                self.writes_at = Some(Instant::now());
-            }
+            // 换面板就写：raw 模式按 input 节点各管各的，副屏写过了主屏还是
+            // raw=1，整块屏就点不动（2026-12-01 V11 只写副屏那次，用户报
+            // 「完全不能触摸」）。两次之间只隔 70 ms，用户感觉不到。
+            self.tell(&self.touch_writes)?;
+            self.writes_at = Some(Instant::now());
         }
         Ok(())
     }
@@ -484,12 +489,10 @@ impl Inputs {
         self.wakeful.add(dev.as_raw_fd())?;
         self.panel = Some(Panel::new(path, dev)?);
         self.panel_wait_until = None;
-        // 副屏先到、主屏顶掉它的那 70 ms 里再写一次，就是「启动后点不动」的
-        // 一半原因：写一次 THP 重配一次（2026-12-01）。
-        if self.writes_at.is_none_or(|at| at.elapsed() >= POKE_GAP) {
-            self.tell(&self.touch_writes)?;
-            self.writes_at = Some(Instant::now());
-        }
+        // 每次接管都写：raw 模式是每个 input 节点各管各的，漏了主屏那一份，
+        // 整块屏就点不动（2026-12-01 V11 踩过）。
+        self.tell(&self.touch_writes)?;
+        self.writes_at = Some(Instant::now());
         Ok(())
     }
 

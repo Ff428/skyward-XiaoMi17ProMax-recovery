@@ -1,3 +1,45 @@
+# V12 · 修 V11 的触摸全断：接管与换面板都要写那一次（2026-12-01）
+
+## 一、V11 错在哪
+
+V11 为了消掉「启动后点不动」，给触摸开关的写入加了一个十秒静默期，**连「接管
+面板」那两次也一起挡了**：
+
+```
+[4.588] touchscreen: Xiaomi_Touch_Input_1 taken in      ← 写了（副屏）
+[4.654] touchscreen: Xiaomi_Touch_Input_0 replaces ...  ← 被静默期挡掉，没写
+```
+
+`enable_touch_raw` 是**按 input 节点各管各的**：副屏那份写成 0 了，主屏
+（`Xiaomi_Touch_Input_0`，就是用户摸的那块）还停在 raw 模式，上报的是原始数据，
+UI 解析不出坐标 —— 用户报「完全不能触摸」就是这么来的。
+
+## 二、改法
+
+- `take_panel()` 与 `choose()` 里替换面板那两处**恢复无条件写**：接管一次写一次，
+  换面板再写一次。两次相隔 70 ms，THP 重配叠在一起，用户感觉不到。
+- 静默期只留给 `poke()`（主页上来）与 `on_wake()`（亮屏）：接管后十秒内不再补写，
+  启动时那第三次写就不发生；息屏很久之后亮屏那一次照写。
+
+## 三、真机点验
+
+V12 双槽刷入后：
+
+```
+[4.588] wrote 0 to /sys/class/touch/touch_dev/enable_touch_raw
+[4.655] wrote 0 to /sys/class/touch/touch_dev/enable_touch_raw     ← 主屏这次回来了
+[5.680] the decrypt page is done; the menu shows
+（没有 the page came up … touch switch is written）
+```
+
+主页上屏后点 (600,1000) 直接进「无线网络」，再点进「模块管理」—— 触摸恢复，
+启动时也不再补写第三次。
+
+## 四、版本与产物
+
+- `Cargo.toml` `12.0.0`、产物名 `skyward-V12-XiaoMi17ProMax`（三处 + `Cargo.lock`）。
+- 本机品牌 `30104395…`，双槽已刷并点验。
+
 # V11 · 启动后那几秒点屏幕没反应：触摸开关被写了三次（2026-12-01）
 
 ## 一、现象与日志
