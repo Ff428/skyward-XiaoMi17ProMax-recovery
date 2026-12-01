@@ -1,3 +1,55 @@
+# V11 · 启动后那几秒点屏幕没反应：触摸开关被写了三次（2026-12-01）
+
+## 一、现象与日志
+
+**用户报**：进 recovery、自动解密完成后第一时间点屏幕没反应，要等大概五秒。
+
+`adb shell dmesg | grep skyward` 拉出 V10 的启动时间线：
+
+```
+[3.491] the pages are turning                       UI 主循环起来
+[4.399] input /dev/input/event7: "Xiaomi_Touch_Input_1" ...  副屏面板注册
+[4.468] input /dev/input/event8: "Xiaomi_Touch_Input_0" ...  主屏面板注册（顶掉副屏）
+[5.308] the menu shows                              主页上屏
+[5.309] the page came up at 5304 ms; the touch switch is written, value 0
+[5.309] wrote 0 to /sys/class/touch/touch_dev/enable_touch_raw for the touchscreen
+```
+
+**开关被写了三次**：副屏接管（4.4 s）、主屏顶替（4.47 s）、主页上来（5.3 s）。
+`enable_touch_raw` 写一次，触摸驱动就把 THP 重配一遍，日志里每写一次一行
+`store_enable_touch_raw`，**正按着的手指会断**（这个坑 2026-11-23 就记过一次，
+当时只是把「前十几秒每两秒重写」去掉，防抖留了 300 ms —— 挡不住跨 70 ms 与
+800 ms 的这三次）。
+
+## 二、改法
+
+`input.rs`：
+
+- `POKE_GAP` 从 `300 ms` 提到 **10 秒**，接管、主页上来、亮屏三处共用。
+- `take_panel()` 与 `choose()` 里替换面板那两处也按 `POKE_GAP` 判断：副屏先到、
+  主屏随后顶掉的 70 ms 里不再写第二次。
+- 结果：一次启动只写一次开关；息屏很久之后亮屏那一次照写（`writes_at` 早过了
+  十秒）。
+
+## 三、真机点验
+
+V11 双槽刷入后重启，`grep` 到的只有：
+
+```
+[4.577] touchscreen: Xiaomi_Touch_Input_1 taken in
+[4.577] wrote 0 to /sys/class/touch/touch_dev/enable_touch_raw for the touchscreen
+[4.635] touchscreen: Xiaomi_Touch_Input_0 replaces "Xiaomi_Touch_Input_1"
+```
+
+没有第二次写，也没有 `the page came up ... touch switch is written`。
+脚本按 `/proc/uptime` 对齐，**uptime 6.04 s** 时点 (600,1000)，页面当帧就进了
+「系统更新」—— 启动后第一次落指就是有效的。
+
+## 四、版本与产物
+
+- `Cargo.toml` `11.0.0`、产物名 `skyward-V11-XiaoMi17ProMax`（三处 + `Cargo.lock`）。
+- 本机品牌 `eeb1990a…`，双槽已刷并点验。
+
 # V10 · 手动 IP 页也接上那套键盘（2026-11-30 · 22:xx）
 
 **用户报**：「手动 IP」这个界面键盘也不对 —— 进来键盘就摆着，四个输入框和两个

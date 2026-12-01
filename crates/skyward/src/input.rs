@@ -40,7 +40,13 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 /// 每两秒重写一遍」——写一次驱动就把 THP 重配一遍（日志里每写一次就有一行
 /// `store_enable_touch_raw`），正按着的手指会断，而它并不能把延迟抹掉
 /// （2026-11-23 用户第二次反馈之后去掉）。
-const POKE_GAP: Duration = Duration::from_millis(300);
+///
+/// 2026-12-01 用户报「进 rec 解密完点屏幕没反应，要等五秒」：启动那几秒里
+/// 这个开关被写了三次 —— 副屏面板先注册（4.4 s）、主屏随后顶掉它（4.47 s）、
+/// 主页上来又写一次（5.3 s）。每写一次 THP 重配一次，触摸就断一段，三下叠
+/// 起来正好是「等五秒」。现在接管与后来的两次共用一个十秒的静默期：一次
+/// 启动只写一次，亮屏很久之后那一次照写。
+const POKE_GAP: Duration = Duration::from_secs(10);
 
 const KEYS: [KeyCode; 4] = [KeyCode::KEY_POWER, KeyCode::KEY_VOLUMEUP, KeyCode::KEY_VOLUMEDOWN, KeyCode::KEY_BACK];
 
@@ -464,8 +470,10 @@ impl Inputs {
                 self.wakeful.add(panel.dev.as_raw_fd())?;
             }
             self.panel_wait_until = None;
-            self.tell(&self.touch_writes)?;
-            self.writes_at = Some(Instant::now());
+            if self.writes_at.is_none_or(|at| at.elapsed() >= POKE_GAP) {
+                self.tell(&self.touch_writes)?;
+                self.writes_at = Some(Instant::now());
+            }
         }
         Ok(())
     }
@@ -476,8 +484,12 @@ impl Inputs {
         self.wakeful.add(dev.as_raw_fd())?;
         self.panel = Some(Panel::new(path, dev)?);
         self.panel_wait_until = None;
-        self.tell(&self.touch_writes)?;
-        self.writes_at = Some(Instant::now());
+        // 副屏先到、主屏顶掉它的那 70 ms 里再写一次，就是「启动后点不动」的
+        // 一半原因：写一次 THP 重配一次（2026-12-01）。
+        if self.writes_at.is_none_or(|at| at.elapsed() >= POKE_GAP) {
+            self.tell(&self.touch_writes)?;
+            self.writes_at = Some(Instant::now());
+        }
         Ok(())
     }
 
