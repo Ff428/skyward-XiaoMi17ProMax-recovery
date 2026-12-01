@@ -145,9 +145,18 @@ fn main() -> Result<()> {
                     .split_once('=')
                     .with_context(|| format!("--file wants IN_IMAGE=LOCAL, got {spec}"))?;
                 let data = std::fs::read(path).with_context(|| format!("read {path}"))?;
-                let was = rd.find(name).map(|e| e.data.len()).unwrap_or(0);
-                rd.replace(name, data.clone())?;
-                println!("{name}: {was} bytes -> {} bytes, from {path}", data.len());
+                match rd.find(name).map(|e| e.data.len()) {
+                    Some(was) => {
+                        rd.replace(name, data.clone())?;
+                        println!("{name}: {was} bytes -> {} bytes, from {path}", data.len());
+                    }
+                    None => {
+                        // 镜像里没有这一条：按普通文件加进去（2026-12-01，预加载那类补丁）。
+                        let n = data.len();
+                        rd.add(name, 0o100644, data)?;
+                        println!("{name}: added, {n} bytes, from {path}");
+                    }
+                }
             }
             img.ramdisk = rd.encode()?;
             let bytes = img.to_bytes()?;
