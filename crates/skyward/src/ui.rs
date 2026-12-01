@@ -4456,6 +4456,10 @@ impl Pages<'_> {
                 if self.closed.is_empty() {
                     skyward_sys::kmsg("the decrypt page is done; the menu shows")?;
                     self.app.decrypted();
+                    // 存储的空余要等 /data 挂上才读得到，而读数线程比它早：
+                    // 这里立刻要来一次全量，主页上屏时设备卡就带着可用空间
+                    // （2026-12-01 用户报那一格空着）。
+                    self.readings.ask_all();
                     // 用户的手指正是这时候落下来的：再叫一次触摸控制器
                     // （2026-11-23）。
                     self.inputs.poke()?;

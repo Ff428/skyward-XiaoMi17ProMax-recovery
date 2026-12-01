@@ -1,3 +1,60 @@
+# V13 · 设备卡上的「可用空间」补上了（2026-12-01）
+
+**用户报**：别人的 0.0.258 那版设备卡上有「可用空间」，我们的 V12 没有那一格。
+
+## 一、为什么没有
+
+`storage()` 的空余是 `/data` 的 `statvfs`，而 `/data` 是**解密页挂上去的**
+（`mounting it took 0.050 s`，落在 5.08 s）。读数线程比它早得多：
+
+```
+[3.08] recovery up          读数线程起来，第一次全量：/data 还没挂 → free = None
+[5.08] /data 挂上
+[5.08..35.08] 三十秒之内没有第二次全量  → 设备卡那一格一直空着
+```
+
+`readings.rs` 的 `ALL_EVERY` 是 30（每三十次电池读数才走一遍全量），启动那一次
+没读到，之后就得等三十秒。0.0.258 那版没有这个节流，它每秒都 `collect`，所以
+一进主页就有数字。
+
+## 二、改法
+
+```rust
+// readings.rs
+const ALL_EVERY: Duration = Duration::from_secs(30);
+const STORAGE_EVERY: Duration = Duration::from_millis(400);   // 存储还空着时的重试间隔
+const STORAGE_TRIES: u32 = 20;
+```
+
+- `Readings::ask_all()`：新的「连存储一起读」的请求，解密完成时叫一次
+  （`ui.rs` 的 `the decrypt page is done` 那一支）。`ask()` 仍是只读电池。
+- 上一次全量没读到 `storage.free` 就把 `storage_left` 记下，隔 `STORAGE_EVERY`
+  再采，最多二十次；读到了就归零，回到三十秒的周期。
+
+## 三、顺手修掉的一个更早的坑
+
+改第一版时把「每轮循环 +1」当成了秒数，结果启动那几秒 udev 事件成片到来、
+`ask()` 一秒叫十几次，`ticks` 飞快涨到阈值 —— **一秒里跑了十八次全量**
+（`storage:` 临时日志的实测），存储的二十次重试也在那一秒里耗光。
+
+现在间隔全部按 `Instant` 算，并且 `STORAGE_EVERY` 同时是**两个全量之间最短的
+间隔**，`ask()` 再密也不会连着采。
+
+## 四、真机点验（1200×2608，双槽 `5e129de5…`）
+
+```
+[3.081] popsicle 13.0.0 recovery up
+[5.650] the decrypt page is done; the menu shows
+[6.7  ] 截图：设备卡四格 —— B / 已解密 / 361.5GB 可用空间 / 100% 充电中
+```
+
+`/data` 的实际空余 `stat -f` 是 88262504 块 × 4096 = 361.4 GB，显示 361.5GB。
+
+## 五、版本与产物
+
+- `Cargo.toml` `13.0.0`、产物名 `skyward-V13-XiaoMi17ProMax`（三处 + `Cargo.lock`）。
+- 本机品牌 `5e129de5…`，双槽已刷并点验。
+
 # V12 · 修 V11 的触摸全断：接管与换面板都要写那一次（2026-12-01）
 
 ## 一、V11 错在哪
