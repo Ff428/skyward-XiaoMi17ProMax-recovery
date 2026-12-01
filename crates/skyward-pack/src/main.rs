@@ -28,6 +28,15 @@ enum Cmd {
     /// Unpack and pack an image's ramdisk unchanged, to check that a rebuilt
     /// archive keeps every entry.
     Repack { image: PathBuf, out: PathBuf },
+    /// 换掉镜像里的几个文件，其余原样：给别人出的包补一个修好的主程序用。
+    /// AVB footer 按新的镜像重写，分区大小沿用原镜像。
+    Swap {
+        image: PathBuf,
+        /// `镜像里的路径=本机文件`，可重复。
+        #[arg(long = "file", value_name = "IN_IMAGE=LOCAL")]
+        files: Vec<String>,
+        out: PathBuf,
+    },
     /// Join a kernel and another image's ramdisk into one boot image.
     Boot {
         /// Image holding the kernel (the device's boot partition).
@@ -126,6 +135,23 @@ fn main() -> Result<()> {
             let mut img = BootImage::read(&image)?;
             img.ramdisk = Ramdisk::decode(&img.ramdisk)?.encode()?;
             write(&out, &img, &img.to_bytes()?)
+        }
+        Cmd::Swap { image, files, out } => {
+            let size = partition_size(&image)?;
+            let mut img = BootImage::read(&image)?;
+            let mut rd = Ramdisk::decode(&img.ramdisk)?;
+            for spec in &files {
+                let (name, path) = spec
+                    .split_once('=')
+                    .with_context(|| format!("--file wants IN_IMAGE=LOCAL, got {spec}"))?;
+                let data = std::fs::read(path).with_context(|| format!("read {path}"))?;
+                let was = rd.find(name).map(|e| e.data.len()).unwrap_or(0);
+                rd.replace(name, data.clone())?;
+                println!("{name}: {was} bytes -> {} bytes, from {path}", data.len());
+            }
+            img.ramdisk = rd.encode()?;
+            let bytes = img.to_bytes()?;
+            write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes))?)
         }
         Cmd::Boot { kernel, ramdisk, out } => {
             let mut img = BootImage::read(&ramdisk)?;
