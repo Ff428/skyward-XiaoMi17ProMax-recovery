@@ -9,51 +9,46 @@ use crate::app::Screen;
 use crate::icons::Icon;
 use crate::lang::Lang;
 
-/// 出厂时单独摆在首页最上面、不进任何一栏的两条：无线网络与 Skyward 更新
-/// —— 一条把「联不联得出去」摆在最上面，一条是「有没有新版」。
+/// 出厂时单独摆在首页最上面、不进任何一栏的：四条最常用的（2026-11-28 用户
+/// 给的截图口径：无线网络、文件管理、模块管理、安装刷机）。
 ///
-/// 这一段取自上游 v0.5.35（2026-12-02 搬）：置顶两条、三栏、其余在「其他」。
-/// 原来这里是四条（无线网络 / 文件管理 / 模块管理 / 安装刷机）平铺，前三栏
-/// 的分法也与这一版不同；两处都只影响「没存过布局」的机器与「恢复默认顺序」，
-/// 已经自己排过的不动。
-pub const DEFAULT_TOP: [Entry; 2] = [Entry::Wlan, Entry::SkywardUpdate];
+/// 2026-12-02 一度按上游 v0.5.35 改成「顶置两条 + 三栏 3/8/7」，用户要回 V13
+/// 这套，改回来了 —— 出厂摆法是他手机上认得的那个样子，上游那一套留给出别的
+/// 机型的人。
+pub const DEFAULT_TOP: [Entry; 4] = [Entry::Wlan, Entry::Files, Entry::Modules, Entry::Install];
 
-/// 三栏：刷机备份 3、文件模块 8、系统设置 7。
-const FLASH: [Entry; 3] = [Entry::Install, Entry::Backup, Entry::Restore];
-const FILEWORK: [Entry; 8] = [
-    Entry::Files,
-    Entry::DataApps,
-    Entry::Modules,
-    Entry::Partitions,
-    Entry::Serve,
-    Entry::Fetch,
-    Entry::Usb,
-    Entry::FileTransfer,
-];
-const SETUP: [Entry; 7] = [
-    Entry::HomeOrder,
-    Entry::Settings,
-    Entry::Systems,
-    Entry::Update,
-    Entry::Reboot,
-    Entry::Avb,
-    Entry::Wipe,
-];
-
-/// 出厂时落在「其他」里的：上游 v0.5.35 那六条，加上本仓比上游多的五条
-/// （任务、录制、挂载、分区文件系统、关机），一条都不能丢 —— `normalize`
-/// 会把没提到的按默认顺序补回「其他」，但出厂这一份自己就要是完整的。
-pub const FACTORY_REST: [Entry; 11] = [
-    Entry::Decrypt,
-    Entry::Root,
-    Entry::Charge,
-    Entry::Terminal,
+/// 内置三栏里的条目，按截图上标出来的条数：刷机备份 3、文件模块 5、系统设置 11。
+const FLASH: [Entry; 3] = [Entry::FileTransfer, Entry::Backup, Entry::Restore];
+const FILEWORK: [Entry; 5] = [
     Entry::Relabel,
-    Entry::Logs,
-    Entry::Tasks,
-    Entry::Record,
-    Entry::Mount,
+    Entry::Serve,
+    Entry::Usb,
     Entry::Filesystems,
+    Entry::Fetch,
+];
+const SETUP: [Entry; 11] = [
+    Entry::Systems,
+    Entry::Root,
+    Entry::DataApps,
+    Entry::Terminal,
+    Entry::Record,
+    Entry::Charge,
+    Entry::Mount,
+    Entry::Partitions,
+    Entry::Tasks,
+    Entry::Avb,
+    Entry::Decrypt,
+];
+
+/// 出厂时落在「其他」里的那 8 条，按用户手机上那一份的先后。
+pub const FACTORY_REST: [Entry; 8] = [
+    Entry::Settings,
+    Entry::HomeOrder,
+    Entry::Logs,
+    Entry::Wipe,
+    Entry::Update,
+    Entry::SkywardUpdate,
+    Entry::Reboot,
     Entry::Shutdown,
 ];
 
@@ -175,9 +170,8 @@ pub fn upgrade(state: &mut super::State) {
         l.pick(["刷机与备份", "刷機與備份", "Flash & backup"]).to_string(),
         l.pick(["刷机备份", "刷機備份", "Flash backup"]).to_string(),
     ];
-    // 那一版唯一的一栏就是「安装 / 备份 / 恢复」，其余全在「其他」。
     let mut old_rest = default_rest();
-    old_rest.retain(|entry| ![Entry::Install, Entry::Backup, Entry::Restore].contains(entry));
+    old_rest.retain(|entry| !FLASH.contains(entry));
     let single = state.home_top.is_empty()
         && state.home_sections.len() == 1
         && old_names.contains(&state.home_sections[0].name)
@@ -642,14 +636,18 @@ mod tests {
     #[test]
     fn the_factory_layout_holds_every_entry_exactly_once() {
         let (top, sections, rest) = factory(Lang::Hans);
-        assert_eq!(top, vec![Entry::Wlan, Entry::SkywardUpdate], "顶上两条：无线网络与 Skyward 更新");
+        assert_eq!(
+            top,
+            vec![Entry::Wlan, Entry::Files, Entry::Modules, Entry::Install],
+            "截图上顶置的四条"
+        );
         let mut seen = std::collections::BTreeSet::new();
         for entry in top.iter().chain(sections.iter().flat_map(|s| s.entries.iter())).chain(rest.iter()) {
             assert!(seen.insert(entry.id()), "{} 只出现一次", entry.id());
         }
         assert_eq!(seen.len(), default_rest().len(), "三十一条一条不少");
-        assert_eq!(rest, FACTORY_REST.to_vec(), "「其他」里是这 11 条");
-        assert_eq!(rest.len(), 11);
+        assert_eq!(rest, FACTORY_REST.to_vec(), "「其他」里是这 8 条");
+        assert_eq!(rest.len(), 8);
     }
 
     #[test]

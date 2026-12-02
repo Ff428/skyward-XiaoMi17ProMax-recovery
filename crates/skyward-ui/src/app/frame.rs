@@ -151,11 +151,16 @@ impl Fold {
     }
 
     /// How strongly the bar, and its icon and words, show with the page
-    /// `offset` pixels down: the words fade out over the first stretch of
-    /// the fold, and the bar over the next.
+    /// `offset` pixels down: the words fade out over the first half of the
+    /// fold, and the bar over the whole of it.
+    ///
+    /// 淡出的长度跟着条子自己的高度走。以前写死 26dp —— 条子矮的时候正好，
+    /// 首页这条 44dp 就成了「手指一动整条消失、只剩它在收」：`shown` 还在
+    /// 一点点变矮，肉眼看却是空的那一段（2026-12-02 真机逐帧看出来的）。
     pub fn levels(&self, t: &Theme, offset: f32) -> (f32, f32) {
-        let along = offset.max(0.0) / t.m.dp(FOLD_FADE_DP);
-        ((2.0 - along).clamp(0.0, 1.0), (1.0 - along).clamp(0.0, 1.0))
+        let span = self.bar.h.max(t.m.dp(FOLD_FADE_DP));
+        let along = offset.max(0.0) / span;
+        ((2.0 - along * 2.0).clamp(0.0, 1.0), (1.0 - along).clamp(0.0, 1.0))
     }
 
     /// Draw what shows of the bar with the page `offset` pixels down, its

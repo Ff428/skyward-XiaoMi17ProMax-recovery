@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen, SearchScope,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen, SearchScope,
     Fetch, RecordSetting, Serving, SkywardCheck, SortKey, SkywardEnd, SkywardJob, SkywardStage, Slider, ImageAction, ImageCopy, Region, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     ChargeMode,
     ADDABLE,
@@ -387,10 +387,12 @@ pub fn home(cx: &Ctx) -> Frame {
     // 四屏：条目全展开时三屏装不下最后一条（2026-12-02，上游 v0.5.42）。
     let mut c = long_page_n(cx, 4);
     let mut out = Vec::new();
-    // 顶上一条搜索框：按功能名、分区名找东西（`Screen::Search` 是它飘上去之后的
-    // 样子 —— 那一段在 `act.rs` 里一直留着）。2026-12-02 按 0.0.258 那版搬回来。
+    // 顶上一条搜索框：按功能名、分区名找东西（点它进 `Screen::Search`）。
+    // 它不画进画布，交给 `Frame::fold` 去画 —— 手指往上带，条子的上沿钉在
+    // 原处、下沿跟着页面收，图标与文字先淡、条子后淡，收完下面的内容顶上来；
+    // 松手时过了多半就收到底，不过半弹回去（0.0.258 那版就是这个过渡）。
+    // 2026-12-02 用户点名的：「他的首页搜索框上滑会收起来，有过渡动画」。
     let search = Rect::new(t.m.margin, t.m.content_top, t.m.w as f32 - t.m.margin * 2.0, t.m.search_h);
-    widgets::search_capsule(&mut c, t, f, search, l.pick(SEARCH_HINT));
     out.push(Hit { rect: search, action: Action::Open(Screen::Search) });
     let mut y = search.y + search.h + t.m.after_search;
 
@@ -567,7 +569,11 @@ pub fn home(cx: &Ctx) -> Frame {
         true => std::borrow::Cow::Borrowed(HOME_TITLE),
         false => std::borrow::Cow::Owned(cx.state.home_title.clone()),
     };
-    Frame { back: false, ..Frame::new(t, c.crop_height(height), out, title, t.m.content_top) }
+    let mut frame = Frame { back: false, ..Frame::new(t, c.crop_height(height), out, title, t.m.content_top) };
+    // `span` 是「大标题还钉着、页面先走」的那一段：条子的高度加上它下面的
+    // 间距，正好是内容顶上来补掉的那一块。
+    frame.fold = Some(Fold { bar: search, hint: l.pick(SEARCH_HINT), span: search.h + t.m.after_search });
+    frame
 }
 
 /// 首页上的一栏：第一行是栏名（点它折叠），后面是条目（展开时）。

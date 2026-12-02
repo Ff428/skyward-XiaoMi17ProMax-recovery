@@ -51,6 +51,61 @@ impl App {
             }
             return Vec::new();
         }
+        // 排序页上拎着一栏走：手指过哪一栏的标题，就跟哪一栏换位；到了屏幕
+        // 上下那一条边上，页面自己滚（2026-12-02 用户要的「分组长按上下排序」，
+        // 手感与拎条目一致：换一格震一下，整栏从旧位置滑过来）。
+        if let Drag::SectionDrag(drag) = self.drag {
+            return match ev {
+                Touch::Move(_, y) => {
+                    self.drag_y = y;
+                    if self.drag_at.is_some_and(|at| now.saturating_sub(at) < DRAG_STEP_MS) {
+                        return Vec::new();
+                    }
+                    self.drag_at = Some(now);
+                    let theme = self.theme();
+                    let edge = theme.m.dp(90.0);
+                    let step = theme.m.row_h / 2.0;
+                    let floor = self.h as f32;
+                    let was = self.top().1;
+                    let at = if y < edge {
+                        (was - step).max(0.0)
+                    } else if y > floor - edge {
+                        (was + step).min(self.max_scroll())
+                    } else {
+                        was
+                    };
+                    if (at - was).abs() > 0.5 {
+                        self.top_mut().1 = at;
+                        self.dirty = true;
+                    }
+                    let Some(target) = self.section_at(y + at) else { return Vec::new() };
+                    if target == drag.at || !self.move_section(drag.at, target) {
+                        return Vec::new();
+                    }
+                    self.drag = Drag::SectionDrag(SectionDrag { at: target });
+                    self.refresh();
+                    if self.haptic_at.is_none_or(|at| now.saturating_sub(at) >= HAPTIC_STEP_MS) {
+                        self.haptic_at = Some(now);
+                        vec![Effect::Haptic]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Touch::Up => {
+                    self.drag = Drag::Idle;
+                    self.drag_at = None;
+                    self.haptic_at = None;
+                    self.refresh();
+                    vec![Effect::Haptic]
+                }
+                Touch::Down(..) => {
+                    self.drag = Drag::Idle;
+                    self.drag_at = None;
+                    self.haptic_at = None;
+                    Vec::new()
+                }
+            };
+        }
         // 排序页上拎着一条走：手指落到第几格，它就挪到第几格；松手就放下，
         // 摆法随即存进设置（2026-11-28）。拎着的时候不上滑、也不翻页。
         if let Drag::EntryDrag(drag) = self.drag {
@@ -644,6 +699,8 @@ impl App {
                 Drag::Pager => self.drag = Drag::Pager,
                 // 拎着的那一枚在 `Touch::Move` 开头就走了，落不到这里。
                 Drag::TileDrag(_) => {}
+                // 排序页上拎着一栏：同一条，移动也在开头就处理掉了。
+                Drag::SectionDrag(_) => {}
                 Drag::Idle => {}
             },
             Touch::Up => match std::mem::replace(&mut self.drag, Drag::Idle) {

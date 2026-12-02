@@ -713,7 +713,7 @@ impl App {
             let left = self.state.tiles_left();
             if left.is_empty() {
                 let said = l.pick(["磁贴都摆上了", "磁貼都擺上了", "Every tile is on the sheet"]);
-                out.text(&f.body, said, m.margin, add_top + m.dp(18.0), m.dp(12.5), white.with_alpha(150), None);
+                out.text(&f.body, said, m.margin, add_top + m.dp(18.0), m.dp(12.5), ink.with_alpha(150), None);
             } else {
                 // 候选已经三十几枚，平铺着找要扫很久：按「开关与动作」和「页面」
                 // 分两段，一排七个、小一圈（2026-11-28）。
@@ -737,13 +737,16 @@ impl App {
                     if tiles.is_empty() {
                         continue;
                     }
-                    out.text(&f.body, title, m.margin, top + m.dp(18.0), m.dp(11.5), white.with_alpha(150), None);
+                    out.text(&f.body, title, m.margin, top + m.dp(18.0), m.dp(11.5), ink.with_alpha(150), None);
                     for (k, tile) in tiles.iter().enumerate() {
                         let (col, line_no) = (k % cols, k / cols);
                         let cx = m.margin + slot_w * (col as f32 + 0.5);
                         let cy = top + m.dp(46.0) + line_no as f32 * pitch + small / 2.0;
-                        out.stroke_circle(cx, cy, small / 2.0, m.dp(1.3), white.with_alpha(115));
-                        Self::shade_glyph(out, &t, *tile, false, cx, cy, small * 0.46, white.with_alpha(200));
+                        // 墨色跟面板走：浅色（主题 0）与柔光（主题 2）面板是浅底，
+                        // 写死白就是「看不见的按钮」—— 2026-12-02 用户截图里
+                        // 「添加」那一段整片空的，就是这个。
+                        out.stroke_circle(cx, cy, small / 2.0, m.dp(1.3), ink.with_alpha(115));
+                        Self::shade_glyph(out, &t, *tile, false, cx, cy, small * 0.46, ink.with_alpha(200));
                         let name = tile.label(l);
                         // 名字太长就按格宽截：七列一格不到 200 像素。
                         let room = slot_w - m.dp(4.0);
@@ -756,7 +759,7 @@ impl App {
                             }
                             cut
                         };
-                        out.text_center(&f.body, &shown, cx, cy + small / 2.0 + m.dp(9.0), small_px, white.with_alpha(180));
+                        out.text_center(&f.body, &shown, cx, cy + small / 2.0 + m.dp(9.0), small_px, ink.with_alpha(180));
                         let reach = Rect::new(cx - slot_w / 2.0, cy - small / 2.0 - m.dp(3.0), slot_w, pitch - m.dp(6.0));
                         hits.push((reach, ShadeHit::TileAdd(*tile)));
                     }

@@ -1097,6 +1097,8 @@ enum Drag {
     /// 排序页上长按拎起来的一条：它在哪一列、那一列第一行的顶与行距，手指
     /// 现在指着第几格就把它挪到第几格（2026-11-28）。
     EntryDrag(EntryDrag),
+    /// 排序页上长按拎起来的一栏：手指过哪一栏，它就跟那一栏换位（2026-12-02）。
+    SectionDrag(SectionDrag),
 }
 
 /// 录屏那枚胶囊上一帧画在哪儿：整枚、左边暂停/继续那一下、右边结束那一下。
@@ -1725,6 +1727,13 @@ struct EntryDrag {
     total: usize,
 }
 
+/// 手指拎着的一栏：它此刻在第几位。换位时整栏上下一格一格地让，页面按
+/// `home_slide` 从旧位置滑到新位置（2026-12-02 用户要的「分组长按上下排序」）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SectionDrag {
+    at: usize,
+}
+
 
 
 /// 手指拖着的那一枚磁贴：它自己，和手指现在在哪儿。
@@ -1966,6 +1975,11 @@ pub struct App {
     /// 排序页拖动时每一行在页面坐标里的顶，按 y 升序（拎起来那一刻取的，
     /// 拖动时槽位不变，所以一整趟都按它算落点）。
     drag_edges: Vec<f32>,
+    /// 排序页上每一栏标题的位置：第几位、顶、底（页面坐标）。拎着一栏走时，
+    /// 手指落在哪一段就换到哪一位（2026-12-02）。
+    section_slots: Vec<(usize, f32, f32)>,
+    /// 那一栏开始滑的时刻：按时间收，不按帧数收。
+    home_slide_at: Option<u64>,
     /// How the page showed on the last frame, while it can be drawn so
     /// again: until it is rendered anew.
     shown: Option<View>,
@@ -2076,6 +2090,8 @@ impl App {
             row_press: None,
             row_art: None,
             drag_edges: Vec::new(),
+            section_slots: Vec::new(),
+            home_slide_at: None,
             shown: None,
             turn: None,
             layer: None,
@@ -2304,9 +2320,10 @@ impl App {
             return Some(now + 16);
         }
         let held = match self.drag {
-            Drag::Press { action: Some(Action::OpenEntry(_) | Action::HomePick(_)), at, .. } => Some(at + LONG_PRESS_MS),
-            // 排序页上按住一条，够久就拎起来拖着走。
-            Drag::Press { action: Some(Action::HomePick(_)), at, .. } => Some(at + LONG_PRESS_MS),
+            // 长按有下文的那几下：条目（排序页）、条目（文件管理）、一栏（排序页）。
+            Drag::Press { action: Some(Action::OpenEntry(_) | Action::HomePick(_) | Action::HomeOpenSection(_)), at, .. } => {
+                Some(at + LONG_PRESS_MS)
+            }
             _ => None,
         };
         let repeat = match self.button {
@@ -2615,11 +2632,22 @@ impl App {
                 None => self.drag = Drag::Held,
             }
         }
-        // 那一栏滑回自己的位置：每帧收一半，收到看不清就停。
-        if let Some((slot, slide)) = self.state.home_slide {
-            let next = slide * 0.42;
-            self.state.home_slide = if next.abs() < 0.08 { None } else { Some((slot, next)) };
-            self.refresh();
+        // 排序页上按住一栏的标题：拎起来，手指过哪一栏就跟哪一栏换位
+        // （2026-12-02 用户要的「分组长按上下排序」，与拎条目同一套手感：
+        // 换一格震一下、整栏从旧位置滑过来）。
+        if let Drag::Press { action: Some(Action::HomeOpenSection(i)), at, .. } = self.drag
+            && now >= at + LONG_PRESS_MS
+        {
+            self.materialize_home();
+            if i < self.state.home_sections.len() {
+                self.section_slots.clear();
+                self.drag = Drag::SectionDrag(SectionDrag { at: i });
+                self.drag_at = None;
+                fx.push(Effect::Haptic);
+                self.refresh();
+            } else {
+                self.drag = Drag::Held;
+            }
         }
         // An entry of the file manager held long enough, under a finger or
         // the power key, opens what can be done with it, a folder as much as
@@ -2630,26 +2658,14 @@ impl App {
             self.drag = Drag::Held;
             fx.extend(self.held_entry(i));
         }
-        // 那一栏滑回自己的位置：每帧收一半，收到看不清就停（2026-11-28）。
+        // 那一栏滑回自己的位置：按时间收。以前每帧乘 0.42，60 帧下四帧就到了，
+        // 看着是「一下跳过去」；现在 τ≈70 ms，二百多毫秒滑完（2026-12-02）。
         if let Some((slot, slide)) = self.state.home_slide {
-            let next = slide * 0.42;
-            self.state.home_slide = if next.abs() < 0.08 { None } else { Some((slot, next)) };
+            let dt = self.home_slide_at.map_or(16.0, |at| now.saturating_sub(at) as f32).clamp(1.0, 48.0);
+            self.home_slide_at = Some(now);
+            let next = slide * (-dt / 70.0).exp();
+            self.state.home_slide = if next.abs() < 0.06 { None } else { Some((slot, next)) };
             self.refresh();
-        }
-        // 排序页上按住一条：拎起来，之后跟着手指上下走（2026-11-28）。
-        if let Drag::Press { action: Some(Action::HomePick(entry)), at, .. } = self.drag
-            && now >= at + LONG_PRESS_MS
-        {
-            match self.lift_entry(entry) {
-                Some(lifted) => {
-                    // 刚拎起来时先不画浮动卡：这一行还在原位，一出现就少一行，
-                    // 下面的行会“跳”一下。等第一次真的移动了再画（2026-11-28）。
-                    self.drag = Drag::EntryDrag(lifted);
-                    fx.push(Effect::Haptic);
-                    self.refresh();
-                }
-                None => self.drag = Drag::Held,
-            }
         }
         // 模块长按 = 标记下次启动时移除（再长按一次取消），和 KSU 的做法一致。
         if let Drag::Press { action: Some(Action::ModuleToggle(i)), at, .. } = self.drag
@@ -2949,6 +2965,83 @@ impl App {
         };
         self.drag_edges = edges;
         moved
+    }
+
+    /// 排序页上手指在页面 `page_y` 处指着第几栏：按最近的一栏标题算。
+    /// 栏高不一样（展开的栏带一排条目），所以记的是每一栏标题的位置，不是
+    /// 「第几格乘行距」。
+    fn section_at(&mut self, page_y: f32) -> Option<usize> {
+        let found = self.frame.as_ref().map(|frame| {
+            let mut slots: Vec<(usize, f32, f32)> = frame
+                .hits
+                .iter()
+                .filter_map(|h| match h.action {
+                    Action::HomeOpenSection(i) | Action::HomeToSection(Some(i)) => Some((i, h.rect.y, h.rect.y + h.rect.h)),
+                    _ => None,
+                })
+                .collect();
+            slots.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+            slots.dedup_by_key(|slot| slot.0);
+            slots
+        });
+        if let Some(slots) = found
+            && !slots.is_empty()
+        {
+            self.section_slots = slots;
+        }
+        if self.section_slots.is_empty() {
+            return None;
+        }
+        let mut best: Option<(usize, f32)> = None;
+        for &(i, top, bottom) in &self.section_slots {
+            let away = if page_y < top {
+                top - page_y
+            } else if page_y > bottom {
+                page_y - bottom
+            } else {
+                0.0
+            };
+            if best.is_none_or(|(_, was)| away < was) {
+                best = Some((i, away));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+
+    /// 把第 `from` 栏挪到第 `to` 位，其余各栏让位；「其他」跟着改自己的位置。
+    fn move_section(&mut self, from: usize, to: usize) -> bool {
+        let len = self.state.home_sections.len();
+        if from >= len || to >= len || from == to {
+            return false;
+        }
+        let section = self.state.home_sections.remove(from);
+        self.state.home_sections.insert(to, section);
+        if let Some(rest) = self.state.home_rest_at {
+            let moved = if from < rest && to >= rest {
+                rest - 1
+            } else if from > rest && to <= rest {
+                rest + 1
+            } else {
+                rest
+            };
+            self.state.home_rest_at = Some(moved.min(len));
+        }
+        if self.state.section_view == Some(from) {
+            self.state.section_view = Some(to);
+        }
+        // 记下的标题位置跟着换名次：这一帧还没重画，下一次 Move 就靠它。
+        for slot in &mut self.section_slots {
+            if slot.0 == from {
+                slot.0 = to;
+            } else if from < to && slot.0 > from && slot.0 <= to {
+                slot.0 -= 1;
+            } else if to < from && slot.0 >= to && slot.0 < from {
+                slot.0 += 1;
+            }
+        }
+        // 从原来的位置滑到新的位置，不是一下跳过去。
+        self.state.home_slide = Some((to, if to < from { 3.2 } else { -3.2 }));
+        true
     }
 
     /// 拎到「单独放在首页」那一段：放进顶置的第一格。
