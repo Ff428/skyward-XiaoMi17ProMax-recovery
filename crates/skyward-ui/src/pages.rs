@@ -387,8 +387,12 @@ pub fn home(cx: &Ctx) -> Frame {
     // 四屏：条目全展开时三屏装不下最后一条（2026-12-02，上游 v0.5.42）。
     let mut c = long_page_n(cx, 4);
     let mut out = Vec::new();
-    // No search bar: the page starts with the phone itself.
-    let mut y = t.m.content_top;
+    // 顶上一条搜索框：按功能名、分区名找东西（`Screen::Search` 是它飘上去之后的
+    // 样子 —— 那一段在 `act.rs` 里一直留着）。2026-12-02 按 0.0.258 那版搬回来。
+    let search = Rect::new(t.m.margin, t.m.content_top, t.m.w as f32 - t.m.margin * 2.0, t.m.search_h);
+    widgets::search_capsule(&mut c, t, f, search, l.pick(SEARCH_HINT));
+    out.push(Hit { rect: search, action: Action::Open(Screen::Search) });
+    let mut y = search.y + search.h + t.m.after_search;
 
     // Under the phone's name the card holds only what asks for something to
     // be done: a battery too low to install on, an update waiting to merge,
@@ -1842,7 +1846,10 @@ pub fn decrypt(cx: &Ctx) -> Frame {
         // Without a lock kept, the page the start opens on is the one to type
         // it into: nothing turns while the phone's own parts come up, and the
         // keyboard takes nothing until the lock is known.
-        Data::Closed | Data::Opening if !cx.state.remember => code(cx, c, 0, Keys::Digits, true),
+        // 还没有记住的密码时先给一把键盘：上一次解出来是哪一种就用哪一种，
+        // 没有记录时按数字键盘（最常见的）。混合密码的机器第二次起直接是
+        // 26 键，不再先闪一下数字键盘（2026-12-02 用户报）。
+        Data::Closed | Data::Opening if !cx.state.remember => code(cx, c, 0, cx.state.lock_hint.unwrap_or(Keys::Digits), true),
         Data::Closed | Data::Opening => data_status(
             cx,
             c,

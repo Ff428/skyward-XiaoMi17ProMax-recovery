@@ -325,6 +325,10 @@ pub struct State {
     /// pages tell how far each zone is from UTC.
     pub now: i64,
     pub vibrate: bool,
+    /// 上一次解出来的锁屏是哪一种（图案 / 数字 / 混合），存在 /metadata 上，
+    /// 这次起来先用它画键盘：不然一台混合密码的机器每次都先弹数字键盘，
+    /// 等锁类型读出来再换成 26 键（2026-12-02 用户报）。
+    pub lock_hint: Option<crate::app::decrypt::Keys>,
     /// How strongly the motor taps, from 0 at the slider's left end to 1
     /// at its right.
     pub vibration: f32,
@@ -808,6 +812,7 @@ impl Default for State {
             system_zone: None,
             now: 0,
             vibrate: true,
+            lock_hint: None,
             // The default tap is 0.7 of the full strength: at the slider's
             // own start the motor is barely felt on this phone (2026-11-13).
             entry_names: std::collections::BTreeMap::new(),

@@ -1145,6 +1145,8 @@ fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
             Lock::PIN => Keys::Digits,
             _ => Keys::Letters,
         };
+        // 记下这一台用哪一种锁：下次起来先把对的键盘摆出来（2026-12-02）。
+        crate::remember::keep_lock_kind(c.lock);
         (c.user, keys)
     });
     app.data_waiting(waiting);
@@ -2001,6 +2003,13 @@ impl<'a> Pages<'a> {
         // Kept only where a lock was kept before: keeping it is chosen at the
         // decrypt page, with the risk of it said first, not taken for granted.
         app.state.remember = remembered.is_some();
+        // 上一次解出来的锁屏类型：先按它摆键盘，混合密码的机器不用先闪一下
+        // 数字键盘（2026-12-02 用户报）。
+        app.state.lock_hint = crate::remember::lock_kind().map(|kind| match kind {
+            skyward_crypto::user::Lock::PATTERN => skyward_ui::app::Keys::Pattern,
+            skyward_crypto::user::Lock::PIN => skyward_ui::app::Keys::Digits,
+            _ => skyward_ui::app::Keys::Letters,
+        });
         Ok(Pages {
             cfg,
             programs,

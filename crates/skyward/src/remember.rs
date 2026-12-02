@@ -155,6 +155,44 @@ pub fn forget() -> Result<()> {
     })
 }
 
+/// 上一次解出来的锁屏是哪一种，按手机自己的编号（1 图案、3 PIN、4 混合密码）。
+/// 只为一个用处：下次起来先把对的键盘摆出来 —— 不然混合密码的机器每次都先
+/// 弹数字键盘，等锁类型读出来再换成 26 键（2026-12-02 用户报）。
+///
+/// 它不进 `credential` 那份文件：那份已经封起来了，这一条只是「键盘长什么样」，
+/// 丢了最多先闪一下数字键盘。
+pub const LOCK_KIND: &str = "/metadata/skyward/lock-kind";
+
+/// 上一次的锁屏类型，没有记录就是 `None`。
+pub fn lock_kind() -> Option<i32> {
+    let at = Path::new(METADATA);
+    let mounted = skyward_block::mount::is_mount_point(at).unwrap_or(false);
+    if !mounted && skyward_block::mount::mount_ro(&Path::new(skyward_block::BY_NAME).join("metadata"), at).is_err() {
+        return None;
+    }
+    let kept = std::fs::read_to_string(LOCK_KIND).ok().and_then(|t| t.trim().parse::<i32>().ok());
+    if !mounted {
+        let _ = skyward_block::mount::umount(at);
+    }
+    // 0 是「没有锁屏」，不是一种键盘。
+    kept.filter(|kind| *kind > 0)
+}
+
+/// 记下这一次的锁屏类型。
+pub fn keep_lock_kind(kind: i32) {
+    if kind <= 0 {
+        return;
+    }
+    let _ = writable(|| {
+        let at = Path::new(LOCK_KIND);
+        if let Some(dir) = at.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+        }
+        std::fs::write(at, kind.to_string()).with_context(|| format!("write {}", at.display()))?;
+        Ok(())
+    });
+}
+
 /// Where the mark that the switch was turned off lies: a phone that has one
 /// keeps no lock, and keeps none at the next start either.
 pub const OPTED_OUT: &str = "/metadata/skyward/no-remember";

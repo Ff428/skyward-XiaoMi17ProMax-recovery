@@ -49,6 +49,8 @@ pub enum Tile {
     HomeOrder,
     /// 布局备份：把首页与磁贴的摆法写成一个文件，也能读回来。
     Layout,
+    /// 充电设置：限温、快充档位与电池信息都在那一页（2026-12-02 从 0.0.258 那版搬）。
+    Charge,
 }
 
 /// 没存过时摆的：v124 那十二枚，一行四个、三排。
@@ -68,7 +70,7 @@ pub const DEFAULT: [Tile; 12] = [
 ];
 
 /// 全部磁贴，按默认摆的顺序排：前十二个是 [`DEFAULT`]，后面是后加的。
-pub const TILES: [Tile; 34] = [
+pub const TILES: [Tile; 35] = [
     Tile::Wlan,
     Tile::Screenshot,
     Tile::Reboot,
@@ -103,6 +105,7 @@ pub const TILES: [Tile; 34] = [
     Tile::Relabel,
     Tile::HomeOrder,
     Tile::Layout,
+    Tile::Charge,
 ];
 
 impl Tile {
@@ -143,6 +146,7 @@ impl Tile {
             Tile::Relabel => "relabel",
             Tile::HomeOrder => "homeorder",
             Tile::Layout => "layout",
+            Tile::Charge => "charge",
         }
     }
 
@@ -188,6 +192,7 @@ impl Tile {
             Tile::Relabel => l.pick(["文件标签", "檔案標籤", "Relabel"]),
             Tile::HomeOrder => l.pick(["首页排序", "首頁排序", "Home order"]),
             Tile::Layout => l.pick(["布局备份", "佈局備份", "Layout backup"]),
+            Tile::Charge => l.pick(["充电设置", "充電設定", "Charging"]),
         }
     }
 
@@ -240,6 +245,7 @@ impl Tile {
             Tile::Relabel => Icon::Layers,
             Tile::HomeOrder => Icon::Sort,
             Tile::Layout => Icon::Backup,
+            Tile::Charge => Icon::Battery,
         })
     }
 
@@ -280,6 +286,7 @@ impl Tile {
             Tile::Relabel => Some(Screen::Relabel),
             Tile::HomeOrder => Some(Screen::HomeOrder),
             Tile::Layout => Some(Screen::Layout),
+            Tile::Charge => Some(Screen::Charge),
         }
     }
 
