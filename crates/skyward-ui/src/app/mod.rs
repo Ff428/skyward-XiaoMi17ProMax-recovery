@@ -2635,14 +2635,22 @@ impl App {
         // 排序页上按住一栏的标题：拎起来，手指过哪一栏就跟哪一栏换位
         // （2026-12-02 用户要的「分组长按上下排序」，与拎条目同一套手感：
         // 换一格震一下、整栏从旧位置滑过来）。
-        if let Drag::Press { action: Some(Action::HomeOpenSection(i)), at, .. } = self.drag
+        if let Drag::Press { action: Some(Action::HomeOpenSection(i) | Action::HomeToSection(Some(i))), at, .. } = self.drag
             && now >= at + LONG_PRESS_MS
         {
             self.materialize_home();
             if i < self.state.home_sections.len() {
-                self.section_slots.clear();
+                // 手上拎着一条也照样能拎起一栏（2026-12-02）。这里先不把那条放
+                // 下：放下会让「单独放在首页」那块少一行、整排栏目往上跳，拖动
+                // 判位置的参照系跟着错位（手指还按在旧位置、判断却按新布局算），
+                // 真机上就是「拎着一条再拖栏，栏不换位」。等松手再放下（见
+                // input.rs 的 SectionDrag Up）。
+                self.state.home_grab = Some(i);
                 self.drag = Drag::SectionDrag(SectionDrag { at: i });
                 self.drag_at = None;
+                // 长按这一刻把各栏标题的物理位置拍下来，整段拖动都用这张快照
+                // 判「手指停在第几栏」，换位后栏怎么重排都不影响（2026-12-02）。
+                self.section_slots = self.capture_section_slots();
                 fx.push(Effect::Haptic);
                 self.refresh();
             } else {
@@ -2967,27 +2975,33 @@ impl App {
         moved
     }
 
+    /// 从当前这一帧的命中表里取各栏标题的几何（页面坐标）。
+    fn capture_section_slots(&self) -> Vec<(usize, f32, f32)> {
+        let Some(frame) = self.frame.as_ref() else { return Vec::new() };
+        let mut slots: Vec<(usize, f32, f32)> = frame
+            .hits
+            .iter()
+            .filter_map(|h| match h.action {
+                Action::HomeOpenSection(i) | Action::HomeToSection(Some(i)) => Some((i, h.rect.y, h.rect.y + h.rect.h)),
+                _ => None,
+            })
+            .collect();
+        slots.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        slots.dedup_by_key(|slot| slot.0);
+        slots
+    }
+
     /// 排序页上手指在页面 `page_y` 处指着第几栏：按最近的一栏标题算。
     /// 栏高不一样（展开的栏带一排条目），所以记的是每一栏标题的位置，不是
     /// 「第几格乘行距」。
+    ///
+    /// 拖动全程用长按那一刻定下的槽位快照（`section_slots`），不再每帧从
+    /// 重排后的帧重建 —— 换过位之后各栏高矮不同会整体重排，手指明明停在第
+    /// 2 栏，最近栏却算成第 3 栏，栏就一路滑到最底（2026-12-02 用户报的
+    /// 「拖动换位没效果 / 乱跑到最后」）。快照在长按开始时取一次，松手清掉。
     fn section_at(&mut self, page_y: f32) -> Option<usize> {
-        let found = self.frame.as_ref().map(|frame| {
-            let mut slots: Vec<(usize, f32, f32)> = frame
-                .hits
-                .iter()
-                .filter_map(|h| match h.action {
-                    Action::HomeOpenSection(i) | Action::HomeToSection(Some(i)) => Some((i, h.rect.y, h.rect.y + h.rect.h)),
-                    _ => None,
-                })
-                .collect();
-            slots.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            slots.dedup_by_key(|slot| slot.0);
-            slots
-        });
-        if let Some(slots) = found
-            && !slots.is_empty()
-        {
-            self.section_slots = slots;
+        if self.section_slots.is_empty() {
+            self.section_slots = self.capture_section_slots();
         }
         if self.section_slots.is_empty() {
             return None;
@@ -3029,16 +3043,14 @@ impl App {
         if self.state.section_view == Some(from) {
             self.state.section_view = Some(to);
         }
-        // 记下的标题位置跟着换名次：这一帧还没重画，下一次 Move 就靠它。
-        for slot in &mut self.section_slots {
-            if slot.0 == from {
-                slot.0 = to;
-            } else if from < to && slot.0 > from && slot.0 <= to {
-                slot.0 -= 1;
-            } else if to < from && slot.0 >= to && slot.0 < from {
-                slot.0 += 1;
-            }
+        if self.state.home_grab == Some(from) {
+            self.state.home_grab = Some(to);
         }
+        // 槽位快照（`section_slots`）不能在这里清：它是拖动开始时按物理位置
+        // 定下的参照系，手指停在第几栏就换到第几栏，跟栏被挪走后怎么重排无关。
+        // 以前每换一次就清、下一帧从重排后的帧重建，手指明明还在第 2 栏却被算
+        // 成第 3 栏，一栏就从第 1 位被拖到最底（2026-12-02 用户报的）。
+        // 快照在长按开始取、松手清。
         // 从原来的位置滑到新的位置，不是一下跳过去。
         self.state.home_slide = Some((to, if to < from { 3.2 } else { -3.2 }));
         true

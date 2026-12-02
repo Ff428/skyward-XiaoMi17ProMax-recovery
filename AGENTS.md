@@ -93,7 +93,7 @@ $env:SKYWARD_BRAND_TITLE="Skyward"; $env:SKYWARD_BRAND_AUTHOR="© 2026 Skyward";
 python scripts/local_build.py --deliver --official
 ```
 
-- 产物名固定：`skyward-V18-XiaoMi17ProMax.img` / `…-official.img`（`V15` 是当前对外版本，Cargo 里记 `15.0.0`）。改版要同时动三处：`Cargo.toml` 的 `version`、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace`。
+- 产物名固定：`skyward-V21-XiaoMi17ProMax.img` / `…-official.img`（`V21` 是当前对外版本，Cargo 里记 `21.0.0`）。改版要同时动三处：`Cargo.toml` 的 `version`、`scripts/local_build.py` 的 `--product`、CI 的 `NAME`，再 `cargo update --offline --workspace`。
 - `--deliver` 拷到 `D:\WorkBuddyAI\2026-11-13-20-45-53\output\`，只留当前这一对，更旧的进 `output/archive/`。出官方版会把品牌版挪进 archive，记得拷回来并重写 `SHA256SUMS`。
 - **不设 `RUSTUP_HOME`**。同树同机逐字节相同；zip 不可复现（内含时间戳）。
 

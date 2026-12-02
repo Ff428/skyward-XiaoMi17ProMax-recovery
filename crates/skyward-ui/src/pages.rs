@@ -794,6 +794,13 @@ pub fn home_order(cx: &Ctx) -> Frame {
             format!("{} · {count}", section.name)
         };
         y = widgets::section_bar(&mut c, t, f, before, &label) - dy;
+        // 拎着的那一栏：标题条点亮，看得见手上有东西（2026-12-02：原来长按之后
+        // 一点动静都没有，直到跨过邻居才换位，用户以为没抓起来）。
+        if s.home_grab == Some(i) {
+            let (top, h) = (before + m.dp(5.0), m.section_block - m.dp(10.0));
+            c.fill_round_rect(m.margin, top, m.w as f32 - m.margin * 2.0, h, m.card_radius * 0.7, t.pal.accent.with_alpha(96));
+            c.text_top(&f.label, &label, m.margin + m.inner, top + (h - m.label_px) * 0.5, m.label_px, crate::color::ink_on(t.pal.accent), None);
+        }
         out.push(Hit {
             rect: Rect::new(m.margin, before, m.w as f32 - m.margin * 2.0 - m.dp(56.0), m.section_block),
             action: match pick {

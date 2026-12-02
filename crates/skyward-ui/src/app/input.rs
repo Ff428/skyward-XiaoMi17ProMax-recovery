@@ -83,6 +83,7 @@ impl App {
                         return Vec::new();
                     }
                     self.drag = Drag::SectionDrag(SectionDrag { at: target });
+                    self.state.home_grab = Some(target);
                     self.refresh();
                     if self.haptic_at.is_none_or(|at| now.saturating_sub(at) >= HAPTIC_STEP_MS) {
                         self.haptic_at = Some(now);
@@ -95,6 +96,11 @@ impl App {
                     self.drag = Drag::Idle;
                     self.drag_at = None;
                     self.haptic_at = None;
+                    self.state.home_grab = None;
+                    // 拖动开始前拎着的那条，到这里才放下（拖动期间先留着，免得
+                    // 「单独放在首页」少一行、整排栏目上跳，把判位置的参照系带偏）。
+                    self.state.home_pick = None;
+                    self.section_slots.clear();
                     self.refresh();
                     vec![Effect::Haptic]
                 }
@@ -102,6 +108,9 @@ impl App {
                     self.drag = Drag::Idle;
                     self.drag_at = None;
                     self.haptic_at = None;
+                    self.state.home_grab = None;
+                    self.state.home_pick = None;
+                    self.section_slots.clear();
                     Vec::new()
                 }
             };

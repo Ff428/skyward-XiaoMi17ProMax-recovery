@@ -6,7 +6,7 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.6.0.XPBCNXM` 的 recovery 分区（交付代号 4.0.8.0） |
-| 镜像 | `skyward-V18-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
+| 镜像 | `skyward-V21-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
 | 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
@@ -66,8 +66,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V18-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V18-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V21-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V21-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -80,8 +80,8 @@ fastboot reboot recovery
 Release 里的两个 `.img` 都是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-c11ebbc7e82806aab2cef2572b438eac32e82d6a93b38a0efececaeb485c9434  skyward-V18-XiaoMi17ProMax.img
-c098c9bcc3ad0980446f508f7e9bd6749e333138ce78d0f1574cfc900a567ddf  skyward-V18-XiaoMi17ProMax-official.img
+c653450bfc4139f335dbb35d16c6e946456361fe7018b0d54e623fa6d87232cd  skyward-V21-XiaoMi17ProMax.img
+30bed36c2e937ab70c8465683d87082d0bd8220f5c6dc7a8468b55601c65e755  skyward-V21-XiaoMi17ProMax-official.img
 ```
 
 上面这一对是**本机**出的（V14 的 CI 还没跑；跑完 CI 那一对会换成 CI 的摘要，
@@ -98,7 +98,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V18-XiaoMi17ProMax.zip skyward-V14-XiaoMi17ProMax.img
+zip -9 -j skyward-V21-XiaoMi17ProMax.zip skyward-V21-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -111,7 +111,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V18-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
+- 产物：`out/skyward-V21-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 出官方版（品牌常量是编译期 `option_env!`，必须先 `touch` 让库重编）：

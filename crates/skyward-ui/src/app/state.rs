@@ -713,6 +713,10 @@ pub struct State {
     /// 按住拖起来的那一条，和它现在画在整页的哪个 y（同步自 Ff428，
     /// 2026-11-28）。
     pub home_slide: Option<(usize, f32)>,
+    /// 排序页上正被拎着的那一栏：画它的标题条时点亮，让人看得见手上有东西
+    /// （2026-12-02 用户：长按拖动「没有效果」——其实是抓到了，只是没有任何
+    /// 动静，直到跨过邻居才换位）。
+    pub home_grab: Option<usize>,
     /// 正在改名/新建的那个分组：`None` 是新建。
     pub section_edit: Option<usize>,
     /// 二级页正在看的那一栏。
@@ -975,6 +979,7 @@ impl Default for State {
             home_rest: crate::app::home::default_rest(),
             home_drag: None,
             home_slide: None,
+            home_grab: None,
             home_rest_collapsed: false,
             home_keep_open: false,
             home_rest_name: String::new(),

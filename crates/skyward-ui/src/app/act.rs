@@ -1225,6 +1225,7 @@ impl App {
                 self.state.home_top = top;
                 self.state.home_rest = rest;
                 self.state.home_pick = None;
+                self.state.home_grab = None;
                 self.refresh();
             }
             Action::TypeInto(field) => {
