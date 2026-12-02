@@ -133,14 +133,16 @@ fn cut(src: &[u8], w: u32, h: u32, channels: usize, size: u32) -> Vec<u8> {
 /// is kept at all, the caller falls back to the model.
 /// The name the phone gives itself, out of the two places the settings keep one.
 ///
-/// 设置里的「设备名称」默认就是机型（`Xiaomi 17` 这种），没人改过时它和机型一字
-/// 不差——那不是名字，是型号；用户自己起的那个在蓝牙名里，改名时不一定跟着改。
-/// 所以姓名的先后是：设置里那个**改过的**名字 → 蓝牙名 → 设置里的名字
-/// （2026-11-23）。
+/// **蓝牙名排第一**：改名时 MIUI 只保证 `bluetooth_name` 跟着变，设置里的
+/// `device_name` 很可能还是老的（2026-12-02 用户报：手机改名成「Xiaomi 18
+/// Pro Max」，首页卡片还写着「Xiaomi 17 Pro Max」——设置里那份停在 17，
+/// 蓝牙名早就是 18 了）。
+///
+/// 所以先后是：蓝牙名 → 设置里那个**改过的**名字（和机型一字不差的不算名字，
+/// 是型号）→ 设置里那个原样的名字 → 调用方给的机型。
 pub fn device_name(global: &Path, secure: &Path, model: Option<&str>) -> Option<String> {
-    let chosen = named(global, b"device_name").filter(|name| Some(name.as_str()) != model);
-    chosen
-        .or_else(|| named(secure, b"bluetooth_name"))
+    named(secure, b"bluetooth_name")
+        .or_else(|| named(global, b"device_name").filter(|name| Some(name.as_str()) != model))
         .or_else(|| named(secure, b"device_name"))
 }
 
@@ -287,14 +289,14 @@ mod tests {
         std::fs::write(&g, &global).unwrap();
         std::fs::write(&s, &secure).unwrap();
         assert_eq!(device_name(&g, &s, Some("Xiaomi 17")).as_deref(), Some("Mari0us"));
-        // 真的改过的名字还是它优先。
-        assert_eq!(device_name(&g, &s, Some("Something else")).as_deref(), Some("Xiaomi 17"));
+        // 蓝牙名不管机型是什么都是它：改名时它才是真的跟着变的那个（2026-12-02）。
+        assert_eq!(device_name(&g, &s, Some("Something else")).as_deref(), Some("Mari0us"));
         let _ = std::fs::remove_file(&g);
         let _ = std::fs::remove_file(&s);
     }
 
     #[test]
-    fn the_name_the_settings_keep_is_read_before_the_bluetooth_one() {
+    fn the_bluetooth_name_is_read_before_the_one_in_the_settings() {
         // What the phone keeps: zero, index, zero, length, then the bytes.
         let mut global = vec![b'X'; 20];
         global.extend(b"\x00\x06\x00\x0bdevice_name/\x00\x07\x00\x09Xiaomi 17/");
@@ -303,9 +305,24 @@ mod tests {
         let (g, s) = (std::env::temp_dir().join("skyward-avatar-global-test"), std::env::temp_dir().join("skyward-avatar-secure-test"));
         std::fs::write(&g, &global).unwrap();
         std::fs::write(&s, &secure).unwrap();
-        // 设置里改的名字（global）比蓝牙名（secure）优先：改了名之后蓝牙名不一定跟着。
-        assert_eq!(device_name(&g, &s, Some("Xiaomi 17")).as_deref(), Some("Mari0us"), "the setting names the model, so the Bluetooth name answers");
-        assert_eq!(device_name(&g, &s, None).as_deref(), Some("Xiaomi 17"), "with no model to compare, the setting stands");
+        // 蓝牙名优先：改名时设置里的 device_name 可以停在老名字上（2026-12-02）。
+        assert_eq!(device_name(&g, &s, Some("Xiaomi 17")).as_deref(), Some("Mari0us"), "the Bluetooth name answers first");
+        assert_eq!(device_name(&g, &s, None).as_deref(), Some("Mari0us"), "with no model to compare it still answers first");
+        let _ = std::fs::remove_file(&g);
+        let _ = std::fs::remove_file(&s);
+    }
+
+    #[test]
+    fn without_a_bluetooth_name_the_settings_name_stands() {
+        // 蓝牙从没配过对（secure 里没有 bluetooth_name）时，设置里那份就是名字。
+        let mut global = vec![b'X'; 20];
+        global.extend(b"\x00\x06\x00\x0bdevice_name/\x00\x07\x00\x09Xiaomi 17/");
+        let mut secure = vec![b'X'; 20];
+        secure.extend(b"\x00\x06\x00\x0bdevice_name/\x00\x07\x00\x07Mari0us/");
+        let (g, s) = (std::env::temp_dir().join("skyward-avatar-fallback-g"), std::env::temp_dir().join("skyward-avatar-fallback-s"));
+        std::fs::write(&g, &global).unwrap();
+        std::fs::write(&s, &secure).unwrap();
+        assert_eq!(device_name(&g, &s, Some("Xiaomi 17")).as_deref(), Some("Mari0us"));
         let _ = std::fs::remove_file(&g);
         let _ = std::fs::remove_file(&s);
     }

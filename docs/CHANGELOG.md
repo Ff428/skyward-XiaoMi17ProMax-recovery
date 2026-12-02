@@ -1,3 +1,32 @@
+# V17 · 首页那张卡上的名字跟蓝牙名走（2026-12-02）
+
+**用户报**：手机改名成「Xiaomi 18 Pro Max」，首页卡片还写着「Xiaomi 17 Pro Max」，
+改蓝牙名也不跟着变。
+
+真机上的三份数据：
+
+| 位置 | 值 |
+| --- | --- |
+| `/data/system/users/0/settings_secure.xml` 的 `bluetooth_name` | `Xiaomi 18 Pro Max` |
+| `/data/system/users/0/settings_global.xml` 的 `device_name` | `Xiaomi 17 Pro Max`（停在老名字） |
+| `ro.product.marketname` | 空（这台机器只有 `ro.product.model` = `2509FPN0BC`） |
+
+老逻辑：先读 `device_name`，只有它「一字不差就是机型」才让位给蓝牙名。这台机器
+`marketname` 是空的，`model` 成了空串，`filter` 永远通过 —— 于是永远用 global 那个
+停在 17 的名字，蓝牙名一次都没读到过。
+
+改成**蓝牙名优先**：`bluetooth_name` → `device_name`（改过的、不等于机型的）→
+`device_name`（secure 里那份）→ 机型。改名时 MIUI 只保证蓝牙名跟着变，这是唯一
+靠得住的那一份。
+
+测试同步：`the_bluetooth_name_is_read_before_the_one_in_the_settings`（改名）与新的
+`without_a_bluetooth_name_the_settings_name_stands`（没配过蓝牙时退回设置里那份）。
+
+## 版本与产物
+
+- `Cargo.toml` `17.0.0`、产物名 `skyward-V17-XiaoMi17ProMax`（Cargo /
+  `scripts/local_build.py` / CI `NAME` 三处 + `Cargo.lock`）。
+
 # V16 · 首页回 V13 的摆法 · 搜索条上滑收起来 · 控制中心浅色下看得见 · 分组拖动排序（2026-12-02）
 
 ## 一、首页出厂摆法回 V13
