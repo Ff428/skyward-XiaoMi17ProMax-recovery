@@ -1,3 +1,94 @@
+# V14 · 上游 v0.5.23→v0.5.44 八项搬进来（2026-12-02）
+
+上游在 24 小时里发了 15 个 release。逐项对着源码判过，搬的是这八条；两条
+路线冲突的（`scale_samples` + wavetable + `FF_GAIN`）没有搬 —— 上游自己在
+v0.5.40 / v0.5.42 / v0.5.44 三版里都写着「17 Pro Max 强度滑条仍无效」，而本仓
+走 `FF_SINE` → BUZZGEN + magnitude，强度是真能变的。
+
+## 一、更新下载不再吊死在一个源上（上游 v0.5.43）
+
+- `skyward-net/src/http.rs`：`CONNECT` 15 s → **6 s**，`STALL` 30 s → **12 s**。
+  一个被墙的源不再白占半分钟。
+- `skyward/src/updates.rs`：低于 **40 KB/s 撑满 3 秒**就主动换下一个源，
+  `.part` 留着续传（已下的字节不重来）；换源上限「源数 × 2」。
+  `download::fetch` 多一个 `slow` 标志，命中时回 `TooSlow`。
+- 进度行后面跟**这一轮的来源主机名**：`12.3 MB / 50.9 MB · 780 KB/s · ghfast.top`。
+  `updates::Event::From(String)` → `DownloadJob.from` / `SkywardJob.from`。
+
+## 二、记住的锁屏密码加密封存（上游 v0.5.41）
+
+`crates/skyward/src/remember.rs` 原来把锁屏密码明文写进
+`/metadata/skyward/credential`（只有 0600 权限）。现在写的是：
+
+```
+1 字节 mark(0x01) ‖ 12 字节 nonce ‖ AES-256-GCM 密文与 tag
+```
+
+密钥 = `SHA-256("skyward kept screen lock, v1" ‖ ro.serialno)` —— 文件拷到别的
+机器上解不开。**旧明文照旧能读**：读到不是 0x01 开头的，当明文用，并顺手写回封好的。
+
+真机点验：写入 6 字节 `000000` → 重启 → 文件变成 40 字节、首字节 `01`、
+日志 `the kept screen lock was in the clear; it is sealed now`。
+
+## 三、文件管理页整页一个背景（上游 v0.5.30）
+
+`files::page()` 与 `files::palette().page` 从 `t.pal.bg`（有壁纸时全透明）改成
+`t.pal.card` 满 alpha。行画布会被复用，铺壁纸就会在滚动时把同一块图反复贴出来
+（一格格重影）。代价是这一页不再透壁纸 —— 与上游同一个取舍。
+
+## 四、首页「版本更新」行显示当前版本号（上游 v0.5.41）
+
+`skyward_value()` 在没有更新、没有下载、没有刚更新完时返回 `RUNNING`，
+不再是空白：不问一次就看不见自己装的是哪一版。
+
+## 五、每次启动都往 persist 留现场（上游 v0.5.38 / v0.5.39）
+
+新模块 `crates/skyward/src/live.rs`：
+
+| 文件 | 何时写 | 大约多大 |
+| --- | --- | --- |
+| `logs/live/recovery.log` | 每两分钟 | 25 KB |
+| `logs/live/kernel.log` | 每两分钟（`dmesg`） | 500 KB |
+| `logs/live/logcat.log` | 只在启动后第一次（`logcat -d`） | 1.4 MB |
+| `logs/<时间戳>/` | 解密失败时 | 约 2.5 MB |
+
+整个 `/mnt/vendor/persist/skyward/` **8 MB 硬上限**，超了从最老的失败日志删起；
+`logs/live`、壁纸副本不参与清理。解密失败页直接写着日志路径与取法。
+
+真机点验（16:34 那次启动）：`logs/live/` 三份齐，`kernel.log` 446 KB、
+`logcat.log` 535 KB、`recovery.log` 3.3 KB。
+
+## 六、出厂首页按上游 v0.5.35 重排
+
+- 顶置由四条（无线网络 / 文件管理 / 模块管理 / 安装刷机）改成**两条**：
+  无线网络、Skyward 更新。
+- 三栏改为：刷机备份（安装 / 备份 / 恢复 3 条）、文件模块（文件 / 应用数据 /
+  模块 / 分区 / 服务 / 接收 / U 盘 / 文件传输 8 条）、系统设置（首页排序 / 设置 /
+  系统 / 更新 / 重启 / AVB / 清除数据 7 条）。
+- 「其他」11 条：解密 / Root / 充电 / 终端 / 重设标签 / 日志，加本仓比上游多的
+  任务 / 录制 / 挂载 / 分区文件系统 / 关机。
+
+只影响「没存过布局」的机器与「恢复默认顺序」；已经自己排过的不动（`upgrade()`
+只认那一栏/四栏两种旧形状）。
+
+## 七、首页画布四屏（上游 v0.5.42）
+
+`pages::home()` 的画布从三屏改成四屏（`long_page_n(cx, 4)`）：条目全展开时
+最后一条不再被切掉。末尾仍 `crop_height` 到真画到的位置，所以滑到底就停。
+
+## 八、触控没有面板时每秒自己找一遍（上游 v0.5.40）
+
+`input.rs::read()` 里加 `looked_at` + `SWEEP_EVERY = 1 s`：一个面板都没有时，
+不再只等 `/dev/input` 的 uevent，每秒自己 `scan()` 一次。原来只在「读错过之后」
+才退避重试，节点起来了但 uevent 没来就是「触控时有时无」。
+
+## 版本与产物
+
+- `Cargo.toml` `14.0.0`、产物名 `skyward-V14-XiaoMi17ProMax`（Cargo /
+  `scripts/local_build.py` / CI `NAME` 三处 + `Cargo.lock`）。
+- 本机 `3933c64f…`，双槽已刷并点验：版本 `14.0.0` 起来、`/data` 自动解密成、
+  persist 现场三份齐、明文凭据被封存。
+
 # V13 · 设备卡上的「可用空间」补上了（2026-12-01）
 
 **用户报**：别人的 0.0.258 那版设备卡上有「可用空间」，我们的 V12 没有那一格。

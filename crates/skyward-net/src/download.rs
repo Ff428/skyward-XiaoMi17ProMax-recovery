@@ -63,6 +63,20 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// Where the package is coming from has gone too slow to keep waiting on:
+/// the caller sends the next source, and what is downloaded stays to go on
+/// from (2026-12-02, upstream v0.5.43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooSlow;
+
+impl std::fmt::Display for TooSlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the source went too slow to keep waiting on")
+    }
+}
+
+impl std::error::Error for TooSlow {}
+
 /// The whole package does not have the digest its server gave; what was
 /// downloaded of it is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,15 +128,19 @@ fn hash_of<D: Digest>(file: &mut File, total: u64, stop: &AtomicBool, progress: 
 /// left, and give it its name once it has the digest `sum`. A part as long
 /// as the package is only checked; a server that will not send from the
 /// middle sends it all again.
-pub fn fetch(agent: &ureq::Agent, url: &str, path: &Path, sum: &Sum, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+///
+/// `slow` is set by the caller from inside `progress` when the source has
+/// gone too slow to keep waiting on: this returns [`TooSlow`] and leaves what
+/// is downloaded for the next source to go on from.
+pub fn fetch(agent: &ureq::Agent, url: &str, path: &Path, sum: &Sum, stop: &AtomicBool, slow: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     match sum {
-        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, stop, progress),
-        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, stop, progress),
+        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, stop, slow, progress),
+        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, stop, slow, progress),
     }
 }
 
 /// [`fetch`], with the digest by `D` in hex.
-fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: &str, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: &str, stop: &AtomicBool, slow: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let part = partial(path);
     let dir = path.parent().context("a package's path is in a folder")?;
     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
@@ -167,6 +185,10 @@ fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: &str, s
         while done < total {
             if stop.load(Ordering::Relaxed) {
                 bail!(crate::Stopped);
+            }
+            if slow.load(Ordering::Relaxed) {
+                file.sync_all().with_context(|| format!("write {} through", part.display()))?;
+                bail!(TooSlow);
             }
             let n = body.read(&mut buf).context("download the package")?;
             if n == 0 {

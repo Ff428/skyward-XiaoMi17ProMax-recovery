@@ -83,6 +83,10 @@ const STALE_REPORT: Duration = Duration::from_millis(2500);
 /// node that answers an error every time must not be reopened every turn.
 const PANEL_RETRY: Duration = Duration::from_secs(2);
 
+/// 一个面板都没有时，多久自己把 `/dev/input` 找一遍（2026-12-02，上游
+/// v0.5.40：触控「时有时无」的根因就是只等 uevent）。
+const SWEEP_EVERY: Duration = Duration::from_secs(1);
+
 /// Slot 0's value of a multitouch axis. The kernel keeps multitouch values
 /// per slot, apart from the axis state the ABS queries return, and hands
 /// them out through EVIOCGMTSLOTS: the axis code, then one value per slot.
@@ -342,6 +346,11 @@ pub struct Inputs {
     /// 面板读错之后先等一会儿再把它找回来：节点还在、读还是错的时候，
     /// 别每一轮都重开一遍（2026-11-25）。
     panel_wait_until: Option<Instant>,
+    /// 上一次「还没有面板，自己去找一遍」是什么时候。有的机器上
+    /// `/dev/input` 的变动事件根本不来（或者来的时候节点还打不开），
+    /// 只等 uevent 就是「触控时有时无」：手机明明有屏，recovery 一直没接上
+    /// （2026-12-02，上游 v0.5.40）。没有面板时每秒自己找一次。
+    looked_at: Option<Instant>,
     w: f32,
     h: f32,
 }
@@ -371,6 +380,7 @@ impl Inputs {
             touch_writes,
             writes_at: None,
             panel_wait_until: None,
+            looked_at: None,
             w: w as f32,
             h: h as f32,
         };
@@ -600,6 +610,14 @@ impl Inputs {
             Ok(false) => {}
             Err(e) => {
                 let _ = skyward_sys::kmsg(&format!("/dev/input changes are not read: {e:#}"));
+            }
+        }
+        // 一个面板都没有时每秒自己找一遍：uevent 不来、或者来的时候节点还
+        // 打不开，光等它就等于这一屏没有触摸（2026-12-02，上游 v0.5.40）。
+        if self.panel.is_none() && self.looked_at.is_none_or(|at| at.elapsed() >= SWEEP_EVERY) {
+            self.looked_at = Some(Instant::now());
+            if let Err(e) = self.scan() {
+                let _ = skyward_sys::kmsg(&format!("/dev/input is not read: {e:#}"));
             }
         }
         // 面板被放掉之后节点未必再变动一次：退避过了就自己再去找它，

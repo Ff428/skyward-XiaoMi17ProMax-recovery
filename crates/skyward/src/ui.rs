@@ -1465,6 +1465,21 @@ pub fn run(cfg: &DeviceConfig, programs: &[Service], font: &Path, mono: &Path, r
     }
 }
 
+/// 落一份失败日志的目录名：`2026-12-02-0731`，用当下的本地时间，
+/// 两份同一分钟里的失败会落到同一个目录（后一份覆盖前一份，够用）。
+fn live_stamp(now: u64) -> String {
+    match unix_now() {
+        Ok(at) => {
+            let when = jiff::Timestamp::from_second(at).unwrap_or(jiff::Timestamp::UNIX_EPOCH).to_zoned(jiff::tz::TimeZone::UTC);
+            let (y, mo, d, h, mi) = (when.year(), when.month(), when.day(), when.hour(), when.minute());
+            format!("{y:04}-{mo:02}-{d:02}-{h:02}{mi:02}")
+        }
+        // 时间读不出来就用开机毫秒当个不重名的名字：目录叫什么不重要，
+        // 里面那三份日志才重要。
+        Err(_) => format!("boot-{now}"),
+    }
+}
+
 /// Say a turn's failure once, and again only when the reason changes or a
 /// second has gone by: a page that fails at every turn must not fill the
 /// log.
@@ -1643,6 +1658,10 @@ struct Pages<'a> {
     boot_decided: bool,
     /// 那份画 emoji 的字体在哪儿，已经记过一次了。
     emoji_told: bool,
+    /// 上一轮把现场写进 persist 是什么时候：`None` 就是这一轮还没写过。
+    /// 第一次写连 logcat 一起抄，之后每两分钟刷 recovery 与 kernel 两份
+    /// （2026-12-02，上游 v0.5.38）。
+    live_at: Option<Instant>,
     /// When the job now running was started: a job that never comes back is
     /// not one the page can wait on for ever.
     decrypt_at: Instant,
@@ -1994,6 +2013,7 @@ impl<'a> Pages<'a> {
             screen,
             inputs,
             started,
+            live_at: None,
             touch_known: false,
             lit_before: false,
             control,
@@ -2504,6 +2524,18 @@ impl<'a> Pages<'a> {
                     }
                 }
             }
+        }
+        // 现场：第一次进来抄全（连 logcat），之后每两分钟刷一遍 recovery 与
+        // kernel 两份。成功也留 —— 事后问「这次触控选的哪块面板、WiFi 什么时候
+        // 通的」，只有 persist 上这份答得了（2026-12-02，上游 v0.5.38）。
+        let live_due = match self.live_at {
+            None => true,
+            Some(at) => at.elapsed() >= crate::live::EVERY,
+        };
+        if live_due {
+            let whole = self.live_at.is_none();
+            self.live_at = Some(Instant::now());
+            crate::live::refresh(whole);
         }
         let time = clock(self.app.state.zone())?;
         if time != self.shown_clock {
@@ -4222,6 +4254,7 @@ impl Pages<'_> {
         for ev in told {
             match ev {
                 updates::Event::Progress(progress, rate) => self.app.download_progress(progress, rate),
+                updates::Event::From(from) => self.app.download_from(from),
                 updates::Event::Ended(end) => {
                     let release = self.app.state.newest().context("a download is of the newest system")?.clone();
                     let end = match end {
@@ -4267,6 +4300,7 @@ impl Pages<'_> {
         for ev in told {
             match ev {
                 updates::Event::Progress(progress, rate) => self.app.skyward_progress(SkywardStage::Download(progress), rate),
+                updates::Event::From(from) => self.app.skyward_from(from),
                 updates::Event::Writing { done, total } => self.app.skyward_progress(SkywardStage::Write { done, total }, 0),
                 updates::Event::Ended(end) => {
                     let end = match end {
@@ -4413,6 +4447,10 @@ impl Pages<'_> {
             }
             decrypt::Ended::Opened(Err(why)) => {
                 skyward_sys::kmsg(&format!("the data partition stays closed: {why}"))?;
+                // 失败的现场留在 persist 上：这一轮的 recovery / kernel /
+                // logcat 三份日志进 `logs/<时间戳>/`，页面上也写着它在哪里
+                // （2026-12-02，上游 v0.5.39）。
+                crate::live::keep_failure(&live_stamp(now));
                 // The update the system asked for cannot be read, and
                 // is done with.
                 let asked = self.pending.take().is_some();

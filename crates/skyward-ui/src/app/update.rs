@@ -34,6 +34,9 @@ pub struct DownloadJob {
     pub progress: Option<Progress>,
     /// Bytes a second.
     pub rate: u64,
+    /// 这一轮走的是哪个源，只写主机名：慢的时候页面把它跟在速度后面，
+    /// 一眼看出是在直连还是走镜像（2026-12-02，上游 v0.5.43）。
+    pub from: Option<String>,
     pub outcome: Option<DownloadEnd>,
     /// Stopping was asked for and is under way.
     pub stopping: bool,
@@ -70,6 +73,16 @@ impl App {
         let job = self.state.download.as_mut().expect("only a download under way moves on");
         job.progress = Some(progress);
         job.rate = rate;
+        if self.screen() == Screen::Update {
+            self.refresh();
+        }
+    }
+
+    /// 这一轮下载走的源换了：只写主机名。
+    pub fn download_from(&mut self, from: String) {
+        if let Some(job) = self.state.download.as_mut() {
+            job.from = Some(from);
+        }
         if self.screen() == Screen::Update {
             self.refresh();
         }

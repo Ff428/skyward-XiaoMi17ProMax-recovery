@@ -13,12 +13,14 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 /// The DNS servers to ask, as the network last gave them.
 pub type Servers = Arc<Mutex<Vec<Ipv4Addr>>>;
 
-/// How long reaching a server may take.
-const CONNECT: Duration = Duration::from_secs(15);
+/// How long reaching a server may take. 15 s spent on a source that is
+/// walled off is half a minute of the update page doing nothing (2026-12-02,
+/// upstream v0.5.43): six is enough for the ones that answer at all.
+const CONNECT: Duration = Duration::from_secs(6);
 
 /// How long a connection may go without a byte either way before it is
 /// taken as lost: a download read as it comes has no end to wait for.
-const STALL: Duration = Duration::from_secs(30);
+const STALL: Duration = Duration::from_secs(12);
 
 #[derive(Debug)]
 struct Lookup(Servers);

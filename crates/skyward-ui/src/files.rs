@@ -81,10 +81,10 @@ struct Palette {
 fn palette(t: &Theme) -> Palette {
     if t.dark {
         Palette {
-            // 页面底色跟主题走：有壁纸时 `t.pal.bg` 是全透明，图透上来。
-            // 原来这里铺实心黑/白，从壁纸首页滑进文件页就是「壁纸 → 纯白」
-            // 一格一格地混，真机上看着就是重影（2026-11-29）。
-            page: t.pal.bg,
+            // 整页一个背景（主题的卡片色，满 alpha）。行画布会被复用，铺壁纸
+            // 就会在滚动时把同一块图反复贴出来 —— 2026-11-29 真机上是「一格格
+            // 重影」，上游 v0.5.30 同样是这个取舍：这一页不透壁纸。
+            page: t.pal.card,
             name: Rgba::rgb(242, 242, 242),
             line: Rgba::rgb(128, 128, 128),
             note: Rgba::rgb(128, 128, 128),
@@ -97,7 +97,7 @@ fn palette(t: &Theme) -> Palette {
         }
     } else {
         Palette {
-            page: t.pal.bg,
+            page: t.pal.card,
             name: Rgba::rgb(0, 0, 0),
             line: Rgba::rgb(153, 153, 153),
             note: Rgba::rgb(102, 102, 102),
@@ -112,8 +112,12 @@ fn palette(t: &Theme) -> Palette {
 }
 
 /// The colour of the page under the list.
+///
+/// 整页一个背景：列表的行画布会被复用，铺壁纸就会在滚动时把同一块图反复
+/// 贴出来（2026-11-29 真机：一格格重影）。上游 v0.5.30 的取舍也一样 ——
+/// 这一页不透壁纸，用主题的卡片色铺满，滚动时没有重影、没有图案重复。
 pub fn page(t: &Theme) -> Rgba {
-    palette(t).page
+    t.pal.card
 }
 
 /// What a file holds, as its icon shows it.

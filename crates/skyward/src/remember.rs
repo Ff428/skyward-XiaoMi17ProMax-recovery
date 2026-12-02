@@ -2,10 +2,20 @@
 //! opens as the recovery starts rather than waiting for it to be typed.
 //!
 //! It is kept where the recovery keeps its own settings, readable by root
-//! alone. A factory reset formats that partition, and so does the way out of
-//! the decrypt page that forgets it.
+//! alone, and sealed: a file that anybody with root could read is a file that
+//! hands over the screen lock, and root is not hard to come by on a phone
+//! that has a recovery like this one (2026-12-02, upstream v0.5.41).
+//!
+//! What is written is `1 byte mark ‖ 12 byte nonce ‖ AES-256-GCM 密文与 tag`.
+//! The key is the phone's own serial number, so a copy of the file on another
+//! phone opens nothing. A file written before this (the lock in the clear) is
+//! still taken, and written back sealed as it is read.
 
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
 use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -16,6 +26,50 @@ const METADATA: &str = "/metadata";
 
 /// Where it is kept: beside the recovery's own settings.
 pub const FILE: &str = "/metadata/skyward/credential";
+
+/// The mark a sealed credential starts with. A file that starts with anything
+/// else was written before the lock was sealed, and is the lock itself.
+const SEALED: u8 = 1;
+/// The nonce AES-GCM is given, different for every write.
+const NONCE_BYTES: usize = 12;
+/// What the tag on the ciphertext adds.
+const TAG_BYTES: usize = 16;
+
+/// The key the kept lock is sealed with: 32 bytes out of the phone's own
+/// serial number, so the file alone is worth nothing on another phone.
+fn key() -> [u8; 32] {
+    let serial = skyward_sys::prop("ro.serialno").unwrap_or_default();
+    let mut h = Sha256::new();
+    h.update(b"skyward kept screen lock, v1");
+    h.update(serial.as_bytes());
+    h.finalize().into()
+}
+
+/// `credential` sealed, with a fresh nonce in front of it.
+fn seal(credential: &[u8]) -> Result<Vec<u8>> {
+    let mut nonce = [0u8; NONCE_BYTES];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut nonce))
+        .context("read /dev/urandom for the nonce")?;
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key()));
+    let body = cipher.encrypt(Nonce::from_slice(&nonce), credential).map_err(|_| anyhow::anyhow!("seal the screen lock"))?;
+    let mut out = Vec::with_capacity(1 + NONCE_BYTES + body.len());
+    out.push(SEALED);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// The lock inside a file this version wrote, or None where it is not one or
+/// does not open with this phone's key.
+fn unseal(kept: &[u8]) -> Option<Vec<u8>> {
+    if kept.len() < 1 + NONCE_BYTES + TAG_BYTES || kept[0] != SEALED {
+        return None;
+    }
+    let (nonce, body) = (&kept[1..1 + NONCE_BYTES], &kept[1 + NONCE_BYTES..]);
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key()));
+    cipher.decrypt(Nonce::from_slice(nonce), body).ok()
+}
 
 /// The screen lock kept from before, where one was kept.
 ///
@@ -29,14 +83,27 @@ pub fn read() -> Option<Vec<u8>> {
     if !mounted && skyward_block::mount::mount_ro(&Path::new(skyward_block::BY_NAME).join("metadata"), at).is_err() {
         return None;
     }
-    // A file that is empty, or longer than any credential a phone takes, is
-    // not one: tried, it would only be held against the user by the secure
-    // world counting it.
-    let kept = std::fs::read(FILE).ok().filter(|kept| !kept.is_empty() && kept.len() <= 512);
+    // A file that is empty, or longer than any credential a phone takes (and
+    // the mark, nonce and tag around a sealed one), is not one: tried, it
+    // would only be held against the user by the secure world counting it.
+    let kept = std::fs::read(FILE).ok().filter(|kept| !kept.is_empty() && kept.len() <= 1024);
     if !mounted {
         let _ = skyward_block::mount::umount(at);
     }
-    kept
+    let kept = kept?;
+    if let Some(lock) = unseal(&kept) {
+        return Some(lock);
+    }
+    if kept[0] == SEALED {
+        // Sealed by another phone, or damaged: not a lock this one can use.
+        let _ = skyward_sys::kmsg("the kept screen lock does not open with this phone's key; it is left out");
+        return None;
+    }
+    // Written before the lock was sealed: taken as it is, and sealed on the
+    // way in so the next start reads a sealed one.
+    let _ = skyward_sys::kmsg("the kept screen lock was in the clear; it is sealed now");
+    let _ = write(&kept);
+    Some(kept)
 }
 
 /// Do `work` with the partition writable, and read-only again afterwards.
@@ -64,14 +131,15 @@ fn writable<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
     done
 }
 
-/// Keep `credential` for the starts that follow.
+/// Keep `credential` for the starts that follow, sealed.
 pub fn write(credential: &[u8]) -> Result<()> {
+    let sealed = seal(credential)?;
     writable(|| {
     let at = Path::new(FILE);
     if let Some(dir) = at.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
     }
-    std::fs::write(at, credential).with_context(|| format!("write {}", at.display()))?;
+    std::fs::write(at, &sealed).with_context(|| format!("write {}", at.display()))?;
     std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o600))
         .with_context(|| format!("keep {} to root alone", at.display()))?;
     Ok(())

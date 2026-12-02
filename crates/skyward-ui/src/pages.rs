@@ -342,6 +342,14 @@ fn long_page(cx: &Ctx) -> Canvas {
     sheet(cx, cx.t.m.h * 3, cx.t.pal.bg)
 }
 
+/// 同上，但画布最多这么多屏。首页用四屏：条目全展开（分组都不折、
+/// 「其他」里十几条）时三屏装不下，最后一条会被切掉（2026-12-02，上游
+/// v0.5.42）。画布按屏分配，多一屏并不多吃内存，`fit` 之后仍按真画到的
+/// 位置裁短。
+fn long_page_n(cx: &Ctx, screens: u32) -> Canvas {
+    sheet(cx, cx.t.m.h * screens, cx.t.pal.bg)
+}
+
 /// 一页画布，高到装得下 `rows` 行内容：默认三屏，行多了按行高估一个上界（标题、
 /// 节标题、脚注与卡片间隔算作六行）。上限六屏 —— 画布是整屏的像素，再长就不值
 /// 得了。`fit` 之后仍按真画到的位置裁短，所以估多了并不浪费。
@@ -376,7 +384,8 @@ fn hits(rects: &[Rect], actions: &[Action]) -> Vec<Hit> {
 /// slot, the data partition's lock and the battery's temperature.
 pub fn home(cx: &Ctx) -> Frame {
     let (t, f, i, s, l) = (cx.t, cx.f, cx.info, cx.state, cx.state.lang);
-    let mut c = long_page(cx);
+    // 四屏：条目全展开时三屏装不下最后一条（2026-12-02，上游 v0.5.42）。
+    let mut c = long_page_n(cx, 4);
     let mut out = Vec::new();
     // No search bar: the page starts with the phone itself.
     let mut y = t.m.content_top;
@@ -1526,7 +1535,9 @@ fn skyward_value(cx: &Ctx) -> Option<&'static str> {
     match (s.skyward_newest(), &s.skyward_job) {
         (_, Some(SkywardJob { outcome: Some(SkywardEnd::Updated(_)), .. })) => Some(l.pick(["已更新", "已更新", "Updated"])),
         (Some(n), _) if n.newer && n.build.is_some() => Some(l.pick(["有新版本", "有新版本", "New version"])),
-        _ => None,
+        // 没有更新时这一行写本机是哪一版：不问一次就看不见自己装的是什么
+        // （2026-12-02，上游 v0.5.41）。
+        _ => Some(RUNNING),
     }
 }
 
@@ -1951,7 +1962,15 @@ fn data_status(cx: &Ctx, mut c: Canvas, icon: Icon, title: &str, note: Option<&s
     }
     let mut out = Vec::new();
     if let Some(why) = why {
-        widgets::paragraph(&mut c, t, f, sign_cy + m.dp(88.0), why);
+        let end = widgets::paragraph(&mut c, t, f, sign_cy + m.dp(88.0), why);
+        // 日志在哪、怎么取：出问题的机器以前根本不知道该去哪里找，
+        // 现在这一页直接写着（2026-12-02，上游 v0.5.39）。
+        let where_to = l.pick([
+            "日志：/mnt/vendor/persist/skyward/logs/\n重启回系统后，用有 root 权限的文件管理器打开它",
+            "日誌：/mnt/vendor/persist/skyward/logs/\n重啟回系統後，用有 root 權限的檔案管理員開啟它",
+            "Logs: /mnt/vendor/persist/skyward/logs/\nOpen it from the system with a root file manager",
+        ]);
+        widgets::footnote(&mut c, t, f, end, where_to);
         let again = widgets::button(&mut c, t, f, m.h as f32 * 0.62, l.pick(["重试", "重試", "Try again"]));
         out.push(Hit { rect: again, action: Action::OpenData });
     }
@@ -6447,7 +6466,7 @@ fn online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
         (Some(job), _) if job.outcome.is_none() => {
             let (heading, detail, share) = match job.progress {
                 None => (l.pick(GETTING_READY), String::new(), None),
-                Some(p) => downloaded(l, p, job.rate),
+                Some(p) => downloaded(l, p, job.rate, job.from.as_deref()),
             };
             y = widgets::progress_card(c, t, f, y + t.m.card_gap, heading, &detail, share);
             let label = l.pick(if job.stopping { ["正在暂停", "正在暫停", "Pausing"] } else { ["暂停", "暫停", "Pause"] });
@@ -6514,12 +6533,18 @@ const NOTES: Text = ["注意事项", "注意事項", "Notes"];
 /// What a progress card says of a download, and the share of it done:
 /// what an earlier download left being checked, or the rest coming at
 /// `rate` bytes a second.
-fn downloaded(l: Lang, progress: Progress, rate: u64) -> (&'static str, String, Option<f32>) {
+fn downloaded(l: Lang, progress: Progress, rate: u64, from: Option<&str>) -> (&'static str, String, Option<f32>) {
+    // 速度后面跟这一轮走的源：慢的时候一眼看出是在直连还是走镜像
+    // （2026-12-02，上游 v0.5.43）。
+    let at = match from {
+        Some(host) if !host.is_empty() => format!(" · {host}"),
+        _ => String::new(),
+    };
     match progress {
-        Progress::Checking { done, total } => (l.pick(CHECKING_PART), format!("{} / {}", fmt::file_size(done), fmt::file_size(total)), Some(share(done, total))),
+        Progress::Checking { done, total } => (l.pick(CHECKING_PART), format!("{} / {}{at}", fmt::file_size(done), fmt::file_size(total)), Some(share(done, total))),
         Progress::Downloading { done, total } => (
             l.pick(DOWNLOADING),
-            format!("{} / {} · {}/s", fmt::file_size(done), fmt::file_size(total), fmt::file_size(rate)),
+            format!("{} / {} · {}/s{at}", fmt::file_size(done), fmt::file_size(total), fmt::file_size(rate)),
             Some(share(done, total)),
         ),
     }
@@ -6635,7 +6660,7 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
         Some(job) if job.outcome.is_none() => {
             let (heading, detail, share) = match job.stage {
                 None => (l.pick(GETTING_READY), String::new(), None),
-                Some(SkywardStage::Download(p)) => downloaded(l, p, job.rate),
+                Some(SkywardStage::Download(p)) => downloaded(l, p, job.rate, job.from.as_deref()),
                 Some(SkywardStage::Write { done, total }) => {
                     let part = share(done, total);
                     let p = percent(part);

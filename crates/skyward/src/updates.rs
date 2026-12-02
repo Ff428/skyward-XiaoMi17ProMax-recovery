@@ -26,6 +26,17 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(200);
 /// How long the speed shown is taken over.
 const RATE_OVER: Duration = Duration::from_secs(3);
 
+/// A source slower than this for [`SLOW_OVER`] is left for the next one: 40
+/// KB/s is under a tenth of what a mirror gives, and a 50 MB package at that
+/// rate is half an hour of the page doing nothing (2026-12-02, upstream
+/// v0.5.43: 直连 23 KB/s、镜像 786 KB/s).
+const SLOW_FLOOR: u64 = 40 * 1024;
+/// How long a source may stay under [`SLOW_FLOOR`] before it is left.
+const SLOW_OVER: Duration = Duration::from_secs(3);
+/// How many sources one download may go through before it gives up: each is
+/// tried at most twice (a source gone slow, then another go at it).
+const SOURCE_TRIES_PER: usize = 2;
+
 /// How many tries in a row may fail with nothing more downloaded before
 /// the download gives up, and how long it waits between them.
 const TRIES: u32 = 5;
@@ -57,6 +68,9 @@ pub enum Event {
     /// How far the download has come, and how fast it goes, in bytes a
     /// second.
     Progress(Progress, u64),
+    /// 这一轮下载走的是哪个源，只写主机名（`ghfast.top`、`github.com`）：
+    /// 页面把它跟在速度后面，慢的时候一眼看出在直连还是走镜像。
+    From(String),
     /// Skyward's build is written into the recovery partitions and read
     /// back: bytes so far, of all.
     Writing { done: u64, total: u64 },
@@ -331,15 +345,21 @@ fn fetch(
     let mut failed = 0;
     let mut samples: Vec<(Instant, u64)> = Vec::new();
     let mut told = Instant::now() - PROGRESS_EVERY;
+    let mut sources_tried = 0usize;
     loop {
         if stop.load(Ordering::Relaxed) {
             return End::Stopped;
         }
         let a = http::agent(servers.clone());
         *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
+        // 这一轮走的是哪一个源：页面上的速度行要写出它的主机名，
+        // 慢的时候一眼看出是在直连还是走镜像（2026-12-02，上游 v0.5.43）。
+        tell(Event::From(host(&urls[url]).to_owned()));
         let mut came = None::<u64>;
         let mut gained = false;
         let mut last = None;
+        let mut slow = AtomicBool::new(false);
+        let mut below_since: Option<Instant> = None;
         let mut progress = |p: Progress| {
             if let Progress::Downloading { done, .. } = p {
                 let now = Instant::now();
@@ -354,13 +374,23 @@ fn fetch(
                 (Some((t0, d0)), Some((t1, d1))) if t1 > t0 => ((d1 - d0) as f64 / t1.duration_since(*t0).as_secs_f64()) as u64,
                 _ => 0,
             };
+            // 低于 40 KB/s 满三秒就换下一个源：`.part` 留着，接着那一份续传，
+            // 已下的字节不会重来（2026-12-02，上游 v0.5.43）。
+            if matches!(p, Progress::Downloading { .. }) && rate > 0 && rate < SLOW_FLOOR {
+                let since = *below_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= SLOW_OVER {
+                    slow.store(true, Ordering::Relaxed);
+                }
+            } else if rate >= SLOW_FLOOR {
+                below_since = None;
+            }
             if told.elapsed() >= PROGRESS_EVERY {
                 told = Instant::now();
                 tell(Event::Progress(p, rate));
             }
             last = Some((p, rate));
         };
-        let result = download::fetch(&a, &urls[url], path, sum, stop, &mut progress);
+        let result = download::fetch(&a, &urls[url], path, sum, stop, &slow, &mut progress);
         // How far it came shows in the end, whatever stopped it.
         if let Some((p, rate)) = last {
             tell(Event::Progress(p, rate));
@@ -378,7 +408,12 @@ fn fetch(
         if e.is::<Damaged>() {
             return End::Failed(Failure::Damaged);
         }
-        let _ = skyward_sys::kmsg(&format!("downloading {name} from {}: {e:#}", host(&urls[url])));
+        let too_slow = e.is::<download::TooSlow>();
+        let _ = skyward_sys::kmsg(&format!(
+            "downloading {name} from {}{}: {e:#}",
+            host(&urls[url]),
+            if too_slow { " (too slow, the next source is taken)" } else { "" }
+        ));
         if e.is::<Refused>() {
             match refused(&a) {
                 Again::From(fresh) => {
@@ -390,11 +425,20 @@ fn fetch(
                 Again::Retry => {}
             }
         }
+        // 一个源最多试两次（慢一次、再给一次机会）；试遍了还不行才认输。
+        sources_tried += 1;
+        if sources_tried >= urls.len().max(1) * SOURCE_TRIES_PER {
+            return End::Failed(Failure::Other(format!("{e:#}")));
+        }
         failed = if gained { 1 } else { failed + 1 };
         if failed >= TRIES {
             return End::Failed(Failure::Other(format!("{e:#}")));
         }
         url = (url + 1) % urls.len();
+        if too_slow {
+            // 慢不等于坏：不等那三秒，立刻换下一个源。
+            continue;
+        }
         let until = Instant::now() + BETWEEN;
         while Instant::now() < until {
             if stop.load(Ordering::Relaxed) {

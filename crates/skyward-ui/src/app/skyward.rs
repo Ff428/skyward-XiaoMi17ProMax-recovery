@@ -22,6 +22,8 @@ pub struct SkywardJob {
     pub stage: Option<SkywardStage>,
     /// Bytes a second, while it downloads.
     pub rate: u64,
+    /// 这一轮走的是哪个源，只写主机名（2026-12-02，上游 v0.5.43）。
+    pub from: Option<String>,
     pub outcome: Option<SkywardEnd>,
     /// Stopping the download was asked for and is under way.
     pub stopping: bool,
@@ -70,6 +72,14 @@ impl App {
         job.stage = Some(stage);
         job.rate = rate;
         // 不只在更新页重画：退到首页也要能看见进度条在动。
+        self.refresh();
+    }
+
+    /// 这一轮下载走的源换了：只写主机名。
+    pub fn skyward_from(&mut self, from: String) {
+        if let Some(job) = self.state.skyward_job.as_mut() {
+            job.from = Some(from);
+        }
         self.refresh();
     }
 

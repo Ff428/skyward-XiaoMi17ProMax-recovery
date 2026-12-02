@@ -30,6 +30,7 @@ mod haptics;
 mod input;
 #[cfg(target_os = "android")]
 mod keys;
+mod live;
 #[cfg(target_os = "android")]
 mod merge;
 #[cfg(target_os = "android")]

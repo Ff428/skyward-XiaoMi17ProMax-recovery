@@ -2397,8 +2397,9 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skyward"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "clap",
  "evdev",
@@ -2435,7 +2436,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-backup"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2451,7 +2452,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-binder"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2460,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-block"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2472,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-bootimg"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "abootimg-oxide",
  "anyhow",
@@ -2484,7 +2485,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-config"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2493,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-crypto"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2510,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-files"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2518,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-info"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2533,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-install"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "abootimg-oxide",
  "anyhow",
@@ -2566,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-lp"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "sha2 0.10.9",
@@ -2575,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-modules"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2584,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-mtp"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "jiff",
@@ -2597,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-net"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "aes",
  "anyhow",
@@ -2619,7 +2620,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-omapi"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "skyward-binder",
@@ -2628,7 +2629,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-pack"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2646,7 +2647,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-preview"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "png",
@@ -2663,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-programs"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "roxmltree",
@@ -2675,11 +2676,11 @@ dependencies = [
 
 [[package]]
 name = "skyward-root"
-version = "13.0.0"
+version = "14.0.0"
 
 [[package]]
 name = "skyward-sys"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2689,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-system-init"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -2702,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-systems"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "abootimg-oxide",
  "anyhow",
@@ -2721,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-ui"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
@@ -2756,7 +2757,7 @@ dependencies = [
 
 [[package]]
 name = "skyward-vab"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "libc",
