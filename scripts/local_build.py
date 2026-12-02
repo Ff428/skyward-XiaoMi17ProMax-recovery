@@ -322,7 +322,7 @@ def archive_older(out_dir):
 
 
 def deliver(image, product, base):
-    """拷到交付目录，名字就是产物名（`skyward-V17-XiaoMi17ProMax.img`）。
+    """拷到交付目录，名字就是产物名（`skyward-V18-XiaoMi17ProMax.img`）。
 
     第二个参数是这一版的名字（官方版带 `-official`），第三个是不带后缀的基名 ——
     归档时按基名保留**一对**，否则出官方版会把品牌版挤进 archive/。
@@ -356,7 +356,7 @@ def deliver(image, product, base):
 def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
-    ap.add_argument("--product", default="skyward-V17-XiaoMi17ProMax",
+    ap.add_argument("--product", default="skyward-V18-XiaoMi17ProMax",
                     help="产物名，固定（与 CI 的 NAME 一致）。对外版本只认 V1、V2、V3，"
                          "出新版时把这里的 V1 改成 V2，同时改 .github/workflows/build.yml 的 NAME")
     ap.add_argument("--official", action="store_true",
@@ -386,7 +386,7 @@ def main():
     version = project["workspace"]["package"]["version"]
     stock_version = tomllib.loads(config.read_text(encoding="utf-8"))["stock"]["version"]
     name = args.name or args.product
-    # 文件名固定（2026-11-29 用户定的）：`skyward-V17-XiaoMi17ProMax.img`，
+    # 文件名固定（2026-11-29 用户定的）：`skyward-V18-XiaoMi17ProMax.img`，
     # 官方版加 -official。版本号只进 tag 与 Release 标题。
     full = args.product + ("-official" if args.official else "")
 

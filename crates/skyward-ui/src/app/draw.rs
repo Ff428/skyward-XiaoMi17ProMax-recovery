@@ -61,7 +61,14 @@ impl App {
                 // （2026-11-24 录屏里键盘上还能滑，就是这个）。
                 fresh.no_scroll = keys_up(screen, keys);
                 let mut canvas = self.frame.take().expect("checked above").canvas;
-                assert_eq!(canvas.h, fresh.canvas.h, "a page drawn again in part is as tall as it was");
+                // 重画出来比屏上那张高（矮）了，就整页重来：换了选项、多了一行
+                // 提示，页面本来就跟着长高，拼半张会让下半页错位。原来这里是
+                // `assert_eq!`，真机上把「息屏时间」改成「永不」就 panic 一次
+                // （2026-12-02：2608 对 2684，界面闪一下）。
+                if canvas.h != fresh.canvas.h {
+                    self.frame = None;
+                    break;
+                }
                 canvas.replace(&fresh.canvas);
                 self.frame = Some(Frame { canvas, ..fresh });
             }
@@ -477,10 +484,14 @@ impl App {
         let white = Rgba::rgb(255, 255, 255);
         // 下拉面板以前是硬编码的深色 + 白字，四套主题共用一个样子；现在按
         // 主题取底色与墨色（2026-11-28）。
+        // 面板的底色是写死的，墨色也得按面板来：`t.pal.text` 现在跟着壁纸
+        // 走（`Theme::recolour`）—— 深壁纸下它是白字，压在浅色面板上整片看不见：
+        // 时钟、日期、磁贴名、「设备状态」、编辑态的候选圆圈与名字全中招
+        // （2026-12-02 真机截图，四套主题里浅色与柔光都会）。
         let (pane, ink) = match self.state.theme {
-            3 => (Rgba::rgb(30, 32, 44).with_alpha(244), t.pal.text),
-            2 => (Rgba::rgb(224, 234, 250).with_alpha(244), t.pal.text),
-            0 => (Rgba::rgb(246, 246, 248).with_alpha(244), t.pal.text),
+            3 => (Rgba::rgb(30, 32, 44).with_alpha(244), white),
+            2 => (Rgba::rgb(224, 234, 250).with_alpha(244), Rgba::rgb(22, 26, 36)),
+            0 => (Rgba::rgb(246, 246, 248).with_alpha(244), Rgba::rgb(22, 26, 36)),
             _ => (Rgba::rgb(20, 20, 26).with_alpha(244), white),
         };
         let tall = shade_height(&t, &self.state.tiles, self.shade_editing);
