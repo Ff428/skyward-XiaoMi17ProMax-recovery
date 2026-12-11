@@ -1,3 +1,62 @@
+# V22 · 合入上游两条：程序库加载器与滑块行程（2026-12-12）
+
+上游 `kirklin/skyward` 从 v0.5.0 到 v0.5.2 一共 13 个提交，本版只取与
+popsicle 相关的两条，其余是宽屏/平板 UI 与 dada、haotian、houji 三台机器的
+配置，本仓库用不到。
+
+## 一、程序库加载器（上游 `736ea54`）
+
+有些程序自带 capabilities、又以非 root 账号运行，内核不给这种进程传
+`LD_LIBRARY_PATH`——loader 只看它自己的那几个目录。它们想要的库若在
+`/mnt/system/system/lib64`、`/odm/lib64` 之外的别处，就找不到。
+
+新增 `crates/skyward-programs/src/loaded.rs`：读 ELF 的 `DT_NEEDED` 与
+`DT_RUNPATH`，展开 `$ORIGIN` / `$LIB`，把 loader 找得到的库递归走完，剩下
+找不到的按「别处有」与「哪都没有」分两类返回。`services::bring_within_reach`
+再把「别处有」的那些先拷进 `/system/lib64` 下的临时名、再改名就位（有进程
+已打开旧副本时不打断它）。
+
+同时合入的还有 NXP weaver 那条：`Step::Drive` 与 `Driver { module, node }`
+让密钥链在启动 secure element 服务前先加载 `nxp-nci`、等 `/dev/nq-nci`
+出现、再按手机上自己的 ueventd 规则给它属主。popsicle 的 weaver 是 NXP 的
+（`weaver_first = true`），走这条路。
+
+顺带把 `main.rs` 里重复三处的 `cfg.modules.sources → source_dir` 收成
+`module_folders()`，`start_logd` 的拷库也改用 `services::place()`。
+
+## 二、滑块行程（上游 `23200f3`）
+
+`widgets::slider` 的填充宽度原来是 `w * value`，滑钮中心落在
+`x + fw - h/2`，于是值到 1 时滑钮越出右端、到 0 时填充缩成最小圆点。
+改成按滑钮能走的行程算：
+
+```rust
+let travel = (w - h).max(0.0);
+let fw = w - travel * (1.0 - value.clamp(0.0, 1.0));
+```
+
+`prefs::set_slider` 同步改成 `(x - track.x - track.h/2) / (track.w - track.h)`，
+让「画出来的位置」与「点下去算的值」用同一个坐标系，滑钮始终贴手指。
+
+## 三、没合的部分
+
+上游这两版还带：`split.rs`（1232 行，横屏宽视图侧栏并排）、退出键导航统一、
+搜索框标记态、关于页浮起过渡、preview 任意尺寸绘制、滑块之外的两个 UI 修复
+（`f66b2da`、`56453eb` Windows 路径）。popsicle 主屏 1200×2608 是竖屏，
+宽屏分支走不到；Windows 路径只影响 Windows 主机出包。都不合。
+
+## 四、构建
+
+CI run [48835312960](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/actions/runs/48835312960)
+全绿：tools（aarch64 编译）、tests（crypto/config/modules）、brand 与 official
+两版镜像各跑完取底包 → 补 HAL → 打包 → `check_build.py` 自检。
+
+期间修掉两处 `Step::Drive` 未覆盖：`secure.rs` 的 `driver.map` 用错了变体，
+`main.rs` 有两处 `match` 少了分支（本地 chroot 非 android target，这两段被
+`cfg` 挡住，只有 CI 的 `cargo ndk` 才暴露）。
+
+---
+
 # V21 · 排序页拖动真修好了：全程用固定槽位快照（2026-12-02）
 
 V20 当时收工太早：那一版只在「干净状态」下拖对了，按用户的实际走法（先在
