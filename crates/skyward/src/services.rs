@@ -22,9 +22,29 @@ use std::time::{Duration, Instant};
 /// before it is started again.
 const RESTART_DELAY: Duration = Duration::from_secs(1);
 
+/// How long it waits before the first of those starts again. A program the
+/// install has made useless ends the moment it starts, three times over,
+/// and each of those waits held the page that was already up: the decrypt
+/// page had been done and the menu shown, and the first touch on it went
+/// unread for a second and a half (2026-12-12).
+const SETTLE: Duration = Duration::from_millis(150);
+
 /// How many times in a row a program may end the moment it is started
 /// before the recovery stops starting it again.
-const TIRESOME: u32 = 3;
+const TIRESOME: u32 = 2;
+
+/// Set once the data partition is open and the menu is what the phone
+/// shows. Programs that only serve opening it -- the ones that speak to the
+/// secure world -- are past their use then, and one that ends from there on
+/// is left where it is rather than started again: each of those starts held
+/// the page that was already up, and the first touch on it went unread for
+/// as long as the retries took (2026-12-12).
+static DATA_IS_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say that the data partition is open, from the page that opened it.
+pub fn data_is_open() {
+    DATA_IS_OPEN.store(true, std::sync::atomic::Ordering::Release);
+}
 
 /// How long a program gets to become what it says it will be.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -475,6 +495,15 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
         same = if quick && last.as_deref() == Some(how.as_str()) { same + 1 } else { 1 };
         last = Some(how);
         let _ = skyward_sys::kmsg(&line);
+        // Past the point the data partition is open, a program that ends is
+        // left where it is: what it was for is done, and starting it again
+        // only holds the page the phone is showing (2026-12-12).
+        if DATA_IS_OPEN.load(std::sync::atomic::Ordering::Acquire) {
+            let _ = skyward_sys::kmsg(&format!("{}: left alone, the data partition is open and it is no longer needed", s.path));
+            loop {
+                thread::park();
+            }
+        }
         if quick && same >= TIRESOME {
             let _ = skyward_sys::kmsg(&format!(
                 "{}: left alone, it ends as soon as it is started, the same way {same} times in a row",
@@ -485,7 +514,7 @@ fn supervise(s: &Service, who: &Credentials, given: &Given) -> ! {
             }
         }
         if quick {
-            thread::sleep(RESTART_DELAY);
+            thread::sleep(if same == 1 { SETTLE } else { RESTART_DELAY });
         }
     }
 }

@@ -4502,6 +4502,10 @@ impl Pages<'_> {
                 // has done its work and the menu is what to show.
                 if self.closed.is_empty() {
                     skyward_sys::kmsg("the decrypt page is done; the menu shows")?;
+                    // 从此起，只为解开 /data 而起的那几个程序（qseecomd、
+                    // secure element）再退出就不再重启：它们已经完成使命，
+                    // 重启只会占住已经上来的页面（2026-12-12）。
+                    crate::services::data_is_open();
                     self.app.decrypted();
                     // 存储的空余要等 /data 挂上才读得到，而读数线程比它早：
                     // 这里立刻要来一次全量，主页上屏时设备卡就带着可用空间
@@ -4972,14 +4976,18 @@ impl Pages<'_> {
                 }
             }
             Effect::InstallPath(path) => {
+                let tapped = std::time::Instant::now();
                 if self.may_install(now)? {
+                    let _ = skyward_sys::kmsg(&format!("install: {path} tapped, may_install took {:.3} s", tapped.elapsed().as_secs_f64()))?;
                     // Magisk / KernelSU 的模块 zip 不是刷机包：里面那段
                     // `META-INF/com/google/android/update-binary` 是给 Magisk 自己
                     // 跑的那一段，照刷机包跑只会「安装脚本运行失败，退出码为 1」
                     // （2026-11-25，用户装 LSPosed v2.2.1-7949 报的就是这个）。
                     // 有 module.prop 就按模块装进 /data/adb/modules，页面照安装
                     // 结果报一次，不进刷机那套流程。
-                    if module_zipped(&path) {
+                    let module = module_zipped(&path);
+                    let _ = skyward_sys::kmsg(&format!("install: {path} is {}a module, told in {:.3} s", if module { "" } else { "not " }, tapped.elapsed().as_secs_f64()))?;
+                    if module {
                         let outcome = match install_module(&path) {
                             Ok(id) => {
                                 skyward_sys::kmsg(&format!("the module {id} is in from {path}"))?;
@@ -4995,6 +5003,7 @@ impl Pages<'_> {
                         return Ok(Vec::new());
                     }
                     self.installer = Some(Installer::open(PathBuf::from(path), detach(), install_options(&self.app))?);
+                    let _ = skyward_sys::kmsg(&format!("install: the installer thread is up at {:.3} s", tapped.elapsed().as_secs_f64()))?;
                 }
             }
             Effect::Flash { partition, pick } => {
@@ -6189,7 +6198,12 @@ fn mark_module_remove(id: &str, on: bool) -> std::io::Result<()> {
 fn module_zipped(path: &str) -> bool {
     let Ok(file) = std::fs::File::open(path) else { return false };
     let Ok(mut zip) = zip::ZipArchive::new(file) else { return false };
-    (0..zip.len()).any(|i| zip.by_index(i).map(|e| e.name().ends_with("module.prop")).unwrap_or(false))
+    // Reads only the names in the central directory, and none of the
+    // compressed data: `by_index` unpacks each entry before it gives its
+    // name, so asking about a two-gigabyte package that way held the page
+    // for eight seconds before the install page could even be drawn
+    // (2026-12-12).
+    (0..zip.len()).any(|i| zip.by_index_raw(i).map(|e| e.name().ends_with("module.prop")).unwrap_or(false))
 }
 
 /// Magisk 模块脚本里的 `unzip`：包已经整份解到 `$SKYWARD_STAGE`，这里按那些

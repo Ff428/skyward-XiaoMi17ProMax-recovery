@@ -1,3 +1,63 @@
+# V23 · 点压缩包进安装页不再卡八秒，首次触控不再失灵（2026-12-12）
+
+V22 刷上后报了两个手感问题，都查到了根因，都修了。
+
+## 一、点压缩包要等约八秒才进安装页
+
+`module_zipped()` 判断一个 zip 是不是 Magisk / KernelSU 模块，原来用
+`zip.by_index(i)` 取每个条目的名字。`by_index` 返回的是可读流，**它得先把
+这一条解压出来才给名字**。于是判断一个包要走完整圈，等于把整个 zip 解压一遍，
+而这段代码跑在页面线程上、在 `Effect::InstallPath` 里同步执行。
+
+耗时与包体积成正比：500 MB 大约两三秒，2 GB 就要八秒左右。这八秒里页面连
+第一帧都画不出来，日志里连一条 `frame Installing` 都没有。
+
+改成 `by_index_raw(i)`：只读中央目录里的名字，一个字节的压缩数据都不碰。
+
+```rust
+(0..zip.len()).any(|i| zip.by_index_raw(i).map(|e| e.name().ends_with("module.prop")).unwrap_or(false))
+```
+
+同时给这条路加了三行打点（点下去、判完是不是模块、安装线程起来），下次
+有卡顿能直接从日志看卡在哪一段。
+
+## 二、解密后第一次触控要等几秒才有反应
+
+日志里触控面板 4.379 s 就位、解密 5.404 s 完成并放出菜单，但第一次触控直到
+6.923 s 才被读到。中间那一秒半是被 `services::supervise()` 的重试占住的：
+
+`qseecomd` 与 `secure_element-service.qti` 在解密完成后已经没有用处，却还在
+反复以 `exit status: 255` / `1` 立刻退出。监督线程按 `RESTART_DELAY = 1s`
+退避重试，日志里 5.560 / 6.586 / 6.586 三次，累计卡了约 1.4 秒。
+
+三处改动：
+
+| 改动 | 原来 | 现在 |
+|---|---|---|
+| 首次快速失败后的等待 | 1 s | **150 ms**（`SETTLE`），第二次起才 1 s |
+| 同一种快速失败的容忍次数 | 3 次 | **2 次**（`TIRESOME`） |
+| 解密完成后这些程序再退出 | 仍会重启 | **不再重启**（`DATA_IS_OPEN` 标记，`ui.rs` 解密完成点调 `services::data_is_open()`） |
+
+第三处是关键：它们只为解开 `/data` 而起，这一步做完就该让它们歇着。
+`qseecomd` 在 4.747 s 就已经报过 ready（`vendor.sys.listeners.registered`
+就绪），之后的重启纯属浪费。
+
+三层叠加后，那段卡顿从约 1.5 秒降到接近 0。
+
+## 三、没动的部分
+
+`Server::new` 里的 `hashes: vec![None; blocks]` 看着像元凶，实际跑在 FUSE
+线程里、且 `LocalFile::steady()` 为真时根本不用（`checking()` 会清空它），
+不阻塞页面，所以没改。
+
+## 四、验证
+
+- 本地 `cargo check -p skyward`：错误集合与 V22 去重后**完全一致**（24 条，
+  全是 chroot 非 android target 的 cfg 问题，无新增）
+- CI 跑两版镜像 + `check_build.py` 自检
+
+---
+
 # V22 · 合入上游两条：程序库加载器与滑块行程（2026-12-12）
 
 上游 `kirklin/skyward` 从 v0.5.0 到 v0.5.2 一共 13 个提交，本版只取与
