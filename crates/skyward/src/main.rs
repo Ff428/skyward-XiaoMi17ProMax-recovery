@@ -320,10 +320,11 @@ fn main() -> Result<()> {
         Cmd::Services { config } => {
             let slot = booted_slot()?;
             let props = skyward_info::installed_props(slot)?;
-            let services: Vec<Started> = DeviceConfig::load(&config)?.services.into_iter().filter(|s| s.runs_on(&props)).map(Started::from).collect();
+            let cfg = DeviceConfig::load(&config)?;
+            let services: Vec<Started> = cfg.services.iter().filter(|s| s.runs_on(&props)).cloned().map(Started::from).collect();
             let libraries = secure::libraries()?;
             services::start(&services, libraries.as_deref())?;
-            keys::start(&keys::found(slot, libraries.as_deref())?.steps?, libraries.as_deref(), charging_mode())?;
+            keys::start(&keys::found(slot, libraries.as_deref())?.steps?, libraries.as_deref(), charging_mode(), &module_folders(&cfg)?)?;
             loop {
                 std::thread::park();
             }
@@ -531,10 +532,15 @@ fn lp(super_dev: &Path, slot: Option<u32>) -> Result<()> {
     Ok(())
 }
 
+/// The folders of the module sources the configuration lists, in the
+/// order a module is looked for in them.
+fn module_folders(cfg: &DeviceConfig) -> Result<Vec<PathBuf>> {
+    cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect()
+}
+
 /// Load `names` from the module sources the configuration lists.
 fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
-    let dirs = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
-    skyward_modules::load(&dirs, names)
+    skyward_modules::load(&module_folders(cfg)?, names)
 }
 
 /// Start the recovery's own logd where it needs libraries of the installed
@@ -885,23 +891,26 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
             // 开分区，它们在自己那条线上起，解密不必排在它们后面（2026-11-25）。
             let (charging, chain): (Vec<_>, Vec<_>) = chain.into_iter().partition(|step| match step {
                 skyward_programs::secure::Step::Start(program) => keys::settles_the_charge(&program.service.path),
-                skyward_programs::secure::Step::ServeElements => false,
+                skyward_programs::secure::Step::Drive(_) | skyward_programs::secure::Step::ServeElements => false,
             });
+            let kept_modules = module_folders(cfg)?;
             let libraries_beside = libraries.clone();
+            let beside_modules = kept_modules.clone();
             let beside = (!beside.is_empty())
                 .then(|| {
                     std::thread::Builder::new()
                         .name("beside the keys".into())
-                        .spawn(move || keys::start(&beside, libraries_beside.as_deref(), mode))
+                        .spawn(move || keys::start(&beside, libraries_beside.as_deref(), mode, &beside_modules))
                 })
                 .transpose()
                 .context("start the boot control beside the keys")?;
             let libraries_charging = libraries.clone();
+            let charging_modules = kept_modules.clone();
             // 不 join：它们起完就完，页面等的不是它们。起不来就写在日志里，
             // 由充电页自己再读节点（2026-11-25）。
             if !charging.is_empty()
                 && let Err(e) = std::thread::Builder::new().name("the charge".into()).spawn(move || {
-                    match keys::start(&charging, libraries_charging.as_deref(), mode) {
+                    match keys::start(&charging, libraries_charging.as_deref(), mode, &charging_modules) {
                         Ok(started) => {
                             let _ = skyward_sys::kmsg(&format!(
                                 "the charge step kept is {}: {started} program(s) of the phone's that settle it were started",
@@ -916,7 +925,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
             {
                 skyward_sys::kmsg(&format!("the programs that settle the charge are started on this line instead: {e}"))?;
             }
-            keys::start(&chain, libraries.as_deref(), mode)?;
+            keys::start(&chain, libraries.as_deref(), mode, &kept_modules)?;
             skyward_sys::kmsg(&format!("the key programs came up at {:.2} s", watched.elapsed().as_secs_f64()))?;
             if let Some(beside) = beside {
                 beside.join().map_err(|_| anyhow::anyhow!("the thread the boot control ran on panicked"))??;
@@ -979,12 +988,7 @@ const LOGD_READY: std::time::Duration = std::time::Duration::from_secs(5);
 #[cfg(target_os = "android")]
 fn start_logd(logd: &skyward_config::Logd) -> Result<()> {
     for library in &logd.libraries {
-        let from = Path::new(library);
-        let to = Path::new(RECOVERY_LIBRARIES).join(from.file_name().expect("the configuration names each library's file"));
-        let mut part = to.clone().into_os_string();
-        part.push(".part");
-        std::fs::copy(from, &part).with_context(|| format!("copy {library} to {}", Path::new(&part).display()))?;
-        std::fs::rename(&part, &to).with_context(|| format!("put {} in place", to.display()))?;
+        services::place(Path::new(library), Path::new(RECOVERY_LIBRARIES))?;
     }
     skyward_sys::set_prop("ctl.start", "logd")?;
     skyward_sys::wait_prop("logd.ready", "true", LOGD_READY)?;

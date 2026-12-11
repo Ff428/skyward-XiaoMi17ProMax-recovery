@@ -2667,6 +2667,7 @@ name = "skyward-programs"
 version = "21.0.0"
 dependencies = [
  "anyhow",
+ "object",
  "roxmltree",
  "skyward-config",
  "skyward-omapi",

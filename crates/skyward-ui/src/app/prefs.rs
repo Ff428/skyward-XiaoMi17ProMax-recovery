@@ -507,7 +507,10 @@ impl App {
 
 impl App {
     pub(super) fn set_slider(&mut self, t: &Theme, which: Slider, track: Rect, x: f32) {
-        self.set_level(t, which, track, (x - track.x) / track.w);
+        // 值按滑钮实际行程算：滑钮直径不参与，起点在轨道左端内缩半个滑钮，
+        // 这样滑钮始终贴手指、最低值也画得出来（上游 23200f3，2026-12-06）。
+        let travel = (track.w - track.h).max(1.0);
+        self.set_level(t, which, track, (x - track.x - track.h / 2.0) / travel);
     }
 
     /// 当前背景色：主人没起就用这个主题自带的。

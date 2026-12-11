@@ -2105,8 +2105,11 @@ pub fn switch(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
 pub fn slider(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32, value: f32) {
     let m = &t.m;
     let h = m.slider_h;
+    // 填充按滑钮行程走：值为 0 时圆钮中心停在左端半个滑钮处，为 1 时停在右端，
+    // 行走距离与手指一致（上游 23200f3，2026-12-06）。
+    let travel = (w - h).max(0.0);
     c.fill_round_rect(x, top, w, h, h / 2.0, t.pal.track);
-    let fw = (w * value.clamp(0.0, 1.0)).max(h);
+    let fw = w - travel * (1.0 - value.clamp(0.0, 1.0));
     c.fill_round_rect(x, top, fw, h, h / 2.0, t.pal.accent);
     // 旋钮跟着强调色的亮度走，浅色强调色上不会糊成一个白球（2026-11-28）。
     c.fill_circle(x + fw - h / 2.0, top + h / 2.0, m.slider_knob / 2.0, crate::color::ink_on(t.pal.accent));
