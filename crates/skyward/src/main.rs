@@ -702,6 +702,7 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
             .into_iter()
             .filter(|step| match step {
                 skyward_programs::secure::Step::ServeElements => false,
+                skyward_programs::secure::Step::Drive(_) => true,
                 skyward_programs::secure::Step::Start(program) => {
                         let serves = program
                         .service
@@ -877,6 +878,9 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
                 skyward_programs::secure::Step::Start(program) => {
                     program.service.ready_service.iter().any(|name| name.starts_with("android.hardware.boot."))
                 }
+                // 驱动加载属于解密链本身：排在 beside 那一轮里会晚于要用它的
+                // secure element 服务，所以留在链上。
+                skyward_programs::secure::Step::Drive(_) => false,
                 skyward_programs::secure::Step::ServeElements => false,
             });
             // The step kept from the charge page decides which of these the
