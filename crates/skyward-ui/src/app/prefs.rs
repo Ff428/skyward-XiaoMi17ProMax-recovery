@@ -588,7 +588,7 @@ impl App {
 
     /// Set a slider to `level` of its span, the brightness no lower than
     /// its floor, and draw the slider at `track` on the page again.
-    pub(super) fn set_level(&mut self, t: &Theme, which: Slider, track: Rect, level: f32) {
+    pub(super) fn set_level(&mut self, t: &Theme, which: Slider, _track: Rect, level: f32) {
         // 颜色滑杆一拖，整套主题的墨色与卡片都跟着变（`App::theme()` 按底色
         // 重算），所以不能只重画滑杆那一块：整页标脏，下一帧一起画，否则
         // 会看到色样变了、别的没变（2026-11-28）。
@@ -686,13 +686,12 @@ impl App {
             let span = f32::from(THERMAL_LIMIT_MOST - THERMAL_LIMIT_LEAST);
             let step = (level.clamp(0.0, 1.0) * span).round() as u8;
             self.state.thermal_limit = (THERMAL_LIMIT_LEAST + step).min(THERMAL_LIMIT_MOST);
-            let value = self.level(which);
-            if let Some(fr) = self.frame.as_mut() {
-                fr.canvas.fill_rect(track.x, track.y, track.w, track.h, t.pal.card);
-                widgets::slider(&mut fr.canvas, t, track.x, track.y, track.w, value);
-            }
+            // 不再就地把滑杆那一块重画：`fill_rect` 铺的是一块**方**的卡片色，
+            // 两端就留下直角（有壁纸、卡片半透明时最明显）。用户 2026-12-12
+            // 截图里「左右两个黑的直角」就是它，而且只有拖动时走这条路。
             self.layer = None;
             self.dirty = true;
+            self.refresh();
             return;
         }
         let value = match which {
@@ -715,13 +714,10 @@ impl App {
             | Slider::WallpaperPanY => unreachable!("set above"),
         };
         *value = level.clamp(if which == Slider::Brightness { MIN_BRIGHTNESS } else { 0.0 }, 1.0);
-        let value = *value;
-        if let Some(fr) = self.frame.as_mut() {
-            fr.canvas.fill_rect(track.x, track.y, track.w, track.h, t.pal.card);
-            widgets::slider(&mut fr.canvas, t, track.x, track.y, track.w, value);
-        }
+        // 同上：不就地补画那块方的卡片色，整页重画，滑杆两端才是圆的。
         self.layer = None;
         self.dirty = true;
+        self.refresh();
     }
 }
 

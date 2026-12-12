@@ -15,7 +15,8 @@ impl App {
         if !self.display_on {
             return self.darkening.filter(|_| self.curtain.level(now) > 0.0);
         }
-        let (full, level) = (self.state.brightness, self.bright.level(now));
+        let full = self.state.brightness_held.unwrap_or(self.state.brightness);
+        let level = self.bright.level(now);
         Some(full * level + dim_level(full) * (1.0 - level))
     }
 

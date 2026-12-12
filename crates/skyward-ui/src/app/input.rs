@@ -1199,7 +1199,11 @@ impl App {
     fn shade_slider(&mut self, which: Slider, track: Rect, x: f32) {
         let level = ((x - track.x) / track.w).clamp(0.0, 1.0);
         match which {
-            Slider::Brightness => self.state.brightness = level.max(0.02),
+            Slider::Brightness => {
+                // 面板留在按下时的亮度上：这一路拖动不再写背光。
+                self.state.brightness_held.get_or_insert(self.state.brightness);
+                self.state.brightness = level.max(0.02);
+            }
             Slider::Vibration => self.state.vibration = level,
             // 控制中心只有亮度和振动；电池温度上限在充电页，主题那几根在
             // 主题颜色页（2026-11-28）。

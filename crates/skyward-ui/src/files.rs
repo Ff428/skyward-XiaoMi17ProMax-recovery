@@ -727,6 +727,115 @@ mod tests {
         assert!(black.is_empty(), "滑杆边上出现了 {} 个近黑像素", black.len());
     }
 
+    /// 探针（真机）：把设置页整页画一遍（带壁纸），看滑杆两端的黑直角还在不在。
+    #[test]
+    fn probe_settings_page_for_black_corners() {
+        use crate::app::{App, Screen};
+        let mut app = App::new(Screen::Settings, 1200, 2608, 3.0);
+        app.state.theme = 1; // 深色
+        // 壁纸：用户那张（/sdcard 上的原件，测试时按路径给）。
+        if let Ok(paper) = crate::wallpaper::Wallpaper::read_placed(
+            std::path::Path::new("/sdcard/Skyward/46ee5a1ed2d709fea38235571cc50003_720.jpg"),
+            1200,
+            2608,
+            1.0,
+            0.5,
+            0.5,
+        ) {
+            app.state.wallpaper_paper = Some(paper);
+        }
+        let f = crate::font::bundled();
+        let i = skyward_info::DeviceInfo {
+            model: "popsicle".into(),
+            codename: "popsicle".into(),
+            soc: None,
+            cpu: skyward_info::Cpu { cores: 8, max_khz: None },
+            ram_kib: 15_000_000,
+            panel: Some((1200, 2608)),
+            screen: Some(6.9),
+            os_version: None,
+            android: None,
+            locale: None,
+            time_zone: None,
+            security_patch: None,
+            kernel: "6.6".into(),
+            storage: skyward_info::Storage { total: 1 << 39, free: None },
+            battery: None,
+            slot: None,
+            snapshot: skyward_vab::SnapshotState::None,
+            boot: skyward_info::Boot { unlocked: None, verified: None },
+        };
+        let mut out = crate::canvas::Canvas::new(1200, 2608);
+        app.compose(&mut out, &f, &i, "22:44", 0);
+        let mut black = Vec::new();
+        for y in 1280..1620 {
+            for x in 40..1160 {
+                let at = (y as usize * out.w as usize + x as usize) * 4;
+                let (r, g, b, a) = (out.data[at], out.data[at + 1], out.data[at + 2], out.data[at + 3]);
+                if a == 0 || (r < 12 && g < 12 && b < 12) {
+                    black.push((x, y, r, g, b, a));
+                }
+            }
+        }
+        println!("dark/clear pixels: {} first {:?}", black.len(), black.iter().take(16).collect::<Vec<_>>());
+        assert!(black.is_empty(), "设置页上出现 {} 个近黑/透明的像素", black.len());
+    }
+
+    /// 探针（真机）：证明「拖动时在滑杆那一块铺方的卡片色」会在两端留下直角。
+    /// 用户 2026-12-12 报的「左右两个黑的直角」就是这条路，只有拖动时走。
+    #[test]
+    fn probe_square_patch_leaves_right_angles() {
+        use crate::app::{App, Screen, Slider};
+        use crate::font::bundled;
+        use crate::geom::Rect;
+        let mut app = App::new(Screen::Settings, 1200, 2608, 3.0);
+        app.state.theme = 1;
+        let f = bundled();
+        let i = skyward_info::DeviceInfo {
+            model: "popsicle".into(),
+            codename: "popsicle".into(),
+            soc: None,
+            cpu: skyward_info::Cpu { cores: 8, max_khz: None },
+            ram_kib: 15_000_000,
+            panel: Some((1200, 2608)),
+            screen: Some(6.9),
+            os_version: None,
+            android: None,
+            locale: None,
+            time_zone: None,
+            security_patch: None,
+            kernel: "6.6".into(),
+            storage: skyward_info::Storage { total: 1 << 39, free: None },
+            battery: None,
+            slot: None,
+            snapshot: skyward_vab::SnapshotState::None,
+            boot: skyward_info::Boot { unlocked: None, verified: None },
+        };
+        let track: Rect = app
+            .frame(&f, &i)
+            .hits
+            .iter()
+            .find(|h| h.action == crate::app::Action::Slider(Slider::Brightness))
+            .expect("the brightness track")
+            .rect;
+        // 旧画法：条子那一块先铺一块方的卡片色，再画滑杆。
+        let t = app.theme();
+        let mut c = crate::canvas::Canvas::new(track.w as u32, track.h as u32);
+        c.clear(crate::color::Rgba::rgb(60, 50, 50)); // 卡片下的壁纸
+        c.fill_rect(0.0, 0.0, track.w, track.h, t.pal.card.with_alpha(150)); // 半透明卡片
+        let corner = {
+            let at = 0usize;
+            (c.data[at], c.data[at + 1], c.data[at + 2])
+        };
+        c.fill_rect(0.0, 0.0, track.w, track.h, t.pal.card); // 旧的补画：方的
+        let after = {
+            let at = 0usize;
+            (c.data[at], c.data[at + 1], c.data[at + 2])
+        };
+        println!("corner before {:?} after the square patch {:?}", corner, after);
+        assert_ne!(corner, after, "方块补画确实在角上改了颜色 —— 这就是那两个黑直角");
+    }
+
     /// 新建那两枚排在四枚圆钮上面，右端对齐，也不压着路径胶囊（V34）。
     #[test]
     fn the_make_pills_sit_above_the_round_controls() {

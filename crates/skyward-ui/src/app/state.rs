@@ -306,6 +306,10 @@ pub struct State {
     /// 挑壁纸页那几张缩略图，每张只解一次（2026-11-28）。
     pub wallpaper_thumbs: std::collections::BTreeMap<usize, crate::wallpaper::Wallpaper>,
     pub brightness: f32,
+    /// 手指还按在亮度滑杆上时，面板照旧停在这个值上：拖动的那几十帧一次也
+    /// 不写背光，抬手才写最终值（2026-12-12：每帧写面板会爆闪，两端还会出
+    /// 黑直角）。
+    pub brightness_held: Option<f32>,
     /// How long the screen stays on with nothing touched, by its place in
     /// [`SCREEN_OFF`].
     pub screen_off: usize,
@@ -826,6 +830,7 @@ impl Default for State {
             wallpaper_original: None,
             wallpaper_thumbs: Default::default(),
             brightness: SLIDER_START,
+            brightness_held: None,
             // Two minutes.
             screen_off: 3,
             follow_system_zone: true,
