@@ -164,3 +164,26 @@ mod tests {
         assert!(!kept(Path::new("/mnt/vendor/persist/skyward/logs/2026-12-02-0731/recovery.log")));
     }
 }
+
+/// 把这一套现场打成一个 zip，交到 `to`（`/sdcard`），回写出的路径
+/// （2026-12-12，日志导出）。
+pub fn export(to: &Path) -> anyhow::Result<PathBuf> {
+    use std::io::Write;
+    let live = Path::new(LIVE);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let out = to.join(format!("skyward-logs-{stamp}.zip"));
+    let file = fs::File::create(&out)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for name in ["recovery.log", "kernel.log", "logcat.log"] {
+        if let Ok(data) = fs::read(live.join(name)) {
+            zip.start_file(name, opts)?;
+            zip.write_all(&data)?;
+        }
+    }
+    zip.finish()?;
+    Ok(out)
+}
