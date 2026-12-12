@@ -45,9 +45,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DEVICE = "popsicle"
-# 本仓库只出小米 17 Pro Max 一个机型：镜像里只带 popsicle.toml。四机型合一的
-# 那一份在 Ff428/skyward-xiaomi17-series 里构建（2026-12-12 用户定）。
-UNIFIED = ["popsicle"]
+# 只出这一个机型：镜像里只带 devices/popsicle.toml。
 API = "30"
 TARGET = "aarch64-linux-android"
 
@@ -262,16 +260,10 @@ def augment(py, stock, codename):
 def pack(env, paths, base, config, out_dir, name):
     say("6/8", "打包 recovery 并重算 AVB")
     image = out_dir / f"{name}.img"
-    cfg = tomllib.loads(config.read_text(encoding="utf-8"))["device"]["codename"]
-    also = []
-    for d in UNIFIED:
-        if d != cfg:
-            also += ["--also", str(REPO / "devices" / f"{d}.toml")]
     out = run([str(paths["pack"]), "recovery", "--stock", str(base),
                "--binary", str(paths["skyward"]),
                "--system-init", str(paths["system-init"]),
                "--config", str(config),
-               *also,
                "--font", str(REPO / "resources" / "fonts" / "MiSansVF.ttf"),
                "--mono", str(REPO / "resources" / "fonts" / "KirkMono-Regular.ttf"),
                "--mono-license", str(REPO / "resources" / "fonts" / "KirkMono-OFL.txt"),
@@ -401,8 +393,7 @@ def main():
     major = version.split(".")[0]
     product = args.product or f"skyward-V{major}-{codename}"
     name = args.name or product
-    # 文件名：`skyward-V32-<codename>.img`（只出官方版，不再加 -official）。
-    # 版本号只进 tag 与 Release 标题。
+    # 文件名：`skyward-V<大版本>-<codename>.img`，版本号只进 tag 与 Release 标题。
     full = product
 
     env = dict(os.environ)

@@ -4,11 +4,8 @@ target/
 # 上这一版还没有全量包，CI 没地方可取（2026-12-12）。
 # stock/base.img 是补过 HAL 的中间件，仍然不进仓库。
 stock/*
-# 每个机型的原厂 recovery 分区各一份，跟着仓库走（按 codename 命名）。
+# 本机型的原厂 recovery 分区跟着仓库走（100 MiB）。
 !stock/popsicle.img
-!stock/pudding.img
-!stock/pandora.img
-!stock/nezha.img
 out/
 .idea/
 .vscode/

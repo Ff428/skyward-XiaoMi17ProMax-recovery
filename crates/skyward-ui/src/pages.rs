@@ -281,19 +281,9 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
     (s.lang.pick(label), danger)
 }
 
-/// The name the build goes by. The same source is built twice, once for the
-/// phone's owner and once as the plain recovery: what the build was told to
-/// call itself, or the name it carries otherwise.
-const fn brand(said: Option<&'static str>, otherwise: &'static str) -> &'static str {
-    match said {
-        Some(name) => name,
-        None => otherwise,
-    }
-}
-
 /// The home page's large title, and what its search bar and the search
 /// page's field say while nothing is typed.
-pub const HOME_TITLE: &str = brand(option_env!("SKYWARD_BRAND_TITLE"), "卑鄙坑Baby");
+pub const HOME_TITLE: &str = "Skyward";
 pub const SEARCH_HINT: Text = ["搜索功能与分区", "搜尋功能與分割區", "Search features and partitions"];
 
 const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
@@ -1725,10 +1715,10 @@ pub fn mount(cx: &Ctx) -> Frame {
 }
 
 /// Who made the recovery, as the About page names them under its version.
-const AUTHOR: &str = brand(option_env!("SKYWARD_BRAND_AUTHOR"), "© 2026 卑鄙坑Baby");
+const AUTHOR: &str = "© 2026 Skyward";
 
 /// The wordmark drawn over the About page's colour field.
-const WORDMARK: &str = brand(option_env!("SKYWARD_BRAND_WORDMARK"), "叼着奶瓶逛酒吧");
+const WORDMARK: &str = "Skyward";
 
 /// About this device, modelled on the stock「我的设备」: the wordmark, the
 /// version and its author over a moving colour field, and the summary,
