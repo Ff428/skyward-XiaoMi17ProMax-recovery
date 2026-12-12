@@ -4775,6 +4775,7 @@ impl Pages<'_> {
             // Leaving is the user's answer to whatever the request
             // still kept in misc asked.
             Effect::Reboot(target) => {
+                let _ = skyward_sys::kmsg(&format!("reboot: asked for {target:?}, merger={}", self.merger.is_some()));
                 // A restart part way through the merge leaves the other slot
                 // with snapshots it cannot start from, and the phone comes
                 // back to a recovery rather than starting (2026-11-20).
@@ -4784,7 +4785,9 @@ impl Pages<'_> {
                     return Ok(Vec::new());
                 }
                 self.done_with_request()?;
-                power(target)?
+                let outcome = power(target);
+                let _ = skyward_sys::kmsg(&format!("reboot: sys.powerctl set, gave {:?}", outcome.is_ok()));
+                outcome?
             }
             Effect::Dismiss => self.done_with_request()?,
             Effect::FactoryReset => self.reset_asked(now)?,
@@ -5016,11 +5019,13 @@ impl Pages<'_> {
                     })
                     .map_err(|e| anyhow::anyhow!("start the module install: {e}"))?;
                 // 一边收进度一边出帧：主循环照常跑，页面上的横条跟着涨。
-                let mut last = std::time::Instant::now();
+                // 光 `app.refresh()` 不够 —— 那只是标脏，真正的 compose 与
+                // present 在 `show()` 里，而这里已经在主循环里等着了，不自己
+                // 叫一次就一帧都不出去，用户只看到装完的「模块已安装」
+                // （2026-12-12，前几次都栽在这一层）。
                 let outcome = loop {
                     match told.try_recv() {
                         Ok((step, done, total)) => {
-                            // 每一次都刷新：模块装得快，攒着会看不见。
                             if let skyward_ui::app::Install::Moduleing { id, .. } = &self.app.state.install {
                                 self.app.state.install = skyward_ui::app::Install::Moduleing {
                                     id: id.clone(),
@@ -5030,7 +5035,6 @@ impl Pages<'_> {
                                 };
                                 self.app.refresh();
                             }
-                            last = std::time::Instant::now();
                         }
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => break told_result.recv().unwrap_or_else(|_| Err("the module install ended".into())),
                         Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -5040,7 +5044,9 @@ impl Pages<'_> {
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => break Err("the module install ended".into()),
                         Err(std::sync::mpsc::TryRecvError::Empty) => {}
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    // 自己出一帧：进度条要真的画到屏上。
+                    let _ = self.show(monotonic_ms());
+                    std::thread::sleep(std::time::Duration::from_millis(16));
                 };
                 let _ = skyward_sys::kmsg(&format!("the module install took {:.3} s", t0.elapsed().as_secs_f64()))?;
                 let reported = match outcome {
@@ -5202,7 +5208,12 @@ impl Pages<'_> {
                 self.app.set_modules(rows);
             }
             Effect::ReadSlots => settle_slots(&mut self.app, slots_or_running(self.info.slot)),
-            Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
+            Effect::SetSlot(slot) => {
+                // 记下这一段：切槽成功没成功、重启有没有接着来，日志里要看得见。
+                let outcome = set_slot(slot);
+                let _ = skyward_sys::kmsg(&format!("slot: set_slot({}) gave {:?}", slot.letter(), outcome.is_ok()));
+                self.app.slot_switched(outcome, now)
+            }
             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),
             // An install still under way may yet write the boot
             // partitions; a switch waits for it.
@@ -6407,9 +6418,14 @@ fn install_module_telling(path: &str, tell: &dyn Fn(&str, u64, u64)) -> Result<S
     let file = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{path} is not a zip: {e}"))?;
     // 模块可能套一层文件夹：找最短的那条路通往 module.prop。
+    // 只读中央目录里的名字（by_index_raw），不解压 —— `by_index` 会把每个
+    // 条目解压一遍才给名字，LSPosed 这种带两个架构 so 的包光这一圈就要
+    // 五秒半，而那五秒半页面停在解压之前的空档上，看着像卡住了
+    // （2026-12-12 用户报的进度条一闪而过）。
     let mut prefix: Option<String> = None;
     for i in 0..zip.len() {
-        let name = zip.by_index(i).map_err(|e| format!("{path}: {e}"))?.name().to_string();
+        let Ok(entry) = zip.by_index_raw(i) else { continue };
+        let name = entry.name().to_string();
         if name.ends_with('/') {
             continue;
         }
@@ -6460,7 +6476,12 @@ fn install_module_telling(path: &str, tell: &dyn Fn(&str, u64, u64)) -> Result<S
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let entries = zip.len() as u64;
+    // 先报一次「0 / 一共几个」：页面立刻有东西可画，不用等第一个条目解完。
+    tell("解开 zip", 0, entries);
     for i in 0..zip.len() {
+        // 报在前面：这个条目解压可能几百毫秒（两个架构的 so），报在后面
+        // 那段时间里页面是静止的（2026-12-12）。
+        tell("解开 zip", i as u64, entries);
         let (name, mode, data) = {
             let mut entry = zip.by_index(i).map_err(|e| format!("{path}: {e}"))?;
             let name = entry.name().to_string();
@@ -6471,7 +6492,6 @@ fn install_module_telling(path: &str, tell: &dyn Fn(&str, u64, u64)) -> Result<S
             }
             (name, mode, data)
         };
-        tell("解开 zip", i as u64 + 1, entries);
         let Some(rest) = name.strip_prefix(prefix.as_str()) else { continue };
         if rest.is_empty() || name.ends_with('/') {
             continue;

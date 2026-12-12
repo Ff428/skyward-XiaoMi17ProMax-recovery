@@ -356,7 +356,7 @@ def deliver(image, product, base):
 def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
-    ap.add_argument("--product", default="skyward-V27-XiaoMi17ProMax",
+    ap.add_argument("--product", default="skyward-V28-XiaoMi17ProMax",
                     help="产物名，固定（与 CI 的 NAME 一致）。对外版本只认 V1、V2、V3，"
                          "出新版时把这里的 V1 改成 V2，同时改 .github/workflows/build.yml 的 NAME")
     ap.add_argument("--brand", action="store_true",
@@ -386,7 +386,7 @@ def main():
     version = project["workspace"]["package"]["version"]
     stock_version = tomllib.loads(config.read_text(encoding="utf-8"))["stock"]["version"]
     name = args.name or args.product
-    # 文件名固定：`skyward-V27-XiaoMi17ProMax.img`。只出官方版，不再加
+    # 文件名固定：`skyward-V28-XiaoMi17ProMax.img`。只出官方版，不再加
     # -official 后缀（2026-12-12 用户定的）。版本号只进 tag 与 Release 标题。
     full = args.product
 

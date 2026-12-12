@@ -1,3 +1,117 @@
+# V28 · 模块进度真的画出来了、切槽加了打点（2026-12-12）
+
+V27 刷上后还报了两个：模块滑条有了但看不到进度；切槽不重启。
+
+## 一、模块进度条：三层原因，最后一层是根
+
+V27 的日志：
+
+```
+44.523  install: ... is a module, told in 0.110 s
+50.094  module: - extract mazoku -> ...        ← 中间 5.5 秒空档
+50.111  the module install took 3.493 s
+```
+
+判定完到 `customize.sh` 开跑空了五秒半，然后 3.5 秒装完，用户一眼都没看见进度。
+
+| 层 | 问题 | 修法 |
+|---|---|---|
+| 1 | `install_module_telling` 找 `module.prop` 用的是 `by_index`，**每个条目先解压才给名字** —— LSPosed 带两个架构的 so，光这一圈 5.5 秒 | 改 `by_index_raw`，只读中央目录 |
+| 2 | 解压循环里 `tell` 放在解压**之后**，第一个条目解压期间页面静止 | `tell` 提到解压之前，并在循环外先报 `0 / 总数` |
+| 3 | **`app.refresh()` 只是标脏**，真正的 compose 与 present 在 `show()` 里，而 `Effect::InstallModule` 的等待循环正占着主循环，一帧都出不去 | 等待循环里每 16 ms 自己调一次 `self.show()` |
+
+第 3 层是根因。V24 改回调、V25 改 `tell`、V26 改 `progress_card`、V27 改页面推送 ——
+全都在「进度条怎么画」这一侧，可这一侧从来没有被真正刷到屏上过。
+
+## 二、切槽不重启：先加打点
+
+代码路径是通的（`Confirm::Slot` → `Effect::SetSlot` → `Effect::Reboot(Target::System)`），
+但用户那次操作留下的日志里没有任何切换痕迹，看不出断在哪一环。
+
+V28 加了三行：
+
+```
+slot: set_slot(A) gave true
+reboot: asked for System, merger=false
+reboot: sys.powerctl set, gave true
+```
+
+下次切一次槽，日志直接指出是滑条没触发、`set_slot` 失败，还是 `sys.powerctl` 没生效。
+
+同时把 `Confirm::Slot` 的三种情况分开写了：选的槽与当前槽不同（切 + 重启）、
+选的就是当前槽（说明白不重启）、页面上没选（说明白）。
+
+---
+
+# V27 · 模块安装页可达、终端框跟随主题、切槽自动重启、文件管理落 sdcard（2026-12-12）
+
+## 一、模块安装页真正可达（V24/V25/V26 三次都栽在这一层）
+
+V26 的日志：
+
+```
+41.385  install: /sdcard/LSPosed-...zip tapped
+41.496  install: ... is a module, told in 0.111 s
+46.393  the module install took 3.555 s
+```
+
+`tapped` → 判定为模块 → **直接开始装**，中间没有「等确认」的痕迹。
+
+根因：`Event::Module` 只把 `state.install` 设成 `ConfirmingModule`，**没有把页面推到
+`Screen::Installing`**。状态变了，页面还在文件页上，用户看到的是上一次安装留下的
+「模块已安装」，滑条与进度都画在看不见的那一页。
+
+`install()` 末尾补：
+
+```rust
+if self.screen() == Screen::Installing {
+    self.refresh();
+} else if matches!(self.state.install, Install::ConfirmingModule { .. } | Install::Moduleing { .. }) {
+    self.open(Screen::Installing);
+}
+```
+
+## 二、终端框跟随主题
+
+`widgets::terminal_panel` 原来写死一块近黑底 + 浅灰字，浅色主题里像贴了张别人的图。
+
+| 主题 | 底色 | 字色 |
+|---|---|---|
+| 浅色 | `rgb(238,240,243)` | `rgb(46,49,54)` |
+| 深色 | `rgb(14,15,18)` | `rgb(198,202,208)` |
+
+提示符 `›` 与「已写入多少」用 `t.pal.accent`。
+
+## 三、切槽后自动重启
+
+`Confirm::Slot` 设完槽位再推 `Effect::Reboot(Target::System)`。
+
+## 四、文件管理默认 sdcard
+
+V26 的条件是 `files.path.is_empty()`，但它在进页面之前常已被设成别处的值，判定
+永远为假。改成判「当前页不是文件页」：
+
+```rust
+let into_sdcard = s == Screen::Files && !matches!(self.screen(), Screen::Files | Screen::Search);
+```
+
+## 五、镜像下载到 FTA 工作区
+
+V27 的 `skyward-V27-XiaoMi17ProMax.img` 与 `SHA256SUMS` 下到
+`/storage/emulated/0/FTA 工作区/V27发布/`。GitHub 直连这条线路上只有约 70 KB/s，
+改用 `gh-proxy.com` 后 45 秒下完，`sha256sum -c` 通过。
+
+## 六、以后官方更新还这么快吗
+
+会。快路径条件是 `applier::place()` 的 `holds >= update.new_size`（super 装得下）。
+V25 把判定从「必须相等」放宽到「装得下就行」，4.0.10.0 那个差 1.1 MB 的包才走上
+这条路。V26 实测 11.43 GB / 64 秒 / 184.3 MB/s。
+
+以后官方发版只要不真扩容，一律走快路径；真扩容时 update_engine 是必须的
+（它要重排 super 布局），那种包很少。
+
+---
+
 # V26 · 模块进度看得见、文件管理落在 sdcard、安装信息进终端框（2026-12-12）
 
 ## 一、模块安装的进度条终于看得见了

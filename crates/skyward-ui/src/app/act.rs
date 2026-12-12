@@ -2280,7 +2280,13 @@ impl App {
                     // 就落在新槽位上。
                     fx.push(Effect::Reboot(Target::System));
                 }
-                (Some(Ok(slots)), _) => {
+                (Some(Ok(slots)), Some(_pick)) => {
+                    // 选的就是当前这个槽：不重启，说明白。
+                    let slot = slots.active.letter();
+                    let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
+                    self.say(&said, now);
+                }
+                (Some(Ok(slots)), None) => {
                     let slot = slots.active.letter();
                     let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
                     self.say(&said, now);
