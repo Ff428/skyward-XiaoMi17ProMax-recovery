@@ -512,7 +512,7 @@ pub fn strip_with(
     chips: &[(crate::icons::Icon, Action, bool)],
     // 路径条上面那一排：新建文件夹、新建文件，右端对齐，底色与四枚圆钮一样
     // （2026-12-12 用户要求从底部挪上来）。
-    make: &[(&str, Action)],
+    make: &[(&str, Action, bool)],
 ) -> Pinned {
     let m = &t.m;
     let p = palette(t);
@@ -623,10 +623,11 @@ pub fn strip_with(
         let pill_h = m.dp(MAKE_PILL_DP);
         let y_make = m.dp(8.0);
         let mut right = m.w as f32 - m.dp(SIDE_DP);
-        for (label, action) in make.iter().rev() {
+        for (label, action, danger) in make.iter().rev() {
             let w = c.text_width(&f.value, label, px) + m.dp(PILL_PAD_DP) * 2.0;
             let left = right - w;
-            widgets::pill_sized(&mut c, f, left, y_make, pill_h, px, m.dp(PILL_PAD_DP), label, p.pill, p.pill_text);
+            let ink = if *danger { t.pal.danger } else { p.pill_text };
+            widgets::pill_sized(&mut c, f, left, y_make, pill_h, px, m.dp(PILL_PAD_DP), label, p.pill, ink);
             hits.push(Hit { rect: Rect::new(left, y_make, w, pill_h), action: *action });
             right = left - m.dp(6.0);
         }
@@ -680,26 +681,6 @@ pub fn strip_with(
     }
     Pinned { canvas: c, top: m.dp(STRIP_TOP_DP), hits }
 }
-/// 多选时底下那一条「全选 / 复制 / 移动 / 删除」：位置照旧在屏幕底部，底色
-/// 换成四枚圆钮那一档，不再铺成一条整宽的实色带（2026-12-12 用户要求）。
-pub fn choose_bar(t: &Theme, f: &Fonts, labels: &[(&str, Action, bool)]) -> (Canvas, Vec<Rect>) {
-    let m = &t.m;
-    let p = palette(t);
-    let pad = m.dp(12.0);
-    let (h, gap) = (m.dp(widgets::PILL_DP), m.dp(widgets::PILL_GAP_DP));
-    let mut c = Canvas::new(m.w, (pad * 2.0 + h + m.dp(26.0)).ceil() as u32);
-    c.clear(Rgba::rgb(0, 0, 0).with_alpha(0));
-    let mut rects = Vec::new();
-    let mut x = m.margin;
-    for (label, _, danger) in labels {
-        let ink = if *danger { t.pal.danger } else { p.pill_text };
-        let w = widgets::pill_sized(&mut c, f, x, pad, h, m.dp(widgets::PILL_TEXT_DP), m.dp(widgets::PILL_PAD_DP), label, p.pill, ink);
-        rects.push(Rect::new(x, pad, w, h));
-        x += w + gap;
-    }
-    (c, rects)
-}
-
 /// What the page says in place of the list, centred below the path, with
 /// the reason under it when there is one.
 pub fn note(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str, why: Option<&str>) {
@@ -718,6 +699,25 @@ pub fn note(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str, why: Option<&str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 新建那两枚排在四枚圆钮上面，右端对齐，也不压着路径胶囊（V34）。
+    #[test]
+    fn the_make_pills_sit_above_the_round_controls() {
+        let t = crate::theme::Theme::light(1200, 2608, 3.0);
+        let f = crate::font::bundled();
+        let make = [("新建文件夹", Action::NewFolder, false), ("新建文件", Action::NewTextFile, false)];
+        let chips = [(crate::icons::Icon::Sort, Action::SortPanel(true), false), (crate::icons::Icon::Choose, Action::ChooseMany(true), false)];
+        let pinned = strip_with(&t, &f, "内部存储", "/sdcard/Skyward", None, None, &[], &chips, &make);
+        let chip = pinned.hits.iter().find(|h| h.action == Action::SortPanel(true)).expect("a chip").rect;
+        let folder = pinned.hits.iter().find(|h| h.action == Action::NewFolder).expect("the folder pill").rect;
+        let file = pinned.hits.iter().find(|h| h.action == Action::NewTextFile).expect("the file pill").rect;
+        assert!(folder.y + folder.h <= chip.y, "the pills are above the chips");
+        assert!(file.x >= folder.x + folder.w, "the two pills stand side by side, folder first");
+        for pill in [folder, file] {
+            assert!(pill.y + pill.h <= t.m.dp(STRIP_TOP_DP), "and above the path strip");
+            assert!(pill.x + pill.w <= t.m.w as f32 - t.m.dp(SIDE_DP) + 1.0, "clear of the right edge");
+        }
+    }
 
     #[test]
     fn a_long_name_keeps_its_start_and_its_extension() {

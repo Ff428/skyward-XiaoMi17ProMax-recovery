@@ -7352,22 +7352,11 @@ pub fn files(cx: &Ctx) -> Frame {
     }));
     // Choosing several entries: the bar at the foot carries what can be done
     // with them, and the page's own button starts and stops the choosing.
-    // 多选时底下那一条：位置照旧，底色换成四枚圆钮那一档（2026-12-12）。
-    let choosing = s.choosing.then(|| {
-        let all = l.pick(["全选", "全選", "All"]);
-        let copy = l.pick(["复制", "複製", "Copy"]);
-        let cut = l.pick(["移动", "移動", "Move"]);
-        let delete = l.pick(["删除", "刪除", "Delete"]);
-        let labels = [(all, Action::ChooseAll, false), (copy, Action::PasteChosen(FileOp::Copy), false), (cut, Action::PasteChosen(FileOp::Move), false), (delete, Action::AskDeleteChosen, true)];
-        let (canvas, rects) = files::choose_bar(t, f, &labels);
-        let acts: Vec<Action> = labels.iter().map(|(_, action, _)| *action).collect();
-        Dock { canvas, hits: hits(&rects, &acts) }
-    });
     // 排序收进面板：面板是这一页上的整页（底部的 dock 在真机上命中不上，
     // 改成整页之后每一行都由页面自己的命中框回答，2026-11-24）。
-    // 「新建文件夹 / 新建文件」不再挂底：它们排在路径条上面那一排，与四枚
-    // 圆钮同一底色（2026-12-12 用户要求）。
-    let dock = choosing.or(dock);
+    // 「新建文件夹 / 新建文件」与多选那四枚（全选 / 复制 / 移动 / 删除）都排在
+    // 路径条上面那一排，与四枚圆钮同一底色，不再挂屏幕底部（2026-12-12）。
+    let dock = dock;
     // 右上角那个终端圆钮去掉：顶栏那四枚里有一枚放大镜，终端留在这里并不比
     // 它常用，而顶栏原来空着（2026-11-24）。
     let button = None;
@@ -7387,13 +7376,22 @@ pub fn files(cx: &Ctx) -> Frame {
         (Icon::UsbDrive, Action::FilesOtg, false),
         (Icon::Search, Action::SearchFiles, false),
     ];
-    // 路径条上面那一排：新建文件夹、新建文件（多选、挑目录时让位）。
-    let make: Vec<(&str, Action)> = match s.clip.is_none() && !s.picking && !s.choosing {
-        true => vec![
-            (l.pick(["新建文件夹", "新增資料夾", "New folder"]), Action::NewFolder),
-            (l.pick(["新建文件", "新增檔案", "New file"]), Action::NewTextFile),
-        ],
-        false => Vec::new(),
+    // 路径条上面那一排：平时是新建文件夹 / 新建文件，多选时换成全选 / 复制 /
+    // 移动 / 删除；挑目录、挑着复制时让位。
+    let make: Vec<(&str, Action, bool)> = if s.choosing {
+        vec![
+            (l.pick(["全选", "全選", "All"]), Action::ChooseAll, false),
+            (l.pick(["复制", "複製", "Copy"]), Action::PasteChosen(FileOp::Copy), false),
+            (l.pick(["移动", "移動", "Move"]), Action::PasteChosen(FileOp::Move), false),
+            (l.pick(["删除", "刪除", "Delete"]), Action::AskDeleteChosen, true),
+        ]
+    } else if s.clip.is_none() && !s.picking {
+        vec![
+            (l.pick(["新建文件夹", "新增資料夾", "New folder"]), Action::NewFolder, false),
+            (l.pick(["新建文件", "新增檔案", "New file"]), Action::NewTextFile, false),
+        ]
+    } else {
+        Vec::new()
     };
     let frame = listing(
         cx,
@@ -7508,7 +7506,7 @@ fn listing(
     // 顶栏那四枚圆钮（排序、多选、U 盘、搜索）：画在路径条右端，返回它们的命中框。
     chips: &[(Icon, Action, bool)],
     // 路径条上面那一排：新建文件夹、新建文件。
-    make: &[(&str, Action)],
+    make: &[(&str, Action, bool)],
 ) -> Frame {
     let (t, f) = (cx.t, cx.f);
     let bg = files::page(t);
