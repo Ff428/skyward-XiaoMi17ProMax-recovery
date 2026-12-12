@@ -11,7 +11,7 @@
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
 
-对外版本从 `V1` 起按 `V2` / `V3` / … / `V14` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V15` 记作 `15.0.0`（semver 不允许纯数字主版本以外写法）。
+对外版本从 `V1` 起按 `V2` / `V3` / … / `V32` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V32` 记作 `32.0.0`（semver 不允许纯数字主版本以外写法）。
 
 ## 能做什么
 
@@ -57,7 +57,7 @@
 |---|---|
 | 一条命令 | `scripts/local_build.py` 跑完编译、取底包、补 HAL、打包、AVB、四项自检、算摘要 |
 | 两版品牌 | 同一棵树出品牌版与官方版，品牌常量是编译期环境变量，其余字节一致 |
-| CI | 推 `main` 只编译自检；打 `V*`（或 `v*`）标签才出镜像、发 Release（两版 + `SHA256SUMS` + 版本说明） |
+| CI | 推 `main` 只编译自检；打 `V*`（或 `v*`）标签才出镜像、发 Release（V25 起只一份官方版 + `SHA256SUMS` + 版本说明） |
 | 可复现 | 同树同机重出逐字节相同，两次 CI 出的镜像摘要一致 |
 
 ## 下载与刷入
@@ -66,8 +66,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V21-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V21-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V32-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V32-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -135,6 +135,7 @@ V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 
 |---|---|
 | 怎么刷、怎么解密、录屏与充电怎么用 | [docs/使用.md](docs/使用.md) |
 | 怎么编、怎么打包、AVB 怎么算、底座怎么升级 | [docs/BUILD.md](docs/BUILD.md) |
+| 最新一版改了什么 | [docs/whats-new.md](docs/whats-new.md) |
 | 每一版改了什么 | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | 接手这个仓库要先知道的事 | [AGENTS.md](AGENTS.md) |
 
