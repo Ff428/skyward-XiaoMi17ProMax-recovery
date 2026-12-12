@@ -111,19 +111,21 @@ jobs:
           touch crates/skyward-ui/src/pages.rs
           cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
           cp target/aarch64-linux-android/release/skyward tools/skyward
+      # 底座跟着仓库走：4.0.10.0 的 recovery 分区在 stock/recovery.img 里，
+      # 是从手机自己的 recovery 分区上取下来的。小米的下载服务器上这一版还
+      # 没有全量包，CI 没地方去下，所以不再走 `skyward-pack stock`
+      # （2026-12-12）。
       - name: Read the stock build the recovery is made on
         id: stock
-        run: tools/skyward-pack stock --config "devices/$DEVICE.toml" >> "$GITHUB_OUTPUT"
-      - name: Restore the stock recovery
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: stock/recovery.img
-          key: stock-recovery-${{ steps.stock.outputs.version }}
-      # 官方包有好几个 GB，这里只取出 recovery 分区。
-      - name: Take the recovery partition out of the stock package
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: tools/skyward-pack stock --config "devices/$DEVICE.toml" --out stock/recovery.img
+        run: |
+          config="devices/$DEVICE.toml"
+          python3 - "$config" <<'PY' >> "$GITHUB_OUTPUT"
+          import sys, tomllib
+          stock = tomllib.load(open(sys.argv[1], "rb"))["stock"]
+          print(f"version={stock['version']}")
+          print(f"recovery={stock.get('recovery', '')}")
+          PY
+          test -f stock/recovery.img || { echo "stock/recovery.img is missing"; exit 1; }
       - name: Check the stock recovery
         env:
           RECOVERY: ${{ steps.stock.outputs.recovery }}

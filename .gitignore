@@ -1,7 +1,10 @@
 target/
-# 本机出包的中间产物与成品（scripts/local_build.py）：原厂 recovery 分区
-# 有 100 MiB，不能进仓库。
-stock/
+# 本机出包的中间产物与成品（scripts/local_build.py）。
+# stock/ 例外：4.0.10.0 的底座 recovery 分区要跟着仓库走 —— 小米的下载服务器
+# 上这一版还没有全量包，CI 没地方可取（2026-12-12）。
+# stock/base.img 是补过 HAL 的中间件，仍然不进仓库。
+stock/*
+!stock/recovery.img
 out/
 .idea/
 .vscode/
