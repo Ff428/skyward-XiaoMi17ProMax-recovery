@@ -6,12 +6,12 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的 recovery 分区） |
-| 镜像 | `skyward-V32-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
+| 镜像 | `skyward-V33-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
 | 许可 | AGPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
 
-对外版本从 `V1` 起按 `V2` / `V3` / … / `V32` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V32` 记作 `32.0.0`（semver 不允许纯数字主版本以外写法）。
+对外版本从 `V1` 起按 `V2` / `V3` / … / `V33` 迭代，git tag 与镜像文件名都用这个号；Cargo 里 `V33` 记作 `33.0.0`（semver 不允许纯数字主版本以外写法）。
 
 ## 能做什么
 
@@ -66,8 +66,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V32-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V32-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V33-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V33-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -80,12 +80,12 @@ fastboot reboot recovery
 Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-41e29800f530d8e4c6f58f5768dc51c6af7a8c2c46032b6ad86b0eff5f095959  skyward-V32-XiaoMi17ProMax.img
+9be915e9ab9d9f96f03d9231f145a68ce1ad47a26a9d61e020ec53a2015126ae  skyward-V33-XiaoMi17ProMax.img
 ```
 
-上面这份是 **CI**（GitHub Actions run 48960563648）出的，见 Release
-[V32](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V32)。
-本机另出的一份（`ad4a4c54…`）已双槽刷入、点验 —— 工具链差异会与 CI 字节不同、功能一致。
+上面这份是**本机**（Rust 1.100.0 + NDK r29）出的，已双槽刷入这台机器，重启进
+recovery 确认跑起来了。CI 另出的那份字节会不同、功能一致，见 Release
+[V33](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V33)。
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -97,7 +97,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V32-XiaoMi17ProMax.zip skyward-V32-XiaoMi17ProMax.img
+zip -9 -j skyward-V33-XiaoMi17ProMax.zip skyward-V33-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -110,7 +110,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V32-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
+- 产物：`out/skyward-V33-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 `-official`

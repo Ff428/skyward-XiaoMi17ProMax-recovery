@@ -339,7 +339,7 @@ mod tests {
     fn the_card_stops_above_the_candidate_strip() {
         let t = crate::Theme::dark(1200, 2608, 3.0);
         let f = crate::font::bundled();
-        let l = layout(&t, &f, t.m.content_top);
+        let l = layout(&t, &f, t.m.content_top, false);
         let strip = t.m.h as f32 - widgets::keyboard_height(&t) - t.m.dp(widgets::PINYIN_BAR_DP);
         assert!(l.card.y + l.card.h <= strip - 1.0, "面板底边 {} 在候选条 {} 之上", l.card.y + l.card.h, strip);
         assert!((l.card.y - t.m.content_top).abs() < 0.5);

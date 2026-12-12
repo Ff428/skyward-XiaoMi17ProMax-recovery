@@ -59,6 +59,21 @@ pub enum ClashChoice {
     Skip,
     /// The new entry gets a name of its own beside the old one.
     KeepBoth,
+    /// 两个都是文件夹：把里面的东西并过去，同名的文件留着原来那份
+    /// （2026-12-12）。
+    Merge,
+}
+
+/// 名字页这一次是给谁起名（2026-12-12）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Naming {
+    /// 文件或文件夹改名，改的是文件页上那一条。
+    #[default]
+    Entry,
+    /// 在跟前的文件夹里新建一个文件夹。
+    Folder,
+    /// 给这一次备份起名。
+    Backup,
 }
 
 /// Work on files as its page shows it.

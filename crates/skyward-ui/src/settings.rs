@@ -97,6 +97,10 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// adb 调试开着没有：关掉后端口只留文件传输（2026-12-12）。老设置文件里
+    /// 没有这一栏，按开着算。
+    #[serde(default = "adb_default")]
+    pub adb: bool,
     /// How fast the phone is let to charge, by name: plain, fast or fastest.
     pub charge_mode: String,
     /// Whether the charge is stepped down when the battery gets too warm, and
@@ -151,6 +155,11 @@ fn foreground_default() -> f32 {
     0.8
 }
 
+/// 老设置文件里没有 adb 那一栏时按开着算（2026-12-12）。
+fn adb_default() -> bool {
+    true
+}
+
 /// 设置文件里的一栏：名字与条目 id。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -183,6 +192,8 @@ pub struct Install {
     /// Skyward goes back into the recovery partitions an install writes
     /// over.
     pub keep_recovery: bool,
+    /// 装东西前至少要有的电量，百分比（2026-12-12）。
+    pub min_battery: u8,
 }
 
 /// What a backup takes and where it goes.
@@ -261,10 +272,11 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            adb: state.adb,
             charge_mode: state.charge_mode.name().to_string(),
             thermal_guard: state.thermal_guard,
             thermal_limit: state.thermal_limit,
-            install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
+            install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery, min_battery: state.min_battery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
                 to: match state.backup_to {
@@ -392,6 +404,7 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.adb = self.adb;
         if let Some(mode) = crate::app::ChargeMode::named(&self.charge_mode) {
             state.charge_mode = mode;
         }
@@ -401,6 +414,11 @@ impl Settings {
         }
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
+        // 电量门槛只认页上给的那几档，其余按默认 15%（2026-12-12）。
+        state.min_battery = match self.install.min_battery {
+            15 | 20 | 30 | 50 => self.install.min_battery,
+            _ => 15,
+        };
         state.backup = picked(&self.backup.parts, &PARTS);
         match self.backup.to.as_str() {
             STORAGE => state.backup_to = Place::Storage,

@@ -1628,6 +1628,31 @@ pub fn export_failed(l: Lang, why: &str) -> String {
     tr!(l, "导出失败：{why}", "匯出失敗：{why}", "Couldn't export: {why}")
 }
 
+/// 新建的文件夹在哪儿（2026-12-12）。
+pub fn made_folder(l: Lang, path: &str) -> String {
+    tr!(l, "已新建 {path}", "已新增 {path}", "Made {path}")
+}
+
+/// 电量低于安装页定的门槛，装东西前拦下来说的（2026-12-12）。
+pub fn below_floor(l: Lang, level: u8, floor: u8) -> String {
+    tr!(
+        l,
+        "电量仅剩 {level}%，低于设定的 {floor}% 门槛，充电后再试。",
+        "電量僅剩 {level}%，低於設定的 {floor}% 門檻，充電後再試。",
+        "The battery is at {level}%, under the {floor}% floor. Charge it, then try again."
+    )
+}
+
+/// 认不出是什么的镜像原样写进了哪个分区（2026-12-12）。
+pub fn raw_written(l: Lang, partition: &str) -> String {
+    tr!(
+        l,
+        "已写入 {partition}，重启后生效",
+        "已寫入 {partition}，重新啟動後生效",
+        "Written into {partition}; it takes effect after a restart"
+    )
+}
+
 /// 停用/启用的请求没排上队，系统那边的启动脚本没装成，或者 data 还没打开。
 pub fn queue_failed(l: Lang, package: &str, why: &str) -> String {
     tr!(

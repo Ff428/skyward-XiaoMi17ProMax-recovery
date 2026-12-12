@@ -250,6 +250,8 @@ pub enum Screen {
     /// A new name for the entry the file page shows, typed on the screen's
     /// keyboard.
     Rename,
+    /// 认不出是什么的镜像写进哪个分区：`by-name` 里的分区挨个挑一个。
+    PickPartition,
     /// The folder an entry is copied or moved to already holds that name;
     /// what to do is the user's to choose.
     Clash,
@@ -725,6 +727,26 @@ pub enum Action {
     StopSkywardUpdate,
     /// 删掉存储里的这一份布局（索引见 `State::layouts`）。
     DeleteLayout(usize),
+    /// 文件管理：在跟前的这个文件夹里新建一个文件夹（先起名字）。
+    NewFolder,
+    /// 文件管理：新建一个空文本文件，建好直接进编辑器。
+    NewTextFile,
+    /// 设置页：把 recovery / kernel / logcat 三份现场打成 zip 交到存储。
+    ExportLive,
+    /// 锁屏图案解不开时改用它：按密码输入（锁屏降级）。
+    LockFallback,
+    /// 原始镜像那一页：手选一个分区写进去。
+    AskWriteRawPartition,
+    /// 认不出是什么的镜像：挑中的那个分区（按分区表里的位置）。
+    PickRawPartition(usize),
+    /// 设置页、备份页：给某个东西起名字（文件夹、备份）。
+    NameDone,
+    /// 安装页：电量门槛往上跳一档（15 → 20 → 30 → 50 → 15）。
+    BatteryFloor,
+    /// 备份页：给这一次备份起个名字（空着就按开始的时间）。
+    NameBackup,
+    /// 备份页：名字改回按时间自动起。
+    NameAuto,
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -786,6 +808,16 @@ pub enum Effect {
     ExportLayoutTo { path: String },
     /// Start receiving a package over USB.
     Sideload,
+    /// 打开或关掉 adb：关掉后 USB 端口只留文件传输（2026-12-12）。
+    SetAdb(bool),
+    /// 把三份现场打成 zip 交到内部存储（或临时目录）。
+    ExportLiveLogs { storage: bool },
+    /// 在 `into` 里建一个文件夹，名字按 `name`，被占了往后加序号。
+    MakeFolder { into: String, name: String },
+    /// 在 `into` 里建一个空文本文件 `name`，建好交给编辑器打开。
+    NewTextFile { into: String, name: String },
+    /// 把 `path` 这个镜像原样写进 `partition`。
+    WriteRawImage { path: String, partition: String },
     /// Start installing the file at this path from the top of a place,
     /// telling how it goes as [`Effect::Sideload`] does.
     /// 把 `from` 这个目录（或文件）里的安装包导到内部存储，起名 `name`
@@ -979,7 +1011,7 @@ pub enum Effect {
     /// a folder of their own in `place`, telling how it goes with
     /// [`App::backup_started`], [`App::backup_plan`], [`App::backup_at`]
     /// and [`App::backup_ended`].
-    Backup { parts: [bool; 4], place: Place, compress: bool, verify: bool },
+    Backup { parts: [bool; 4], place: Place, compress: bool, verify: bool, name: Option<String> },
     /// Restore the parts ticked of the backup in the folder `name` of
     /// `place`, telling how it goes as a backup does.
     Restore { place: Place, name: String, parts: [bool; 4] },
@@ -2670,12 +2702,23 @@ impl App {
         }
         // An entry of the file manager held long enough, under a finger or
         // the power key, opens what can be done with it, a folder as much as
-        // a file, with a tap of the motor.
+        // a file, with a tap of the motor. 在文件管理里长按直接进多选，并把这
+        // 一条勾上：挑好几个文件不用先去点顶上那枚圆钮（2026-12-12）。
         if let Drag::Press { action: Some(Action::OpenEntry(i)), at, .. } = self.drag
             && now >= at + LONG_PRESS_MS
         {
             self.drag = Drag::Held;
-            fx.extend(self.held_entry(i));
+            if matches!(self.screen(), Screen::Files | Screen::FilesOtg) {
+                let name = self.state.folder(self.screen()).entries.as_ref().ok().and_then(|e| e.get(i)).map(|e| e.name.clone());
+                if let Some(name) = name {
+                    self.state.choosing = true;
+                    self.state.chosen.insert(name);
+                    self.refresh();
+                    fx.push(Effect::Haptic);
+                }
+            } else {
+                fx.extend(self.held_entry(i));
+            }
         }
         // 那一栏滑回自己的位置：按时间收。以前每帧乘 0.42，60 帧下四帧就到了，
         // 看着是「一下跳过去」；现在 τ≈70 ms，二百多毫秒滑完（2026-12-02）。

@@ -26,6 +26,9 @@ pub enum Clash {
     Skip,
     /// Give the new entry a name of its own, as "name (1).txt".
     KeepBoth,
+    /// 两个都是文件夹：把里面的东西并过去，同名文件留着目标那一份，同名
+    /// 文件夹继续往下并（2026-12-12）。
+    Merge,
 }
 
 /// How far a piece of work has come.
@@ -231,6 +234,8 @@ fn plan(sources: &[PathBuf], into: &Path, clash: Clash, moving: bool) -> Result<
                 Clash::Replace => {}
                 Clash::Skip => continue,
                 Clash::KeepBoth => target = free_name(into, name(source)?)?,
+                // 合并：目标就是已有的那个文件夹，逐项并进去。
+                Clash::Merge => {}
             }
         }
         out.push((source.clone(), target));
@@ -313,10 +318,55 @@ pub fn copy(
     progress(p);
     let give = give(into, ownership)?;
     for (from, to) in plan {
+        // 合并：目标已经在，两边都是文件夹就并进去，同名文件留着目标那份。
+        if clash == Clash::Merge && exists(&to)? {
+            let both_folders = fs::symlink_metadata(&from).map(|m| m.is_dir()).unwrap_or(false)
+                && fs::symlink_metadata(&to).map(|m| m.is_dir()).unwrap_or(false);
+            if both_folders {
+                merge_folder(&from, &to, &give, cancel, &mut p, progress)?;
+            } else {
+                // 同名文件：跳过，记在进度里当已经走过。
+                let (bytes, entries) = measure(std::slice::from_ref(&from), false)?;
+                p.bytes += bytes;
+                p.entries += entries;
+                progress(p);
+            }
+            continue;
+        }
         if exists(&to)? {
             remove(&to, cancel, &mut Progress::default(), &mut |_| {})?;
         }
         copy_entry(&from, &to, &give, cancel, &mut p, progress)?;
+    }
+    Ok(())
+}
+
+/// 把文件夹 `from` 里的东西并进已有的 `to`：同名文件夹继续往下并，同名
+/// 文件留着 `to` 里的那一份，其余照原样拷过去（2026-12-12）。
+fn merge_folder(
+    from: &Path,
+    to: &Path,
+    give: &Give,
+    cancel: &AtomicBool,
+    p: &mut Progress,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    for entry in fs::read_dir(from).with_context(|| format!("list {}", from.display()))? {
+        going(cancel)?;
+        let entry = entry.with_context(|| format!("list {}", from.display()))?;
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        let meta = fs::symlink_metadata(&source).with_context(|| format!("look at {}", source.display()))?;
+        if meta.is_dir() && exists(&target)? && fs::symlink_metadata(&target).map(|m| m.is_dir()).unwrap_or(false) {
+            merge_folder(&source, &target, give, cancel, p, progress)?;
+        } else if exists(&target)? {
+            let (bytes, entries) = measure(std::slice::from_ref(&source), false)?;
+            p.bytes += bytes;
+            p.entries += entries;
+            progress(*p);
+        } else {
+            copy_entry(&source, &target, give, cancel, p, progress)?;
+        }
     }
     Ok(())
 }
@@ -340,6 +390,16 @@ pub fn move_into(
     let give = give(into, ownership)?;
     for (from, to) in plan {
         going(cancel)?;
+        // 合并着移动：并进去之后源那边整份删掉（2026-12-12）。
+        if clash == Clash::Merge && exists(&to)? {
+            let both_folders = fs::symlink_metadata(&from).map(|m| m.is_dir()).unwrap_or(false)
+                && fs::symlink_metadata(&to).map(|m| m.is_dir()).unwrap_or(false);
+            if both_folders {
+                copy(std::slice::from_ref(&from), into, Clash::Merge, ownership, cancel, progress)?;
+                remove(&from, cancel, &mut Progress::default(), &mut |_| {})?;
+            }
+            continue;
+        }
         if exists(&to)? {
             remove(&to, cancel, &mut Progress::default(), &mut |_| {})?;
         }
@@ -912,6 +972,28 @@ mod tests {
         assert_eq!((after.mtime(), after.mtime_nsec()), (before.mtime(), before.mtime_nsec()), "times are kept");
         assert_eq!(last, Progress { bytes: 3 * CHUNK as u64 + 10, total_bytes: 3 * CHUNK as u64 + 10, entries: 5, total_entries: 5 });
         assert!(root.join("a.jpg").exists(), "the original stays");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn two_folders_merge_into_one_keeping_the_files_that_are_there() {
+        let at = scratch("merge");
+        let from = at.join("src");
+        fs::create_dir_all(from.join("2026")).unwrap();
+        fs::write(from.join("a.txt"), b"new a").unwrap();
+        fs::write(from.join("only-here.txt"), b"only").unwrap();
+        fs::write(from.join("2026/late.txt"), b"late").unwrap();
+        let into = at.join("into");
+        fs::create_dir_all(into.join("src/2026")).unwrap();
+        fs::write(into.join("src/a.txt"), b"old a").unwrap();
+        fs::write(into.join("src/2026/early.txt"), b"early").unwrap();
+        let cancel = AtomicBool::new(false);
+        copy(std::slice::from_ref(&from), &into, Clash::Merge, Ownership::Kept, &cancel, &mut quiet()).unwrap();
+        let merged = into.join("src");
+        assert_eq!(fs::read(merged.join("a.txt")).unwrap(), b"old a", "the file already there stays");
+        assert_eq!(fs::read(merged.join("only-here.txt")).unwrap(), b"only", "and one only in the source comes over");
+        assert_eq!(fs::read(merged.join("2026/early.txt")).unwrap(), b"early", "nested folders merge too");
+        assert_eq!(fs::read(merged.join("2026/late.txt")).unwrap(), b"late");
         fs::remove_dir_all(&at).unwrap();
     }
 

@@ -362,6 +362,9 @@ impl App {
             }
             Screen::Mount => vec![Effect::ReadMounts],
             // 分区页列的是 `by-name`，跟挂载表不是一回事了：只读这一张。
+            Screen::PickPartition => vec![Effect::ReadPartitions],
+            // 安装页的分区选择要写每个分区有多大（安装分区空间）。
+            Screen::Installing => vec![Effect::ReadPartitions],
             Screen::Partitions => {
                 self.state.dump_pick = None;
                 vec![Effect::ReadPartitions]

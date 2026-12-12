@@ -75,6 +75,8 @@ pub enum Switch {
     /// （同步自 Ff428，2026-11-28）。
     /// 而且都记得住（2026-11-28 用户要的）。
     HomeOpen,
+    /// adb 调试开着没有：关掉后 USB 端口只留文件传输（2026-12-12）。
+    Adb,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in
@@ -749,10 +751,10 @@ mod tests {
     fn theme_previews_switch_the_theme() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
-        tap(&mut app, &f, &i, Action::Theme { dark: true });
+        tap(&mut app, &f, &i, Action::Theme(1));
         assert!(app.state.dark);
         assert!(app.theme().dark);
-        tap(&mut app, &f, &i, Action::Theme { dark: false });
+        tap(&mut app, &f, &i, Action::Theme(0));
         assert!(!app.state.dark);
     }
 

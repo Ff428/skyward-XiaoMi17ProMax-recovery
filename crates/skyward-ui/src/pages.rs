@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
-    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen, SearchScope,
+    FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Naming, Pick, Place, Rows, Screen, SearchScope,
     Fetch, RecordSetting, Serving, SkywardCheck, SortKey, SkywardEnd, SkywardJob, SkywardStage, Slider, ImageAction, ImageCopy, Region, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
     ChargeMode,
     ADDABLE,
@@ -25,7 +25,7 @@ use crate::icons::{self, Icon};
 use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, SystemCard, SystemMark, Tone, Trail};
 use skyward_info::{DeviceInfo, RUNNING};
 use skyward_install::root::{Rooted, Story};
-use skyward_install::{Outcome, Reflash, Refusal, Stage, Unflashed};
+use skyward_install::{ImageKind, Outcome, Reflash, Refusal, Stage, Unflashed};
 use skyward_net::download::Progress;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Network, Power, Stage as Joining};
@@ -139,6 +139,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::CantStart => cant_start(cx),
         Screen::Unhandled => unhandled(cx),
         Screen::Rename => rename(cx),
+        Screen::PickPartition => pick_partition(cx),
         Screen::Clash => clash(cx),
         Screen::FileJob => file_job(cx),
         Screen::Wlan => wlan(cx),
@@ -249,7 +250,11 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
             FsAction::Repair => (["滑动以修复", "滑動以修復", "Slide to repair"], true),
             FsAction::Remake(_) => (["滑动以更换", "滑動以更換", "Slide to change"], true),
         },
-        Confirm::Reboot => (["滑动以重启", "滑動以重新啟動", "Slide to reboot"], false),
+        Confirm::Reboot => match TARGETS.get(s.reboot) {
+            // EDL 是危险的那一格：滑条写成红的，字也不一样（2026-12-12）。
+            Some(Target::Edl) => (["滑动以进入 EDL", "滑動以進入 EDL", "Slide to enter EDL"], true),
+            _ => (["滑动以重启", "滑動以重新啟動", "Slide to reboot"], false),
+        },
         Confirm::Shutdown => (["滑动以关机", "滑動以關機", "Slide to power off"], true),
         Confirm::Wipe => (["滑动以清除", "滑動以清除", "Slide to wipe"], true),
         Confirm::Flash => (["滑动以刷入", "滑動以刷入", "Slide to flash"], true),
@@ -1517,14 +1522,14 @@ pub fn settings(cx: &Ctx) -> Frame {
     let mut y = widgets::section(&mut c, t, f, accent.bottom, l.pick(["亮度", "亮度", "Brightness"]));
     let off = fmt::screen_off(l, SCREEN_OFF[s.screen_off]);
     let below = Row::new(l.pick(SCREEN_TIMEOUT)).trail(Trail::Value(&off));
-    let slider = widgets::slider_card(&mut c, t, f, y, Caption::Sun, l.pick(["屏幕亮度", "螢幕亮度", "Screen brightness"]), s.brightness, Some(below));
+    let slider = widgets::slider_card(&mut c, t, f, y, Caption::Sun, l.pick(["屏幕亮度", "螢幕亮度", "Screen brightness"]), s.brightness, Some(below), 4);
     out.push(Hit { rect: slider.track, action: Action::Slider(Slider::Brightness) });
     if let Some(r) = slider.below {
         out.push(Hit { rect: r, action: Action::Open(Screen::ScreenOff) });
     }
     y = widgets::section(&mut c, t, f, slider.bottom, l.pick(["振动", "震動", "Vibration"]));
     let below = Row::new(l.pick(["触摸振动", "觸控震動", "Touch vibration"])).trail(Trail::Switch(s.vibrate));
-    let vibration = widgets::slider_card(&mut c, t, f, y, Caption::Vibrate, l.pick(["振动强度", "震動強度", "Vibration intensity"]), s.vibration, Some(below));
+    let vibration = widgets::slider_card(&mut c, t, f, y, Caption::Vibrate, l.pick(["振动强度", "震動強度", "Vibration intensity"]), s.vibration, Some(below), 0);
     out.push(Hit { rect: vibration.track, action: Action::Slider(Slider::Vibration) });
     if let Some(r) = vibration.below {
         out.push(Hit { rect: r, action: Action::Toggle(Switch::Vibrate) });
@@ -1535,8 +1540,27 @@ pub fn settings(cx: &Ctx) -> Frame {
         Row::new(l.pick(TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
     ]);
     out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
-    // USB 那块（文件传输）搬到首页当条目了，设置里不再重复（2026-11-28）。
-    let bottom = general.bottom;
+    // 调试与日志：adb 开关（关掉后 USB 只留文件传输），以及一键把三份现场
+    // 打成一个 zip 交到内部存储（2026-12-12）。
+    let y = widgets::section(&mut c, t, f, general.bottom, l.pick(["调试与日志", "偵錯與日誌", "Debugging and logs"]));
+    let debug = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(["ADB 调试", "ADB 偵錯", "ADB debugging"]))
+            .subtitle(l.pick([
+                "关闭后 USB 只保留文件传输，重启后保持",
+                "關閉後 USB 只保留檔案傳輸，重新啟動後保持",
+                "Off leaves file transfer alone on the port, and stays off after a restart",
+            ]))
+            .trail(Trail::Switch(s.adb)),
+        Row::new(l.pick(["导出日志", "匯出日誌", "Export logs"]))
+            .subtitle(l.pick([
+                "recovery、内核与 logcat 打成 zip 存到内部存储",
+                "recovery、核心與 logcat 打包成 zip 存到內部儲存空間",
+                "Recovery, kernel and logcat, zipped into internal storage",
+            ]))
+            .trail(Trail::Arrow),
+    ]);
+    out.extend(hits(&debug.rows, &[Action::Toggle(Switch::Adb), Action::ExportLive]));
+    let bottom = debug.bottom;
     // 终端不在这里：同一个东西开两个入口反而添乱（2026-11-17）。关于与更新
     // 也一样，更新在首页底部单独一栏。
     Frame::new(t, fit(c, t, bottom), out, l.pick(SETTINGS), top)
@@ -1584,6 +1608,47 @@ pub fn screen_off(cx: &Ctx) -> Frame {
         widgets::footnote(&mut c, t, f, y, note);
     }
     Frame::new(t, c, hits(&times.rows, &picks), l.pick(SCREEN_TIMEOUT), top)
+}
+
+/// 认不出是什么的镜像（没有像样的文件名，头也不认识）：`by-name` 里挑一个
+/// 分区，原样写进去。以前这种文件只有一个「不是本 recovery 认识的镜像」，
+/// 而 logo、modem 之类正是这样写回手机里的（2026-12-12）。
+pub fn pick_partition(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let name = s
+        .raw_image
+        .as_deref()
+        .and_then(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let note = tr!(
+        l,
+        "「{name}」不是 recovery 认得的镜像格式，选一个分区原样写入。写错分区会让手机起不来，请核对文件名。",
+        "「{name}」不是 recovery 認得的映像格式，選一個分割區原樣寫入。寫錯分割區會讓手機起不來，請核對檔案名稱。",
+        "“{name}” isn't an image this recovery knows. Choose the partition to write it to as it is; the wrong one leaves the phone unable to start."
+    );
+    let y = widgets::footnote(&mut c, t, f, top, &note);
+    let y = widgets::section(&mut c, t, f, y + t.m.dp(12.0), l.pick(["分区", "分割區", "Partition"]));
+    let bottom = match &s.partitions {
+        Some(Ok(list)) => {
+            let texts: Vec<(String, String)> = list.iter().map(|(name, size)| (name.clone(), fmt::bytes(*size))).collect();
+            let rows: Vec<Row> = texts.iter().map(|(name, size)| Row::new(name).trail(Trail::Text(size))).collect();
+            let block = widgets::list(&mut c, t, f, y, &rows);
+            out.extend(block.rows.iter().enumerate().map(|(k, &rect)| Hit { rect, action: Action::PickRawPartition(k) }));
+            block.bottom
+        }
+        Some(Err(why)) => widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["无法读取分区表", "無法讀取分割表", "The partition table can't be read"])).subtitle(why)]).bottom,
+        None => widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["正在读取分区表", "正在讀取分割表", "Reading the partition table"])).trail(Trail::None)]).bottom,
+    };
+    let note = l.pick([
+        "写入前会整份核对，完成后请重启。",
+        "寫入前會整份核對，完成後請重新啟動。",
+        "It is checked whole before it is written. Restart when it is done.",
+    ]);
+    let bottom = widgets::footnote(&mut c, t, f, bottom, note);
+    Frame::new(t, fit(c, t, bottom), out, l.pick(["写入分区", "寫入分割區", "Write to a partition"]), top)
 }
 
 /// Mount manager: the slot's partitions, each with a switch to mount it
@@ -2059,6 +2124,14 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     if keys != Keys::Pattern {
         widgets::code_dots(&mut c, t, x, m.dp(212.0), s.code.chars().count());
     }
+    // 锁屏降级：图案或数字键盘解不开（本来就是混合密码、或者图案画不准）时，
+    // 改用密码输入，不必重启回系统去改锁屏（2026-12-12）。
+    if keys != Keys::Letters && !checking {
+        let word = l.pick(["改用密码输入", "改用密碼輸入", "Type a password instead"]);
+        let cy = bottom - m.dp(84.0);
+        c.text_center(&f.heading, word, x, cy, m.row_title_px, t.pal.accent);
+        out.push(Hit { rect: Rect::new(x - m.dp(110.0), cy - m.dp(24.0), m.dp(220.0), m.dp(48.0)), action: Action::LockFallback });
+    }
     let skip_cy = bottom - m.dp(34.0);
     c.text_center(&f.heading, l.pick(NOT_NOW), x, skip_cy, m.row_title_px, t.pal.accent);
     out.push(Hit { rect: Rect::new(x - m.dp(80.0), skip_cy - m.dp(24.0), m.dp(160.0), m.dp(48.0)), action: Action::Skip });
@@ -2120,6 +2193,16 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let picks: Vec<Action> = (0..TARGETS.len()).map(Action::RebootTarget).collect();
     out.extend(hits(&targets.rows, &picks));
     y = targets.bottom;
+    // 进 EDL 之前说清楚：屏幕不再响应，退出要么组合键按住十几秒、要么等电池
+    // 耗尽，还可能要电脑上的工具才能继续（2026-12-12）。
+    if TARGETS.get(s.reboot) == Some(&Target::Edl) {
+        let note = l.pick([
+            "EDL 是高通紧急下载模式：进入后这块屏幕不再响应，只能用长按电源键十几秒退出，或者等电池耗尽；要继续刷机需要电脑上的高通工具。",
+            "EDL 是高通緊急下載模式：進入後這塊螢幕不再回應，只能用長按電源鍵十幾秒退出，或者等電池耗盡；要繼續刷機需要電腦上的高通工具。",
+            "EDL is Qualcomm's emergency download mode: the screen stops answering. Leave it by holding the power key for some ten seconds, or by letting the battery run out; carrying on needs Qualcomm's tools on a computer.",
+        ]);
+        y = widgets::footnote(&mut c, t, f, y, note);
+    }
     if let Some(slot) = cx.info.slot {
         let next = match &s.boot_slots {
             Some(Ok(slots)) if slots.active == slot => {
@@ -2218,6 +2301,16 @@ pub fn install(cx: &Ctx) -> Frame {
     out.extend(hits(&signature.rows, &[Action::Toggle(Switch::Signature)]));
     let note = l.pick(["开启后，仅安装带有本机官方签名的刷机包。", "開啟後，僅安裝帶有本機官方簽章的刷機包。", "When on, only zips signed with this phone's official keys install."]);
     let mut y = widgets::footnote(&mut c, t, f, signature.bottom, note);
+    // 电量门槛：电池低于这一档就不开始装（默认 15%，和安装器自己的门槛一致）。
+    let floor = format!("{}%", cx.state.min_battery);
+    let below = Row::new(l.pick(["电量门槛", "電量門檻", "Battery floor"])).subtitle(l.pick([
+        "低于这一档电量时，不开始安装或刷入",
+        "低於這一檔電量時，不開始安裝或刷入",
+        "Below this charge, an install or flash does not start",
+    ])).trail(Trail::Value(&floor));
+    let floor_row = widgets::list(&mut c, t, f, y + t.m.card_gap, &[below]);
+    out.extend(hits(&floor_row.rows, &[Action::BatteryFloor]));
+    y = floor_row.bottom;
     if cx.state.recovery_partitions {
         let row = Row::new(l.pick(["自动重新刷入 Skyward", "自動重新刷入 Skyward", "Flash Skyward again"])).trail(Trail::Switch(cx.state.keep_recovery));
         let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[row]);
@@ -2718,11 +2811,37 @@ pub fn installing(cx: &Ctx) -> Frame {
             let detail = tr!(l, "{size}，{holds}", "{size}，{holds}", "{size} · {holds}");
             let y = widgets::list(&mut c, t, f, top, &[standing(name, GREEN, Icon::Install, &detail)]).bottom;
             let y = widgets::section(&mut c, t, f, y, l.pick(["分区", "分割區", "Partition"]));
+            // 每个分区有多大（`by-name` 里读到的），镜像放不放得下，一眼看见
+            // （2026-12-12，安装分区空间）。
+            let size_of = |name: &str| {
+                s.partitions
+                    .as_ref()
+                    .and_then(|read| read.as_ref().ok())
+                    .and_then(|list| list.iter().find(|(n, _)| n == name).map(|(_, size)| *size))
+            };
+            let texts: Vec<String> = choice
+                .partitions
+                .iter()
+                .map(|p| {
+                    let role = fmt::partition_role(l, p);
+                    match size_of(p) {
+                        Some(size) if size < choice.size => {
+                            let size = fmt::bytes(size);
+                            tr!(l, "{role} · {size}（放不下这个镜像）", "{role} · {size}（放不下這個映像檔）", "{role} · {size} (too small for this image)")
+                        }
+                        Some(size) => {
+                            let size = fmt::bytes(size);
+                            tr!(l, "{role} · {size}", "{role} · {size}", "{role} · {size}")
+                        }
+                        None => role.to_string(),
+                    }
+                })
+                .collect();
             let rows: Vec<Row> = choice
                 .partitions
                 .iter()
                 .enumerate()
-                .map(|(k, p)| Row::new(p).subtitle(fmt::partition_role(l, p)).trail(Trail::Check(k == choice.partition)))
+                .map(|(k, p)| Row::new(p).subtitle(&texts[k]).trail(Trail::Check(k == choice.partition)))
                 .collect();
             let parts = widgets::list(&mut c, t, f, y, &rows);
             let choose: Vec<Action> = (0..choice.partitions.len()).map(Action::FlashPartition).collect();
@@ -2733,8 +2852,26 @@ pub fn installing(cx: &Ctx) -> Frame {
                 Pick::ALL.iter().zip(&titles).map(|(p, title)| Row::new(title).trail(Trail::Check(*p == choice.pick))).collect();
             let picks = widgets::list(&mut c, t, f, y, &rows);
             out.extend(hits(&picks.rows, &Pick::ALL.map(Action::FlashSlots)));
+            // 只写一个槽时，另一个槽还是原来那份：boot 这类分区两边要是差着
+            // 版本，切过去就起不来（2026-12-12，另一槽提示）。
+            let mut y = picks.bottom;
+            if choice.pick != Pick::Both && matches!(choice.kind, ImageKind::Boot { .. } | ImageKind::VendorBoot | ImageKind::Dtbo | ImageKind::Vbmeta) {
+                let note = match choice.pick {
+                    Pick::Current => l.pick([
+                        "只写当前槽位。另一个槽位的同名分区仍是原来的，切到那个槽位启动会与这里不一致。",
+                        "只寫目前槽位。另一個槽位的同名分割區仍是原來的，切到那個槽位啟動會與這裡不一致。",
+                        "This slot only. The other slot keeps what its partition had, and starting from it would not match.",
+                    ]),
+                    _ => l.pick([
+                        "只写另一个槽位。当前运行的这个槽位仍是原来的，重启回系统后两边会不一致。",
+                        "只寫另一個槽位。目前執行的這個槽位仍是原來的，重新啟動回系統後兩邊會不一致。",
+                        "The other slot only. The slot running now keeps what its partition had, so the two would not match after a restart.",
+                    ]),
+                };
+                y = widgets::footnote(&mut c, t, f, y, note);
+            }
             let (label, danger) = confirm_label(Confirm::Flash, cx.state);
-            let track = widgets::confirm(&mut c, t, f, picks.bottom + t.m.dp(28.0), label, danger, s.confirm);
+            let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
             out.push(Hit { rect: track, action: Action::Confirm(Confirm::Flash) });
             let note = l.pick(match s.source {
                 Source::Computer => [
@@ -3298,7 +3435,7 @@ fn wipe_row(w: Wipe, s: &State) -> (&'static str, String) {
 /// their own, the cache partition among them where the phone has one; then
 /// a swipe erases what is chosen.
 pub fn wipe(cx: &Ctx) -> Frame {
-    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let chosen = |w: Wipe| s.wipe[WIPES.iter().position(|&x| x == w).expect("every choice is one of WIPES")];
     let mut c = long_page(cx);
     let mut out = Vec::new();
@@ -3313,6 +3450,18 @@ pub fn wipe(cx: &Ctx) -> Frame {
         "The system and installed updates stay. The phone has to be set up again afterwards.",
     ]);
     let mut y = widgets::footnote(&mut c, t, f, all.bottom, note);
+    // 擦除占用预览：data 上现在占了多少、清完能腾出多少（2026-12-12）。
+    if let Some(free) = i.storage.free {
+        let used = fmt::bytes(i.storage.total.saturating_sub(free));
+        let total = fmt::capacity(i.storage.total);
+        let line = tr!(
+            l,
+            "data 上现在占了 {used}（共 {total}），恢复出厂设置后这些空间会腾出来。",
+            "data 上目前佔了 {used}（共 {total}），恢復原廠設定後這些空間會騰出來。",
+            "{used} of {total} is taken on data now; a factory reset frees it."
+        );
+        y = widgets::footnote(&mut c, t, f, y, &line);
+    }
     for (title, items) in WIPE_GROUPS {
         let shown: Vec<Wipe> = items.iter().copied().filter(|&w| w != Wipe::Cache || s.cache_partition).collect();
         if shown.is_empty() {
@@ -3605,12 +3754,21 @@ pub fn backup(cx: &Ctx) -> Frame {
         Row::new(l.pick(["完成后校验", "完成後驗證", "Verify when done"])).subtitle(l.pick(["确认备份文件完整", "確認備份檔案完整", "Checks the backup's files are whole"])).trail(Trail::Switch(s.verify)),
     ]);
     out.extend(hits(&options.rows, &[Action::Toggle(Switch::Compress), Action::Toggle(Switch::Verify)]));
+    // 备份名字：空着按开始的时间起，点了可以自己写一个（2026-12-12）。
+    let named = s.backup_name.trim();
+    let shown = match named.is_empty() {
+        true => l.pick(["按时间自动命名", "依時間自動命名", "Named by the time"]).to_string(),
+        false => named.to_string(),
+    };
+    let boxed = Row::new(l.pick(["备份名称", "備份名稱", "Backup name"])).trail(Trail::Value(&shown));
+    let naming = widgets::list(&mut c, t, f, options.bottom + t.m.card_gap, &[boxed]);
+    out.extend(hits(&naming.rows, &[Action::NameBackup]));
     let note = l.pick([
         "备份将保存在 Skyward/backups 文件夹中，以开始备份的时间命名。",
         "備份將儲存在 Skyward/backups 資料夾中，以開始備份的時間命名。",
         "Backups go in the Skyward/backups folder, named by when they began.",
     ]);
-    let y = widgets::footnote(&mut c, t, f, options.bottom, note);
+    let y = widgets::footnote(&mut c, t, f, naming.bottom, note);
     let (label, danger) = confirm_label(Confirm::Backup, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Backup) });
@@ -4117,7 +4275,7 @@ pub fn charge(cx: &Ctx) -> Frame {
         );
         let below = Row::new(l.pick(["超出后降低充电档位", "超出後降低充電檔位", "Step the charge down when past"]))
             .trail(Trail::Switch(s.thermal_guard && guarded));
-        let card = widgets::slider_card(&mut c, t, f, y + t.m.dp(8.0), Caption::Thermometer, &label, level, Some(below));
+        let card = widgets::slider_card(&mut c, t, f, y + t.m.dp(8.0), Caption::Thermometer, &label, level, Some(below), 0);
         // The limit is the same number whatever the step, so it is drawn as it
         // stands even where it cannot be changed: a slider drawn at its left
         // end would say the limit had been moved there.
@@ -7205,7 +7363,15 @@ pub fn files(cx: &Ctx) -> Frame {
     });
     // 排序收进面板：面板是这一页上的整页（底部的 dock 在真机上命中不上，
     // 改成整页之后每一行都由页面自己的命中框回答，2026-11-24）。
-    let dock = choosing.or(dock);
+    // 下面那条常驻的「新建文件夹 / 新建文件」只在什么都没挑着的时候出来
+    // （2026-12-12）。
+    let making = (s.clip.is_none() && !s.picking && !s.choosing).then(|| {
+        let folder = l.pick(["新建文件夹", "新增資料夾", "New folder"]);
+        let file = l.pick(["新建文件", "新增檔案", "New file"]);
+        let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[folder, file]);
+        Dock { canvas, hits: hits(&rects, &[Action::NewFolder, Action::NewTextFile]) }
+    });
+    let dock = choosing.or(dock).or(making);
     // 右上角那个终端圆钮去掉：顶栏那四枚里有一枚放大镜，终端留在这里并不比
     // 它常用，而顶栏原来空着（2026-11-24）。
     let button = None;
@@ -7479,6 +7645,10 @@ pub fn file_info(cx: &Ctx) -> Frame {
     }
     if e.kind == FileKind::File {
         pills.push((l.pick(["编辑", "編輯", "Edit"]).to_string(), Action::EditEntry, false));
+        // 一个 .img 认不出是什么也不至于没路走：手选分区原样写进去。
+        if Path::new(&e.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("img")) {
+            pills.push((l.pick(["写入分区", "寫入分割區", "Write to partition"]).to_string(), Action::AskWriteRawPartition, false));
+        }
     }
     // 四排：复制/移动、复制到 U 盘/移动到 U 盘、重命名/文件权限、删除独占一行
     //（2026-11-17）。移动就是剪切，同一边挑目录；到另一边是一步直达。
@@ -7673,9 +7843,24 @@ pub fn rename(cx: &Ctx) -> Frame {
     let mut c = page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
-    let typing = with_preview(s, &s.new_name);
+    // 这一页给三种东西起名：文件/文件夹改名、新建文件夹、备份命名。输入框里
+    // 显示的就是各自那个字符串（2026-12-12）。
+    let typed = match s.naming {
+        Naming::Folder => &s.folder_name,
+        Naming::Backup => &s.backup_name,
+        Naming::Entry => &s.new_name,
+    };
+    let typing = with_preview(s, typed);
     let (y, caret) = widgets::text_field(&mut c, t, f, top, &typing);
-    widgets::footnote(&mut c, t, f, y, l.pick(["名称不能包含\"/\"。点击「完成」保存。", "名稱不能包含「/」。點選「完成」儲存。", "A name can't hold “/”. Tap Done to save it."]));
+    let note = match s.naming {
+        Naming::Backup => l.pick([
+            "留空表示按开始备份的时间自动命名。名称不能包含\"/\"。",
+            "留空表示依開始備份的時間自動命名。名稱不能包含「/」。",
+            "Leave it empty to name the backup by when it began. A name can't hold “/”.",
+        ]),
+        _ => l.pick(["名称不能包含\"/\"。点击「完成」保存。", "名稱不能包含「/」。點選「完成」儲存。", "A name can't hold “/”. Tap Done to save it."]),
+    };
+    widgets::footnote(&mut c, t, f, y, note);
     keyboard_hits(&mut c, t, f, s, l.pick(DONE), true, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(RENAME), top) }
 }
@@ -7694,16 +7879,33 @@ pub fn clash(cx: &Ctx) -> Frame {
     let there = tr!(l, "\"{into}\"中已有同名的\"{name}\"。", "「{into}」中已有同名的「{name}」。", "“{into}” already holds an entry named “{name}”.");
     let y = widgets::paragraph(&mut c, t, f, top, &there);
     let skip = tr!(l, "保留已有的同名项，不{verb}该项", "保留已有的同名項目，不{verb}這個項目", "Keeps the entry there, and doesn't {verb} this one");
-    let choices = widgets::list(&mut c, t, f, y + t.m.dp(12.0), &[
-        Row::new(l.pick(["替换", "取代", "Replace"])).subtitle(l.pick(["覆盖已有的同名项", "覆寫已有的同名項目", "Writes over the entry there"])),
-        Row::new(l.pick(["跳过", "略過", "Skip"])).subtitle(&skip),
-        Row::new(l.pick(["保留两者", "保留兩者", "Keep both"])).subtitle(l.pick(["自动为该项重新命名", "自動為這個項目重新命名", "Gives this one a new name"])),
-    ]);
-    let out = hits(&choices.rows, &[
-        Action::Resolve(ClashChoice::Replace),
-        Action::Resolve(ClashChoice::Skip),
-        Action::Resolve(ClashChoice::KeepBoth),
-    ]);
+    // 源是文件夹、目标也是文件夹时多一条「合并」：两个文件夹并成一个，
+    // 同名文件留原来的（2026-12-12）。
+    let both_folders = Path::new(&clip.path).is_dir() && Path::new(into).join(&name).is_dir();
+    let mut labels: Vec<(Text, Option<Text>)> = vec![
+        (["替换", "取代", "Replace"], Some(["覆盖已有的同名项", "覆寫已有的同名項目", "Writes over the entry there"])),
+        (["跳过", "略過", "Skip"], None),
+        (["保留两者", "保留兩者", "Keep both"], Some(["自动为该项重新命名", "自動為這個項目重新命名", "Gives this one a new name"])),
+    ];
+    let mut actions = vec![Action::Resolve(ClashChoice::Replace), Action::Resolve(ClashChoice::Skip), Action::Resolve(ClashChoice::KeepBoth)];
+    if both_folders {
+        labels.push((
+            ["合并文件夹", "合併資料夾", "Merge folders"],
+            Some(["同名文件夹并成一个，同名文件留原来的那一份", "同名的資料夾併成一個，同名檔案留原來的那一份", "Folds both folders into one, keeping the files already there"]),
+        ));
+        actions.push(Action::Resolve(ClashChoice::Merge));
+    }
+    let rows: Vec<Row> = labels
+        .iter()
+        .enumerate()
+        .map(|(k, (label, sub))| match sub {
+            Some(sub) => Row::new(l.pick(*label)).subtitle(l.pick(*sub)),
+            None if k == 1 => Row::new(l.pick(*label)).subtitle(&skip),
+            None => Row::new(l.pick(*label)),
+        })
+        .collect();
+    let choices = widgets::list(&mut c, t, f, y + t.m.dp(12.0), &rows);
+    let out = hits(&choices.rows, &actions);
     Frame::new(t, c, out, l.pick(["名称已存在", "名稱已存在", "Name taken"]), top)
 }
 

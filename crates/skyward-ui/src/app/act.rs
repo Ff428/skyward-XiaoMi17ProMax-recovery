@@ -48,6 +48,109 @@ impl App {
                 return self.arrive_at(s);
             }
             // 录屏：没在录就开始，在录就停；还没解密时先说清楚。
+            // 设置页的「导出日志」：把 recovery / kernel / logcat 三份现场
+            // 打成一个 zip，内部存储没打开就落到临时目录（2026-12-12）。
+            Action::ExportLive => {
+                let storage = self.state.place_open(Place::Storage);
+                return vec![Effect::ExportLiveLogs { storage }];
+            }
+            // 文件管理：新建文件夹、新建文本文件（2026-12-12）。
+            Action::NewFolder => {
+                self.state.naming = Naming::Folder;
+                self.state.folder_name = self.state.lang.pick(["新建文件夹", "新增資料夾", "New folder"]).to_string();
+                self.state.pinyin.on = true;
+                self.state.pinyin.composing.clear();
+                self.state.pinyin.page = 0;
+                self.state.layer = Layer::Shifted;
+                self.open(Screen::Rename);
+            }
+            Action::NewTextFile => {
+                let into = self.state.files.path.clone();
+                let name = self.state.lang.pick(["新建文本.txt", "新增文字.txt", "New text.txt"]).to_string();
+                return vec![Effect::NewTextFile { into, name }];
+            }
+            // 名字页的「完成」：按这一次给谁起名分开做（2026-12-12）。
+            Action::NameDone => {
+                let name = match self.state.naming {
+                    Naming::Folder => self.state.folder_name.trim().to_string(),
+                    _ => self.state.new_name.trim().to_string(),
+                };
+                if name.is_empty() {
+                    self.say(self.state.lang.pick(["请输入名称", "請輸入名稱", "Enter a name"]), now);
+                    return Vec::new();
+                }
+                if name.contains('/') || name == "." || name == ".." {
+                    self.say(self.state.lang.pick(["名称不能包含\"/\"", "名稱不能包含「/」", "A name can't hold “/”"]), now);
+                    return Vec::new();
+                }
+                match self.state.naming {
+                    Naming::Folder => {
+                        let into = self.state.files.path.clone();
+                        let mut fx = self.back(now);
+                        fx.push(Effect::MakeFolder { into, name });
+                        return fx;
+                    }
+                    Naming::Backup => {
+                        self.state.backup_name = name;
+                        return self.back(now);
+                    }
+                    Naming::Entry => {}
+                }
+            }
+            // 备份名字改回自动：按开备份的时间起。
+            Action::NameAuto => {
+                self.state.backup_name.clear();
+                self.refresh();
+            }
+            // 备份页：给这一次备份起名字，空着就按开始的时间。
+            Action::NameBackup => {
+                self.state.naming = Naming::Backup;
+                self.state.new_name = self.state.backup_name.clone();
+                self.state.pinyin.on = false;
+                self.state.pinyin.composing.clear();
+                self.state.layer = Layer::Letters;
+                self.open(Screen::Rename);
+            }
+            // 电量门槛往上跳一档，转回 15。
+            Action::BatteryFloor => {                self.state.min_battery = match self.state.min_battery {
+                    15 => 20,
+                    20 => 30,
+                    30 => 50,
+                    _ => 15,
+                };
+                self.refresh();
+            }
+            // 锁屏降级：图案解不开（或本来就是混合密码）时改用密码输入。
+            Action::LockFallback => {
+                if let Data::Locked { user, keys, checking } = self.state.data.clone() {
+                    if keys != Keys::Letters {
+                        self.state.data = Data::Locked { user, keys: Keys::Letters, checking };
+                        if self.state.show_password {
+                            // 已经选过「显示密码」就不用再问。
+                        }
+                        self.say(self.state.lang.pick(["改用密码输入", "改用密碼輸入", "Type the password instead"]), now);
+                    }
+                }
+            }
+            // 认不出是什么的镜像：挑中的那个分区写进去。
+            Action::AskWriteRawPartition => {
+                self.state.raw_image = Some(self.entry_path());
+                self.state.confirm = 0.0;
+                self.open(Screen::PickPartition);
+                return vec![Effect::ReadPartitions];
+            }
+            Action::PickRawPartition(i) => {
+                let Some(path) = self.state.raw_image.clone() else { return Vec::new() };
+                let Some(Ok(list)) = &self.state.partitions else {
+                    self.say(self.state.lang.pick(["还没有读到分区表", "還沒讀到分割表", "The partition table isn't read yet"]), now);
+                    return Vec::new();
+                };
+                let Some((name, _)) = list.get(i) else { return Vec::new() };
+                let partition = name.clone();
+                let mut fx = self.back(now);
+                fx.push(Effect::WriteRawImage { path, partition });
+                return fx;
+            }
             Action::Record => return self.record_toggle(now),
             Action::RecordSetting(which) => return self.record_cycle(which, now),
             Action::OpenData => return self.open_data(),
@@ -351,6 +454,7 @@ impl App {
                     Switch::WlanAuto => &mut self.state.wlan_auto,
                     Switch::WlanKeep => &mut self.state.wlan_keep,
                     Switch::ThermalGuard => &mut self.state.thermal_guard,
+                    Switch::Adb => &mut self.state.adb,
                     Switch::Wlan => unreachable!("the WLAN switch is turned above"),
                     Switch::ChargeStep(_) => unreachable!("a charge step is chosen above"),
                     Switch::SystemTimeZone => unreachable!("the switch is turned above"),
@@ -370,6 +474,10 @@ impl App {
                 }
                 if switch == Switch::WlanKeep {
                     return vec![Effect::WlanKeep(now_on)];
+                }
+                // adb 的开关要在端口上真的生效：关掉后只剩文件传输。
+                if switch == Switch::Adb {
+                    return vec![Effect::SetAdb(now_on)];
                 }
             }
             Action::MountToggle(i) => {
@@ -477,6 +585,7 @@ impl App {
             }
             Action::RenameEntry => {
                 self.state.new_name = self.state.file.as_ref().expect("the file page shows an entry").name.clone();
+                self.state.naming = Naming::Entry;
                 // 改名十次有九次要打汉字：进来就是中文键盘，要英文按中/英。
                 self.state.pinyin.on = true;
                 self.state.pinyin.composing.clear();
@@ -1840,7 +1949,11 @@ impl App {
         match self.screen() {
             Screen::Search => &mut self.state.search,
             Screen::Decrypt => &mut self.state.code,
-            Screen::Rename => &mut self.state.new_name,
+            Screen::Rename => match self.state.naming {
+                Naming::Folder => &mut self.state.folder_name,
+                Naming::Backup => &mut self.state.backup_name,
+                Naming::Entry => &mut self.state.new_name,
+            },
             Screen::WlanPassword => &mut self.state.password,
             // 分组名、条目的名字、首页标题：各一个字符串。
             Screen::HomeSection => &mut self.state.section_name,
@@ -1993,6 +2106,7 @@ impl App {
                 }
                 // A name the folder cannot take is turned down here, in
                 // the user's words; an unchanged one leaves the page.
+                Screen::Rename if self.state.naming != Naming::Entry => return self.act(Action::NameDone, now),
                 Screen::Rename => {
                     let name = self.state.new_name.clone();
                     let current = &self.state.file.as_ref().expect("the file page shows an entry").name;
@@ -2249,7 +2363,14 @@ impl App {
                         (Place::UsbDrive, _) => USB_DRIVE_WANTED,
                     })
                 };
-                let backup = Effect::Backup { parts: s.backup, place: s.backup_to, compress: s.compress, verify: s.verify };
+                let named = s.backup_name.trim().to_string();
+                let backup = Effect::Backup {
+                    parts: s.backup,
+                    place: s.backup_to,
+                    compress: s.compress,
+                    verify: s.verify,
+                    name: (!named.is_empty()).then_some(named),
+                };
                 match refused {
                     Some(why) => self.say(l.pick(why), now),
                     None => fx.push(backup),

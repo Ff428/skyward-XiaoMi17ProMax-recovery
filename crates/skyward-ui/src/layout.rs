@@ -139,6 +139,7 @@ mod tests {
             name: "常用".into(),
             entries: vec![Entry::Files],
             icon: crate::icons::Icon::Folder,
+            icon_color: None,
             collapsed: false,
         }];
         before.home_rest.retain(|entry| *entry != Entry::Files);

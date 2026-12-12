@@ -655,6 +655,15 @@ fn backups_in(place: Place) -> PathBuf {
     in_place(place, skyward_backup::FOLDER)
 }
 
+/// 备份名字里不能有斜杠与 NUL，也不能是 `.`/`..`：换掉再当文件夹名用
+/// （2026-12-12）。
+fn sanitize_name(name: &str) -> String {
+    let trimmed = name.trim().replace(['/', '\\', '\0'], "-");
+    match trimmed.as_str() {
+        "" | "." | ".." => String::new(),
+        _ => trimmed,
+    }
+}
 /// The backups in `place`: each folder in its backups folder, with what its
 /// manifest records or why that cannot be read. A place with no backups
 /// folder has none.
@@ -821,6 +830,8 @@ fn clash_rule(choice: ClashChoice) -> skyward_files::Clash {
         ClashChoice::Replace => skyward_files::Clash::Replace,
         ClashChoice::Skip => skyward_files::Clash::Skip,
         ClashChoice::KeepBoth => skyward_files::Clash::KeepBoth,
+        // 两个都是文件夹：并过去（2026-12-12）。
+        ClashChoice::Merge => skyward_files::Clash::Merge,
     }
 }
 
@@ -4967,20 +4978,134 @@ impl Pages<'_> {
                 .map_err(|e| format!("{e:#}"));
                 self.app.layout_imported(outcome, now);
             }
+            // adb 的开关：存下来，端口按新的组合重配（关掉后只留文件传输）。
+            // 被 fastboot / sideload 占着端口时不重配，那两边各有自己的说法
+            //（2026-12-12）。
+            Effect::SetAdb(on) => {
+                let l = self.app.state.lang;
+                match skyward_sys::usb::set_adb(on) {
+                    Ok(()) => {
+                        let rests = !self.fastboot && !self.sideloading;
+                        if rests {
+                            if let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) {
+                                skyward_sys::kmsg(&format!("the port did not take adb {on}: {e:#}"))?;
+                                self.app.report(&skyward_ui::fmt::transfer_port_kept(l), now);
+                            }
+                        }
+                        self.app.state.adb = on;
+                        self.app.refresh();
+                        self.app.report(
+                            l.pick(match on {
+                                true => ["adb 已打开", "adb 已開啟", "adb is on"],
+                                false => ["adb 已关闭，只留文件传输", "adb 已關閉，只留檔案傳輸", "adb is off; file transfer stays"],
+                            }),
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        skyward_sys::kmsg(&format!("adb did not change: {e:#}"))?;
+                        self.app.state.adb = !on;
+                        self.app.refresh();
+                        self.app.report(&format!("adb: {e:#}"), now);
+                    }
+                }
+            }
+            // 日志导出按钮：三份现场打成一个 zip，直接交到存储。
+            Effect::ExportLiveLogs { storage } => {
+                let into = match storage {
+                    true => Path::new(skyward_crypto::data::SDCARD).join(STORAGE_LOGS),
+                    false => PathBuf::from(TMP_LOGS),
+                };
+                let done = std::fs::create_dir_all(&into).map_err(|e| format!("{e:#}")).and_then(|()| {
+                    crate::live::export(&into).map_err(|e| format!("{e:#}"))
+                });
+                match done {
+                    Ok(path) => self.app.report(&skyward_ui::fmt::exported(self.app.state.lang, &path.display().to_string()), now),
+                    Err(e) => self.app.report(&skyward_ui::fmt::export_failed(self.app.state.lang, &e), now),
+                }
+            }
+            // 新建文件夹：名字被占了往后加序号，建好重新列一遍。
+            Effect::MakeFolder { into, name } => {
+                let base = PathBuf::from(&into);
+                let mut target = base.join(&name);
+                let mut k = 2;
+                while target.symlink_metadata().is_ok() {
+                    target = base.join(format!("{name} ({k})"));
+                    k += 1;
+                }
+                let done = ownership(&base).and_then(|own| skyward_files::make_folders(&target, own).map_err(|e| anyhow::anyhow!("{e:#}")));
+                match done {
+                    Ok(()) => {
+                        let folder = self.app.state.files.path.clone();
+                        list(&mut self.app, folder)?;
+                        self.app.report(
+                            &skyward_ui::fmt::made_folder(self.app.state.lang, &target.display().to_string()),
+                            now,
+                        );
+                    }
+                    Err(e) => self.app.report(&format!("{e:#}"), now),
+                }
+            }
+            // 新建空文本文件，建好直接进编辑器。
+            Effect::NewTextFile { into, name } => {
+                let base = PathBuf::from(&into);
+                let mut target = base.join(&name);
+                let mut k = 2;
+                while target.symlink_metadata().is_ok() {
+                    let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| name.clone());
+                    let ext = Path::new(&name).extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+                    target = base.join(format!("{stem} ({k}){ext}"));
+                    k += 1;
+                }
+                let made = ownership(&base).and_then(|own| skyward_files::make_file(&target, own).map(|_| ()).map_err(|e| anyhow::anyhow!("{e:#}")));
+                match made {
+                    Ok(()) => {
+                        let folder = self.app.state.files.path.clone();
+                        list(&mut self.app, folder)?;
+                        self.app.text_opened(&self.fonts, target.display().to_string(), Ok(Some(Vec::new())), now);
+                    }
+                    Err(e) => self.app.report(&format!("{e:#}"), now),
+                }
+            }
+            // 认不出是什么的镜像：原样写进选中的分区。
+            Effect::WriteRawImage { path, partition } => {
+                let target = Path::new(skyward_block::BY_NAME).join(&partition);
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                let mut said = 0u64;
+                let mut progress = |done: u64, _total: u64| {
+                    if done >= said + (16 << 20) {
+                        said = done;
+                        let _ = skyward_sys::kmsg(&format!("raw image: {partition} at {done} bytes"));
+                    }
+                };
+                match skyward_backup::image::write_back(Path::new(&path), &target, None, &stop, &mut progress) {
+                    Ok(()) => {
+                        skyward_sys::kmsg(&format!("{path} written into {partition} as it is"))?;
+                        self.app.report(
+                            &skyward_ui::fmt::raw_written(self.app.state.lang, &partition),
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        skyward_sys::kmsg(&format!("{path} did not go into {partition}: {e:#}"))?;
+                        self.app.report(&format!("{partition}: {e:#}"), now);
+                    }
+                }
+            }
             Effect::Sideload => {
-                if self.may_install(now)? {
+                if self.charge_enough(now) && self.may_install(now)? {
                     self.installer = Some(Installer::start(detach(), install_options(&self.app))?);
                     self.sideloading = true;
                 }
             }
             Effect::InstallFile(place, path) => {
-                if self.may_install(now)? {
+                if self.charge_enough(now) && self.may_install(now)? {
                     self.installer = Some(Installer::open(in_place(place, &path), detach(), install_options(&self.app))?);
                 }
             }
             Effect::InstallPath(path) => {
                 let tapped = std::time::Instant::now();
-                if self.may_install(now)? {
+                if self.charge_enough(now) && self.may_install(now)? {
                     let _ = skyward_sys::kmsg(&format!("install: {path} tapped, may_install took {:.3} s", tapped.elapsed().as_secs_f64()))?;
                     // Magisk / KernelSU 的模块 zip 不是刷机包：里面那段
                     // `META-INF/com/google/android/update-binary` 是给 Magisk 自己
@@ -5274,7 +5399,7 @@ impl Pages<'_> {
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
-            Effect::Backup { parts, place, compress, verify } => self.back_up(parts, place, compress, verify, now)?,
+            Effect::Backup { parts, place, compress, verify, name } => self.back_up(parts, place, compress, verify, name, now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,
             Effect::FindBackups { storage, usb } => find_backups(&mut self.app, storage, usb, now),
             Effect::DeleteBackup { place, name } => {
@@ -5793,6 +5918,19 @@ impl Pages<'_> {
         self.systems_worker.as_mut().context("this phone holds no second system")
     }
 
+    /// Whether the battery is at least at the floor the install page sets:
+    /// 装东西之前先看这一眼，低于门槛就拦下来，说清楚差多少
+    /// （2026-12-12）。
+    fn charge_enough(&mut self, now: u64) -> bool {
+        let floor = self.app.state.min_battery.min(100);
+        let Some(level) = self.info.battery.as_ref().map(|b| b.level) else { return true };
+        if level >= floor {
+            return true;
+        }
+        self.app.report(&skyward_ui::fmt::below_floor(self.app.state.lang, level, floor), now);
+        false
+    }
+
     /// Whether an install may start: none runs, and file transfer has let
     /// internal storage go, which the page is told otherwise.
     fn may_install(&mut self, now: u64) -> Result<bool> {
@@ -6019,7 +6157,7 @@ impl Pages<'_> {
 
     /// Back the parts chosen up into `place`. An install still stopping may
     /// yet write; a backup waits for it.
-    fn back_up(&mut self, parts: [bool; 4], place: Place, compress: bool, verify: bool, now: u64) -> Result<()> {
+    fn back_up(&mut self, parts: [bool; 4], place: Place, compress: bool, verify: bool, name: Option<String>, now: u64) -> Result<()> {
         ensure!(self.backuper.is_none(), "a backup or restore is under way already");
         if self.installer.is_some() {
             self.app.report(self.app.state.lang.pick(INSTALL_UNFINISHED), now);
@@ -6035,9 +6173,23 @@ impl Pages<'_> {
             }
         };
         let made = unix_now()?;
+        // 名字主人自己起了就用它：斜杠换掉、前后空白去掉，同名的往后加序号；
+        // 没起名还是按开始的时间（2026-12-12）。
+        let stamp = match name.as_deref().map(sanitize_name).filter(|n| !n.is_empty()) {
+            Some(named) => {
+                let mut stamp = named.clone();
+                let mut k = 2;
+                while into.join(&stamp).exists() {
+                    stamp = format!("{named} ({k})");
+                    k += 1;
+                }
+                stamp
+            }
+            None => skyward_ui::fmt::stamp(made, self.app.state.zone()),
+        };
         let task = backup::BackupTask {
             parts,
-            stamp: skyward_ui::fmt::stamp(made, self.app.state.zone()),
+            stamp,
             into,
             ownership,
             compress,

@@ -597,8 +597,8 @@ mod tests {
     #[test]
     fn a_section_takes_entries_out_of_the_rest_bucket_and_duplicates_fall_away() {
         let mut sections = vec![
-            Section { name: "日常".into(), entries: vec![Entry::Files, Entry::Wlan, Entry::Files], icon: Icon::Layers, collapsed: false },
-            Section { name: "刷机".into(), entries: vec![Entry::Install], icon: Icon::Layers, collapsed: false },
+            Section { name: "日常".into(), entries: vec![Entry::Files, Entry::Wlan, Entry::Files], icon: Icon::Layers, icon_color: None, collapsed: false },
+            Section { name: "刷机".into(), entries: vec![Entry::Install], icon: Icon::Layers, icon_color: None, collapsed: false },
         ];
         let mut rest = vec![Entry::Install, Entry::Backup];
         normalize(&mut sections, &mut Vec::new(), &mut rest);

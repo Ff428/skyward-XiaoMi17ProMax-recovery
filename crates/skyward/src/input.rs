@@ -87,22 +87,21 @@ const PANEL_RETRY: Duration = Duration::from_secs(2);
 /// v0.5.40：触控「时有时无」的根因就是只等 uevent）。
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
-/// Slot 0's value of a multitouch axis. The kernel keeps multitouch values
-/// per slot, apart from the axis state the ABS queries return, and hands
-/// them out through EVIOCGMTSLOTS: the axis code, then one value per slot.
-fn slot0_value(dev: &RawDevice, axis: AbsoluteAxisCode, slots: usize) -> io::Result<i32> {
+/// 某一槽的 X/Y 值：把 EVIOCGMTSLOTS 拿回来的那一排按槽取。多指要能认出
+/// 落在别的槽上的那一根（2026-12-12）。
+fn slot_value(dev: &RawDevice, axis: AbsoluteAxisCode, slot: usize, slots: usize) -> io::Result<i32> {
     let mut buf = vec![0i32; 1 + slots];
     buf[0] = i32::from(axis.0);
-    // _IOC(_IOC_READ, 'E', 0x0a, size)
     let request = (2u32 << 30) | (((buf.len() * 4) as u32) << 16) | (u32::from(b'E') << 8) | 0x0a;
     if unsafe { libc::ioctl(dev.as_raw_fd(), request as _, buf.as_mut_ptr()) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(buf[1])
+    Ok(buf[1 + slot.min(slots.saturating_sub(1))])
 }
 
-/// The direct-touch panel. Only the first finger is followed (multitouch
-/// protocol B, slot 0).
+/// The direct-touch panel. 多指时跟住最先落下的那一根：任何槽都可能接下第一
+/// 根（有的面板把第一根报在 1 号槽），它抬起时若还有手指按着，就交到那一根
+/// 上继续，而不是把整块屏幕当成抬了手（2026-12-12）。
 struct Panel {
     dev: RawDevice,
     path: PathBuf,
@@ -110,6 +109,10 @@ struct Panel {
     y_range: (i32, i32),
     slots: usize,
     slot: i32,
+    /// 跟着的那一根在哪一槽；没有手指时是 -1。
+    finger: i32,
+    /// 每一槽最近一次报的坐标。
+    spots: Vec<(i32, i32)>,
     down: bool,
     was_down: bool,
     raw: (i32, i32),
@@ -164,6 +167,8 @@ impl Panel {
             y_range,
             slots,
             slot: 0,
+            finger: -1,
+            spots: vec![(0, 0); slots],
             down: false,
             was_down: false,
             raw: (0, 0),
@@ -182,20 +187,40 @@ impl Panel {
         Ok(panel)
     }
 
-    /// Read the current slot and slot 0's finger back from the panel.
+    /// Read the current slot and every finger back from the panel, and follow
+    /// the lowest one that is down.
     fn resync(&mut self) -> io::Result<()> {
         self.slot = self.dev.get_abs_state()?[usize::from(AbsoluteAxisCode::ABS_MT_SLOT.0)].value;
-        self.down = slot0_value(&self.dev, AbsoluteAxisCode::ABS_MT_TRACKING_ID, self.slots)? >= 0;
-        self.raw = (
-            slot0_value(&self.dev, AbsoluteAxisCode::ABS_MT_POSITION_X, self.slots)?,
-            slot0_value(&self.dev, AbsoluteAxisCode::ABS_MT_POSITION_Y, self.slots)?,
-        );
+        let mut followed = None;
+        for k in 0..self.slots {
+            let id = slot_value(&self.dev, AbsoluteAxisCode::ABS_MT_TRACKING_ID, k, self.slots)?;
+            let x = slot_value(&self.dev, AbsoluteAxisCode::ABS_MT_POSITION_X, k, self.slots)?;
+            let y = slot_value(&self.dev, AbsoluteAxisCode::ABS_MT_POSITION_Y, k, self.slots)?;
+            self.spots[k] = (x, y);
+            if id >= 0 && followed.is_none() {
+                followed = Some(k as i32);
+            }
+        }
+        self.finger = followed.unwrap_or(-1);
+        self.down = self.finger >= 0;
+        if let Some(k) = followed {
+            self.raw = self.spots[k as usize];
+        }
         self.moved = true;
         // 面板说的这一根发没发出去过，只有 read() 知道；读回来的状态只用来
         // 决定下一个 SYN_REPORT 该不该补一个按下。
         self.sent_down = false;
         self.was_down = self.down;
         Ok(())
+    }
+
+    /// 某一槽上还有没有手指按着：直接问面板要它的 tracking id。
+    fn held(&self, slot: i32) -> bool {
+        slot >= 0
+            && (slot as usize) < self.slots
+            && slot_value(&self.dev, AbsoluteAxisCode::ABS_MT_TRACKING_ID, slot as usize, self.slots)
+                .map(|id| id >= 0)
+                .unwrap_or(false)
     }
 
     fn read(&mut self, w: f32, h: f32, out: &mut Vec<Event>) -> io::Result<()> {
@@ -239,6 +264,10 @@ impl Panel {
                     }
                     let time = e.as_ref().time;
                     let at = time.tv_sec as u64 * 1000 + time.tv_usec as u64 / 1000;
+                    // 坐标用跟着的那一根这一帧报的。
+                    if self.down && self.finger >= 0 {
+                        self.raw = self.spots[self.finger as usize];
+                    }
                     let span = |r: (i32, i32)| (r.1 - r.0).max(1) as f32;
                     let x = (self.raw.0 - self.x_range.0) as f32 / span(self.x_range) * w;
                     let y = (self.raw.1 - self.y_range.0) as f32 / span(self.y_range) * h;
@@ -274,14 +303,45 @@ impl Panel {
                 }
                 _ if self.dropped => {}
                 EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_SLOT, v) => self.slot = v,
-                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_TRACKING_ID, v) if self.slot == 0 => self.down = v >= 0,
-                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_X, v) if self.slot == 0 => {
-                    self.raw.0 = v;
-                    self.moved = true;
+                // 任何槽落下的第一根都接住；跟着的那一根之后，别的手指按下、
+                // 抬起都不再改跟随（抬手去点第二下时也不会把第一根抬掉）。
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_TRACKING_ID, v) => {
+                    if v >= 0 {
+                        if !self.down && (self.slot as usize) < self.slots {
+                            self.finger = self.slot;
+                            self.down = true;
+                            self.moved = true;
+                        }
+                    } else if self.slot == self.finger {
+                        // 跟着的这一根抬了：还有手指按着就交过去，没有才算抬手。
+                        match (0..self.slots as i32).find(|&k| k != self.finger && self.held(k)) {
+                            Some(k) => {
+                                self.finger = k;
+                                self.down = true;
+                                self.moved = true;
+                            }
+                            None => {
+                                self.finger = -1;
+                                self.down = false;
+                            }
+                        }
+                    }
                 }
-                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_Y, v) if self.slot == 0 => {
-                    self.raw.1 = v;
-                    self.moved = true;
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_X, v) => {
+                    if let Some(spot) = self.spots.get_mut(self.slot.max(0) as usize) {
+                        spot.0 = v;
+                    }
+                    if self.slot == self.finger {
+                        self.moved = true;
+                    }
+                }
+                EventSummary::AbsoluteAxis(_, AbsoluteAxisCode::ABS_MT_POSITION_Y, v) => {
+                    if let Some(spot) = self.spots.get_mut(self.slot.max(0) as usize) {
+                        spot.1 = v;
+                    }
+                    if self.slot == self.finger {
+                        self.moved = true;
+                    }
                 }
                 _ => {}
             }

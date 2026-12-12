@@ -2237,7 +2237,7 @@ pub fn caption_mark(c: &mut Canvas, t: &Theme, caption: Caption, scx: f32, lcy: 
     }
 }
 
-pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Caption, label: &str, value: f32, below: Option<Row>) -> SliderBlock {
+pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Caption, label: &str, value: f32, below: Option<Row>, marks: u32) -> SliderBlock {
     let m = &t.m;
     let (card_x, right) = (m.margin, m.w as f32 - m.margin);
     let below_lay = below.as_ref().map(|r| layout(c, t, f, r));
@@ -2257,6 +2257,19 @@ pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Capt
     c.text_vc(&f.heading, label, card_x + m.dp(53.7), lcy, m.account_title_px, t.pal.info, None);
     let track = Rect::new(card_x + m.inner, slider_top, right - card_x - m.inner * 2.0, m.slider_h);
     slider(c, t, track.x, track.y, track.w, value);
+    // 刻度：行程按 `marks` 等分，刻度是轨道里几条细竖线，右下角写百分比。
+    // 亮度原来只有一根滑杆，「到底几成」全靠眼看（2026-12-12）。
+    if marks > 1 {
+        let travel = (track.w - m.slider_h).max(0.0);
+        let ink = t.pal.text.with_alpha(64);
+        for k in 1..marks {
+            let x = track.x + m.slider_h / 2.0 + travel * (k as f32 / marks as f32);
+            c.fill_rect(x - 0.75, track.y + m.slider_h * 0.3, 1.5, m.slider_h * 0.4, ink);
+        }
+        let percent = format!("{}%", (value.clamp(0.0, 1.0) * 100.0).round() as u32);
+        let w = c.text_width(&f.heading, &percent, m.account_title_px);
+        c.text_vc(&f.heading, &percent, right - m.dp(22.0) - w, lcy, m.account_title_px, t.pal.info, None);
+    }
     let mut below_rect = None;
     if let (Some(r), Some(l)) = (below, below_lay) {
         let y = slider_bottom + below_gap;

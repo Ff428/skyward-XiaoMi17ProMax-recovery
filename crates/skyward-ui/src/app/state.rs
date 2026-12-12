@@ -403,6 +403,10 @@ pub struct State {
     /// Skyward goes back into the recovery partitions an install writes
     /// over.
     pub keep_recovery: bool,
+    /// adb 调试开着没有：关掉后 USB 端口只留文件传输（2026-12-12）。
+    pub adb: bool,
+    /// 装东西之前至少要有的电量，百分比；电池低于它就不开始。
+    pub min_battery: u8,
     /// How Skyward went back into the recovery partitions the install
     /// wrote over, where it did.
     pub reflash: Option<Reflash>,
@@ -425,6 +429,8 @@ pub struct State {
     pub backup: [bool; 4],
     /// Where a backup goes.
     pub backup_to: Place,
+    /// 这一次备份叫什么：空着就按开备份的时间起名（2026-12-12）。
+    pub backup_name: String,
     pub compress: bool,
     pub verify: bool,
     /// The backups found, newest first, those that cannot be read last.
@@ -588,6 +594,13 @@ pub struct State {
     pub clip: Option<Clip>,
     /// What is typed as an entry's new name.
     pub new_name: String,
+    /// 名字页这一次是给谁起名：文件/文件夹改名、新建文件夹、还是备份命名
+    /// （2026-12-12，三个入口共用一页输入）。
+    pub naming: Naming,
+    /// 新建文件夹时打进去的名字。
+    pub folder_name: String,
+    /// 认不出是什么的镜像：它在这一台上的完整路径，等着挑一个分区写进去。
+    pub raw_image: Option<String>,
     /// The text file the editor page shows, as typed so far.
     pub editor: Option<Editor>,
     /// Deleting the entry the file page shows, or the backup the restore
@@ -853,6 +866,8 @@ impl Default for State {
             check_signature: false,
             recovery_partitions: false,
             keep_recovery: true,
+            adb: true,
+            min_battery: 15,
             reflash: None,
             mounts: Ok(Vec::new()),
             partitions: None,
@@ -863,6 +878,7 @@ impl Default for State {
             mount_failure: None,
             backup: [true, true, false, true],
             backup_to: Place::Storage,
+            backup_name: String::new(),
             compress: false,
             verify: true,
             backups: Vec::new(),
@@ -934,6 +950,9 @@ impl Default for State {
             asked: Asked::default(),
             clip: None,
             new_name: String::new(),
+            naming: Naming::Entry,
+            folder_name: String::new(),
+            raw_image: None,
             editor: None,
             asking_delete: false,
             avatar: None,
