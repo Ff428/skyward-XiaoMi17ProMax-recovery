@@ -39,6 +39,14 @@ const OWNER: u32 = 0;
 /// recovery leaves them closed.
 const SECOND_SPACE: u32 = 999;
 
+/// Whether the second space is left shut: it has a screen lock of its own that
+/// the phone cannot open, and no credential made up behind the owner's. Both
+/// opening the files and clearing the apps' data ask this before they touch
+/// user 999, so neither gets stuck on it (2026-12-12).
+pub fn leaves_second_space_closed(user: u32, has_lock: bool, has_made_up: bool) -> bool {
+    user == SECOND_SPACE && has_lock && !has_made_up
+}
+
 /// How far opening the partition has come, in thousandths, so that the page
 /// can draw a bar that means something: every point on it is a step of the
 /// work that has been passed, not a guess of how long the work should take.
@@ -296,13 +304,14 @@ pub fn open_without_credential(service: &KeyMint) -> Result<Opening> {
     let mut closed = Vec::new();
     let mut owner = Note::default();
     for (i, user) in users.into_iter().enumerate() {
-        // The second space is left closed: its unlock follows the owner's, and
-        // a page waiting on it looks stuck.
-        if user == SECOND_SPACE {
+        let protector = timed(&format!("reading user {user}'s screen lock"), || protector(user))?;
+        // The second space is left closed when it keeps a lock of its own and
+        // the phone made no credential up behind the owner's; clearing the
+        // apps' data asks the same question, so it no longer gets stuck there.
+        if leaves_second_space_closed(user, protector.lock.is_some(), made_up(user, &protector.id)) {
             at(520 + (i as u16 + 1) * 160 / total);
             continue;
         }
-        let protector = timed(&format!("reading user {user}'s screen lock"), || protector(user))?;
         match protector.lock {
             None => {
                 // A note is only wanted where some user is kept behind this one,

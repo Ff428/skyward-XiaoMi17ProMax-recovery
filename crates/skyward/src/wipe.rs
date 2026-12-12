@@ -403,7 +403,14 @@ impl Users {
     /// go too.
     fn app_data(&self) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
         let (mut paths, mut own) = (Vec::new(), Vec::new());
+        // 999（第二空间）没解开时先跳过它：它的目录读出来是加密名，清下去只会
+        // 把整趟拦住。与解密侧共用 leaves_second_space_closed 这条判据
+        // （2026-12-12）。
+        let locked = self.locked()?;
         for user in self.list()? {
+            if data::leaves_second_space_closed(user, locked.contains(&user), false) {
+                continue;
+            }
             for app in folders(&self.apps(user))? {
                 paths.extend(contents(&app)?);
                 own.push(app);
@@ -425,7 +432,11 @@ impl Users {
     /// in its folder in shared storage, for every user. The folders stay.
     fn app_caches(&self) -> Result<Vec<PathBuf>> {
         let mut paths = Vec::new();
+        let locked = self.locked()?;
         for user in self.list()? {
+            if data::leaves_second_space_closed(user, locked.contains(&user), false) {
+                continue;
+            }
             for app in folders(&self.apps(user))?.into_iter().chain(folders(&self.apps_early(user))?) {
                 for cache in APP_CACHES {
                     paths.extend(folder_contents(&app.join(cache))?);
