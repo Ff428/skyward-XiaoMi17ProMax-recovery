@@ -504,14 +504,30 @@ impl Station {
         if let Some(j) = &mut self.state.joined {
             j.stage = Stage::Connected(link);
         }
+        Self::sync_clock_once();
         if let Some(dns) = look {
             self.probe(dns);
         }
         self.poll_link();
     }
 
-    /// Look how far the network joined reaches, on a thread of its own, the
-    /// page's name looked up in the network's own DNS servers, `dns`.
+/// 网络刚连上时问一次时间服务器，把系统时钟校准；只做一次（2026-12-12）。
+fn sync_clock_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if ASKED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    thread::spawn(|| {
+        let servers = ["ntp.aliyun.com", "time.android.com", "pool.ntp.org"];
+        if let Err(e) = crate::ntp::sync(&servers) {
+            let _ = skyward_sys::kmsg(&format!("clock not set from the network: {e:#}"));
+        }
+    });
+}
+
+/// Look how far the network joined reaches, on a thread of its own, the
+/// page's name looked up in the network's own DNS servers, `dns`.
     fn probe(&mut self, dns: Vec<Ipv4Addr>) {
         let (page, back) = (self.cfg.probe.clone(), self.back.clone());
         let Some(r) = &mut self.running else { return };

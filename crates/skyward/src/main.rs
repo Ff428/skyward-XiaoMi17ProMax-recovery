@@ -31,6 +31,7 @@ mod input;
 #[cfg(target_os = "android")]
 mod keys;
 mod live;
+mod ntp;
 #[cfg(target_os = "android")]
 mod merge;
 #[cfg(target_os = "android")]

@@ -64,6 +64,18 @@ pub fn set_from_rtc() -> Result<u64> {
     Ok(now)
 }
 
+/// 把系统时钟设成这个毫秒时间（网络校时用，2026-12-12）。
+pub fn set_realtime(ms: u64) -> Result<()> {
+    let ts = libc::timespec {
+        tv_sec: (ms / 1000) as libc::time_t,
+        tv_nsec: ((ms % 1000) * 1_000_000) as libc::c_long,
+    };
+    if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
+        return Err(anyhow!("set the system clock: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
