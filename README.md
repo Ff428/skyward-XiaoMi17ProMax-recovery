@@ -7,7 +7,7 @@
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的 recovery 分区） |
 | 镜像 | `skyward-V32-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
-| 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
+| 许可 | AGPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
 
@@ -145,4 +145,4 @@ V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 
 - 功能补丁：[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding)
 - 早期镜像与解密记录：[mariusarva/skyward-popsicle](https://github.com/mariusarva/skyward-popsicle)
 
-许可证：[GPL-3.0](LICENSE)。
+许可证：[AGPL-3.0](LICENSE)。
