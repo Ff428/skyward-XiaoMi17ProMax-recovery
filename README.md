@@ -80,10 +80,12 @@ fastboot reboot recovery
 Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-ad4a4c542f7ba42af6746e45d51334bd52f250d981526da7c336d2e6042f8003  skyward-V32-XiaoMi17ProMax.img
+41e29800f530d8e4c6f58f5768dc51c6af7a8c2c46032b6ad86b0eff5f095959  skyward-V32-XiaoMi17ProMax.img
 ```
 
-上面这份是 **本机**出的（V32 的 CI 还没跑；跑完换成 CI 的摘要）。已双槽刷入、点验。
+上面这份是 **CI**（GitHub Actions run 48960563648）出的，见 Release
+[V32](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V32)。
+本机另出的一份（`ad4a4c54…`）已双槽刷入、点验 —— 工具链差异会与 CI 字节不同、功能一致。
 
 ```sh
 sha256sum -c SHA256SUMS
