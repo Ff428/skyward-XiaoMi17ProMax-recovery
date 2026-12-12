@@ -4988,9 +4988,9 @@ impl Pages<'_> {
                     // 一样会改掉开机的行为，所以先转到确认页，滑过才动手
                     // （2026-12-12，用户报 LSPosed 一点就自动刷进去了）。
                     let module = module_zipped(&path);
-                    let _ = skyward_sys::kmsg(&format!("install: {path} is {}a module, told in {:.3} s", if module { "" } else { "not " }, tapped.elapsed().as_secs_f64()))?;
+                    let _ = skyward_sys::kmsg(&format!("install: {path} is {}a module, told in {:.3} s", if module.is_some() { "" } else { "not " }, tapped.elapsed().as_secs_f64()))?;
                     if let Some(prop) = module {
-                        self.state.module_zip = Some(path.clone());
+                        self.app.state.module_zip = Some(path.clone());
                         self.app.install(skyward_install::Event::Module { id: prop.id, name: prop.name, version: prop.version }, now);
                         return Ok(Vec::new());
                     }
@@ -5021,8 +5021,8 @@ impl Pages<'_> {
                     match told.try_recv() {
                         Ok((done, total)) => {
                             if last.elapsed().as_millis() >= 60 {
-                                if let Install::Moduleing { id, step, .. } = &self.app.state.install {
-                                    self.app.state.install = Install::Moduleing { id: id.clone(), step: step.clone(), done, total };
+                                if let skyward_ui::app::Install::Moduleing { id, step, .. } = &self.app.state.install {
+                                    self.app.state.install = skyward_ui::app::Install::Moduleing { id: id.clone(), step: step.clone(), done, total };
                                     self.app.refresh();
                                 }
                                 last = std::time::Instant::now();
@@ -5046,12 +5046,12 @@ impl Pages<'_> {
                     }
                     Err(e) => {
                         skyward_sys::kmsg(&format!("{zip} is not installed as a module: {e}"))?;
-                        skyward_install::Outcome::Failed(skyward_install::Failure::Error(anyhow::anyhow!(e)))
+                        skyward_install::Outcome::Failed(skyward_install::Failure::Error(e))
                     }
                 };
                 self.app.set_modules(read_modules());
-                self.state.module_zip = None;
-                self.app.install(skyward_install::Event::Finished(reported), now)?;
+                self.app.state.module_zip = None;
+                self.app.install(skyward_install::Event::Finished(reported), now);
             }
             Effect::Flash { partition, pick } => {
                 let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
