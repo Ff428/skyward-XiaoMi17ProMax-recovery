@@ -261,6 +261,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::ImageRestore => (["滑动以写回", "滑動以寫回", "Slide to write back"], true),
         Confirm::DeleteApp => (["滑动以卸载应用", "滑動以卸載應用程式", "Slide to uninstall"], true),
         Confirm::DeleteModule => (["滑动以卸载模块", "滑動以卸載模組", "Slide to uninstall"], true),
+        Confirm::InstallModule => (["滑动以安装模块", "滑動以安裝模組", "Slide to install the module"], true),
         Confirm::KeepLock => (["滑动以开启", "滑動以開啟", "Slide to turn on"], true),
         Confirm::Install => (INSTALL, false),
         Confirm::InstallWipe => (["滑动以安装并清除", "滑動以安裝並清除", "Slide to install and wipe"], true),
@@ -2914,6 +2915,33 @@ pub fn installing(cx: &Ctx) -> Frame {
             let (detail, done) = system_stage(l, stage.as_ref());
             let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
             widgets::footnote(&mut c, t, f, y, until_installed(l, s.source))
+        }
+        Install::ConfirmingModule { name, version, .. } => {
+            let detail = match version {
+                Some(v) => format!("{} · {v}", l.pick(["模块", "模組", "Module"])),
+                None => l.pick(["模块", "模組", "Module"]).to_string(),
+            };
+            let note = l.pick([
+                "该模块将被解压到 /data/adb/modules，下次开机起由 Magisk 或 KernelSU 加载。",
+                "該模組將被解壓到 /data/adb/modules，下次開機起由 Magisk 或 KernelSU 載入。",
+                "The module is unpacked into /data/adb/modules, and Magisk or KernelSU loads it from the next start.",
+            ]);
+            let mut y = widgets::list(&mut c, t, f, top, &[standing(name, ORANGE, Icon::Install, &detail)]).bottom;
+            y = widgets::footnote(&mut c, t, f, y, note);
+            let (label, danger) = confirm_label(Confirm::InstallModule, cx.state);
+            let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
+            out.push(Hit { rect: track, action: Action::Confirm(Confirm::InstallModule) });
+            let back = l.pick(["返回将不会安装这个模块。", "返回將不會安裝這個模組。", "Going back installs nothing."]);
+            widgets::footnote(&mut c, t, f, track.y + track.h, back)
+        }
+        Install::Moduleing { id, step, done, total } => {
+            let detail = match step {
+                Some(step) => step.clone(),
+                None => l.pick(["正在解开模块", "正在解開模組", "Unpacking the module"]).to_string(),
+            };
+            let share = if *total > 0 { Some(*done as f32 / *total as f32) } else { None };
+            let y = widgets::progress_card(&mut c, t, f, top, id, &detail, share);
+            widgets::footnote(&mut c, t, f, y, l.pick(KEEP_POWER))
         }
         Install::ConfirmingScript => {
             let name = s.package_name.as_deref().unwrap_or(l.pick(["刷机包", "刷機包", "Flashable zip"]));

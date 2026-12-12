@@ -1,3 +1,60 @@
+# V24 · 模块先确认再装，装的过程有进度（2026-12-12）
+
+V23 刷上后用户报：在文件管理器里点一下 LSPosed 的模块 zip，**直接就刷进去了**，
+本应先问他。
+
+## 一、模块不再点一下就装
+
+V21 起的做法是：`module_zipped()` 认出是模块，就在 `Effect::InstallPath` 里
+直接调 `install_module()` 装进 `/data/adb/modules`，页面只报一句「已安装」。
+当初这么写是因为模块的 `update-binary` 不是给 recovery 跑的，不能走刷机包
+那套脚本流程——但「不能走脚本流程」不等于「不用问」。
+
+现在模块走的是一条和刷机包一样要先确认的路：
+
+| 状态 | 页面 |
+|---|---|
+| `Install::ConfirmingModule { id, name, version }` | 模块名 + 版本，底部「滑动以安装模块」 |
+| `Install::Moduleing { id, step, done, total }` | 进度条，跟着解开的条目数走 |
+| `Install::Finished` | 装好或失败，和以前一样 |
+
+`Confirm::InstallModule` 是新的滑条确认项，`Effect::InstallModule(zip)` 是新的
+运行时动作。`nav.rs` 里回到上一页的行为也接上了：`ConfirmingModule` 直接取消，
+`Moduleing` 期间不许走开。
+
+## 二、装的过程有进度
+
+`install_module()` 拆出一个 `install_module_telling(path, tell)`，每解开一个
+zip 条目调一次 `tell(第几个, 一共几个)`。
+
+运行时在后台线程跑它，通过 `mpsc` 把进度送回页面；主循环每 60 ms 取一次，
+写进 `Install::Moduleing`，页面上的横条跟着涨。装完才读回模块列表、转
+`Install::Finished`。
+
+## 三、`module_zipped` 现在返回模块信息
+
+```rust
+fn module_zipped(path: &str) -> Option<ModuleProp>   // { id, name, version }
+```
+
+原来只返回 `bool`。现在用 `by_index_raw` 找到 `module.prop`（只读中央目录，
+不解压），再只解压这一个小条目读它的 `id` / `name` / `version`，确认页上
+才有东西可显示。
+
+## 四、验证
+
+- `cargo check -p skyward-ui`：**0 错误**
+- `cargo check -p skyward`：与 V23 去重后错误集合完全一致（24 条，全是 chroot
+  非 android target 的 cfg 问题，无新增）
+- CI 跑两版镜像 + `check_build.py` 自检
+
+## 五、顺带
+
+V23 的打点留着了（`tapped, may_install took` / `is [not ]a module, told in` /
+`installer thread is up at`），另外加了一条 `the module install took X s`。
+
+---
+
 # V23 · 点压缩包进安装页不再卡八秒，首次触控不再失灵（2026-12-12）
 
 V22 刷上后报了两个手感问题，都查到了根因，都修了。

@@ -356,7 +356,7 @@ def deliver(image, product, base):
 def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
-    ap.add_argument("--product", default="skyward-V23-XiaoMi17ProMax",
+    ap.add_argument("--product", default="skyward-V24-XiaoMi17ProMax",
                     help="产物名，固定（与 CI 的 NAME 一致）。对外版本只认 V1、V2、V3，"
                          "出新版时把这里的 V1 改成 V2，同时改 .github/workflows/build.yml 的 NAME")
     ap.add_argument("--official", action="store_true",

@@ -4983,28 +4983,75 @@ impl Pages<'_> {
                     // `META-INF/com/google/android/update-binary` 是给 Magisk 自己
                     // 跑的那一段，照刷机包跑只会「安装脚本运行失败，退出码为 1」
                     // （2026-11-25，用户装 LSPosed v2.2.1-7949 报的就是这个）。
-                    // 有 module.prop 就按模块装进 /data/adb/modules，页面照安装
-                    // 结果报一次，不进刷机那套流程。
+                    //
+                    // 但「不是刷机包」不等于「点一下就装」：装进 /data/adb/modules
+                    // 一样会改掉开机的行为，所以先转到确认页，滑过才动手
+                    // （2026-12-12，用户报 LSPosed 一点就自动刷进去了）。
                     let module = module_zipped(&path);
                     let _ = skyward_sys::kmsg(&format!("install: {path} is {}a module, told in {:.3} s", if module { "" } else { "not " }, tapped.elapsed().as_secs_f64()))?;
-                    if module {
-                        let outcome = match install_module(&path) {
-                            Ok(id) => {
-                                skyward_sys::kmsg(&format!("the module {id} is in from {path}"))?;
-                                skyward_install::Outcome::ModuleInstalled { id }
-                            }
-                            Err(e) => {
-                                skyward_sys::kmsg(&format!("{path} is not installed as a module: {e}"))?;
-                                skyward_install::Outcome::Failed(skyward_install::Failure::Error(e.into()))
-                            }
-                        };
-                        self.app.set_modules(read_modules());
-                        self.app.install(skyward_install::Event::Finished(outcome), now);
+                    if let Some(prop) = module {
+                        self.state.module_zip = Some(path.clone());
+                        self.app.install(skyward_install::Event::Module { id: prop.id, name: prop.name, version: prop.version }, now);
                         return Ok(Vec::new());
                     }
                     self.installer = Some(Installer::open(PathBuf::from(path), detach(), install_options(&self.app))?);
                     let _ = skyward_sys::kmsg(&format!("install: the installer thread is up at {:.3} s", tapped.elapsed().as_secs_f64()))?;
                 }
+            }
+            // 模块的滑条滑过去了：在后台线程里把它解进 /data/adb/modules，
+            // 每解开一个条目就把进度送回页面，页面停在 Moduleing 上跟着走。
+            // 解完之后再把模块列表读回来、页面转到「装好了」（2026-12-12）。
+            Effect::InstallModule(zip) => {
+                let t0 = std::time::Instant::now();
+                let (telling, told) = std::sync::mpsc::channel::<(u64, u64)>();
+                let (telling_result, told_result) = std::sync::mpsc::channel::<Result<String, String>>();
+                let path = zip.clone();
+                std::thread::Builder::new()
+                    .name("module install".into())
+                    .spawn(move || {
+                        let outcome = install_module_telling(&path, &|done, total| {
+                            let _ = telling.send((done, total));
+                        });
+                        let _ = telling_result.send(outcome);
+                    })
+                    .map_err(|e| anyhow::anyhow!("start the module install: {e}"))?;
+                // 一边收进度一边出帧：主循环照常跑，页面上的横条跟着涨。
+                let mut last = std::time::Instant::now();
+                let outcome = loop {
+                    match told.try_recv() {
+                        Ok((done, total)) => {
+                            if last.elapsed().as_millis() >= 60 {
+                                if let Install::Moduleing { id, step, .. } = &self.app.state.install {
+                                    self.app.state.install = Install::Moduleing { id: id.clone(), step: step.clone(), done, total };
+                                    self.app.refresh();
+                                }
+                                last = std::time::Instant::now();
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break told_result.recv().unwrap_or_else(|_| Err("the module install ended".into())),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    }
+                    match told_result.try_recv() {
+                        Ok(result) => break result,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break Err("the module install ended".into()),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                };
+                let _ = skyward_sys::kmsg(&format!("the module install took {:.3} s", t0.elapsed().as_secs_f64()))?;
+                let reported = match outcome {
+                    Ok(id) => {
+                        skyward_sys::kmsg(&format!("the module {id} is in from {zip}"))?;
+                        skyward_install::Outcome::ModuleInstalled { id }
+                    }
+                    Err(e) => {
+                        skyward_sys::kmsg(&format!("{zip} is not installed as a module: {e}"))?;
+                        skyward_install::Outcome::Failed(skyward_install::Failure::Error(anyhow::anyhow!(e)))
+                    }
+                };
+                self.app.set_modules(read_modules());
+                self.state.module_zip = None;
+                self.app.install(skyward_install::Event::Finished(reported), now)?;
             }
             Effect::Flash { partition, pick } => {
                 let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
@@ -6195,15 +6242,52 @@ fn mark_module_remove(id: &str, on: bool) -> std::io::Result<()> {
 /// 这个 zip 是不是 Magisk / KernelSU 的模块：里面有一份 `module.prop`
 /// （根上或者套一层文件夹）。模块的 update-binary 不是给 recovery 跑的，
 /// 认出它来是为了别把它当刷机包送进安装脚本那套流程。
-fn module_zipped(path: &str) -> bool {
-    let Ok(file) = std::fs::File::open(path) else { return false };
-    let Ok(mut zip) = zip::ZipArchive::new(file) else { return false };
+/// 这个 zip 如果是 Magisk / KernelSU 的模块，给出它 `module.prop` 里写的
+/// id、name、version；不是模块就给 `None`。模块的 update-binary 不是给
+/// recovery 跑的，认出它来一是为了别把它当刷机包送进安装脚本那套流程，
+/// 二是为了在确认页上把它是什么先说清楚（2026-12-12）。
+fn module_zipped(path: &str) -> Option<ModuleProp> {
+    use std::io::Read;
+
+    let file = std::fs::File::open(path).ok()?;
+    let mut zip = zip::ZipArchive::new(file).ok()?;
     // Reads only the names in the central directory, and none of the
     // compressed data: `by_index` unpacks each entry before it gives its
     // name, so asking about a two-gigabyte package that way held the page
     // for eight seconds before the install page could even be drawn
     // (2026-12-12).
-    (0..zip.len()).any(|i| zip.by_index_raw(i).map(|e| e.name().ends_with("module.prop")).unwrap_or(false))
+    let at = (0..zip.len()).find(|&i| {
+        let name = match zip.by_index_raw(i) {
+            Ok(e) => e.name().to_string(),
+            Err(_) => return false,
+        };
+        name.ends_with("module.prop") && !name.ends_with('/')
+    })?;
+    // Only this one entry is unpacked, and it is a few hundred bytes.
+    let mut text = String::new();
+    zip.by_index(at).ok()?.read_to_string(&mut text).ok()?;
+    Some(ModuleProp::read(&text))
+}
+
+/// 模块 `module.prop` 里 recovery 用得到的那几行。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleProp {
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+}
+
+impl ModuleProp {
+    fn read(text: &str) -> ModuleProp {
+        let field = |key: &str| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('=').map(|v| v.trim().to_string()))
+                .filter(|v| !v.is_empty())
+        };
+        let id = field("id").unwrap_or_else(|| "module".into());
+        let name = field("name").unwrap_or_else(|| id.clone());
+        ModuleProp { id, name, version: field("version") }
+    }
 }
 
 /// Magisk 模块脚本里的 `unzip`：包已经整份解到 `$SKYWARD_STAGE`，这里按那些
@@ -6318,6 +6402,12 @@ set_perm_recursive() {
 /// 所以整份先由这里解开（2026-11-25：LSPosed v2.2.1-7949 以前被当成刷机包跑
 /// update-binary，报「安装脚本运行失败，退出码为 1」）。
 fn install_module(path: &str) -> Result<String, String> {
+    install_module_telling(path, &|_, _| {})
+}
+
+/// 同 [`install_module`]，但每解开一个条目就报一次：第几个、一共几个。
+/// 页面拿它画进度条，不然那几秒钟只有一行字，看不出在动（2026-12-12）。
+fn install_module_telling(path: &str, tell: &dyn Fn(u64, u64)) -> Result<String, String> {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
 
@@ -6379,6 +6469,7 @@ fn install_module(path: &str) -> Result<String, String> {
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    let entries = zip.len() as u64;
     for i in 0..zip.len() {
         let (name, mode, data) = {
             let mut entry = zip.by_index(i).map_err(|e| format!("{path}: {e}"))?;
@@ -6390,6 +6481,7 @@ fn install_module(path: &str) -> Result<String, String> {
             }
             (name, mode, data)
         };
+        tell(i as u64 + 1, entries);
         let Some(rest) = name.strip_prefix(prefix.as_str()) else { continue };
         if rest.is_empty() || name.ends_with('/') {
             continue;

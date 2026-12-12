@@ -97,6 +97,16 @@ pub enum Install {
     Flashing { partition: &'static str, stage: Option<Stage> },
     /// A zip with an install script waits for the user to agree to run it.
     ConfirmingScript,
+    /// A Magisk / KernelSU module waits for the user to agree to install
+    /// it: its id and name, as its `module.prop` gives them. A module is
+    /// not a flashable package -- its install script is the one Magisk
+    /// runs -- so it goes into `/data/adb/modules` rather than through the
+    /// pack's applier, and the page asks first all the same (2026-12-12).
+    ConfirmingModule { id: String, name: String, version: Option<String> },
+    /// The module `id` is being unpacked into `/data/adb/modules`: what
+    /// the unpacking is on, and how many of its entries are done of how
+    /// many there are, nought where the unpacking counts none.
+    Moduleing { id: String, step: Option<String>, done: u64, total: u64 },
     /// A system to install beside the installed one waits for the room its
     /// root takes to be chosen.
     SystemChoosing(SystemChoice),
@@ -301,7 +311,7 @@ impl App {
         if matches!(ev, Event::Wipe | Event::Reboot(_)) {
             return;
         }
-        if matches!(ev, Event::Image { .. } | Event::Ready { .. } | Event::Script | Event::System { .. } | Event::Done(_) | Event::Finished(_)) {
+        if matches!(ev, Event::Image { .. } | Event::Ready { .. } | Event::Script | Event::Module { .. } | Event::System { .. } | Event::Done(_) | Event::Finished(_)) {
             self.wake(now);
         }
         // A line under the bar is not a stage: it goes to the lines and
@@ -325,6 +335,7 @@ impl App {
                 *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick: Pick::Current })
             }
             Event::Script => *install = Install::ConfirmingScript,
+            Event::Module { id, name, version } => *install = Install::ConfirmingModule { id, name, version },
             Event::System { name, version, sizes } => *install = Install::SystemChoosing(SystemChoice { name, version, sizes, size: 0 }),
             Event::Running => {
                 *install = Install::Scripting { stage: None, running: true };

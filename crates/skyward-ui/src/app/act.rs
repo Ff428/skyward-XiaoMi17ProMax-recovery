@@ -2205,6 +2205,18 @@ impl App {
                     self.refresh();
                 }
             }
+            // 模块的滑条：滑过之后才真的把它解进 /data/adb/modules。
+            // 模块不进 installer 那套流程（它的 update-binary 是给 Magisk
+            // 跑的），所以这里直接干，但页面先停在进度上（2026-12-12）。
+            Confirm::InstallModule => {
+                if let Install::ConfirmingModule { id, .. } = &self.state.install {
+                    let id = id.clone();
+                    let Some(zip) = self.state.module_zip.clone() else { return Vec::new() };
+                    self.state.install = Install::Moduleing { id, step: None, done: 0, total: 0 };
+                    fx.push(Effect::InstallModule(zip));
+                    self.refresh();
+                }
+            }
             Confirm::Backup => {
                 let s = &self.state;
                 let refused = if !s.backup.contains(&true) {

@@ -269,6 +269,11 @@ impl App {
                     self.say(l.pick(["正在安装，请等待安装完成", "正在安裝，請等待安裝完成", "Installing. Wait for it to finish"]), now);
                     return fx;
                 }
+                // 解开模块的那几秒不许走开：走到一半的模块目录比不装更糟。
+                Install::Moduleing { .. } => {
+                    self.say(l.pick(["正在解开模块，请等待完成", "正在解開模組，請等待完成", "Unpacking the module. Wait for it to finish"]), now);
+                    return fx;
+                }
                 Install::Opening => {
                     self.say(l.pick(DATA_OPENING), now);
                     return fx;
@@ -283,7 +288,8 @@ impl App {
                 | Install::Choosing(_)
                 | Install::SystemChoosing(_)
                 | Install::Confirming { .. }
-                | Install::ConfirmingScript => {
+                | Install::ConfirmingScript
+                | Install::ConfirmingModule { .. } => {
                     self.state.install = Install::Ending;
                     fx.push(Effect::Cancel);
                 }

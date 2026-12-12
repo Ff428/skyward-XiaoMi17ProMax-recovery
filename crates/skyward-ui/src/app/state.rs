@@ -373,6 +373,10 @@ pub struct State {
     pub source: Source,
     /// The name of the file being installed, when it is one on the phone.
     pub package_name: Option<String>,
+    /// 正在等确认、或正在解开的那个模块包的路径。模块不进 installer
+    /// 那套流程（它的 update-binary 是给 Magisk 跑的），但确认页上的
+    /// 滑条与它记着的这个路径，让「滑过才装」和刷机包一样（2026-12-12）。
+    pub module_zip: Option<String>,
     /// How far the bar on the installing page is drawn, 0 to 1: it follows
     /// what the installer reports a moment behind rather than jumping to
     /// it, so that a count written every thirty seconds still reads as one
@@ -840,6 +844,7 @@ impl Default for State {
             install: Install::Idle,
             source: Source::Computer,
             package_name: None,
+            module_zip: None,
             install_share: 0.0,
             install_rate: 0.0,
             install_log: Vec::new(),

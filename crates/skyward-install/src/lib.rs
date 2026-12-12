@@ -109,6 +109,11 @@ pub enum Event {
     /// until [`Command::Install`]: a script may write over any partition,
     /// so it always waits.
     Script,
+    /// A Magisk / KernelSU module, held until [`Command::Install`]: what
+    /// its `module.prop` says it is. A module is unpacked into
+    /// `/data/adb/modules` rather than run as a script over the
+    /// partitions, and it waits all the same (2026-12-12).
+    Module { id: String, name: String, version: Option<String> },
     /// A system to install beside the installed one, held until
     /// [`Command::InstallSystem`] says how much room its root takes: its
     /// name, its version, and the sizes there is room for, the least first.

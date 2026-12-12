@@ -313,6 +313,8 @@ pub enum Confirm {
     DeleteApp,
     /// 卸载模块管理里选中的那个模块。
     DeleteModule,
+    /// 把确认页上那个 Magisk / KernelSU 模块装进 /data/adb/modules。
+    InstallModule,
     /// Keep the screen lock for the starts that follow, with the risk of it
     /// said first.
     KeepLock,
@@ -793,6 +795,10 @@ pub enum Effect {
     /// Start installing the file at this full path, opened in the file
     /// manager, telling how it goes as [`Effect::Sideload`] does.
     InstallPath(String),
+    /// 把确认过的 Magisk / KernelSU 模块解进 /data/adb/modules，路径是
+    /// 那个 zip。模块不走 installer 那套流程，由运行时自己做，边做边报
+    /// 进度（2026-12-12）。
+    InstallModule(String),
     /// Write the image the installer holds to `partition` in the slots
     /// `pick` means.
     Flash { partition: &'static str, pick: Pick },
