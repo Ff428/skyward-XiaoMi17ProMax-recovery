@@ -629,8 +629,10 @@ impl DeviceConfig {
                 stock.version
             );
             ensure!(
-                stock.recovery.len() == 64 && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "[stock] recovery: {} is not a SHA-256 in lowercase hex",
+                stock.recovery.is_empty()
+                    || (stock.recovery.len() == 64
+                        && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))),
+                "[stock] recovery: {} is not a SHA-256 in lowercase hex (empty = not aligned yet, the packer prints it)",
                 stock.recovery
             );
         }
