@@ -45,6 +45,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DEVICE = "popsicle"
+# 一个镜像带上的四机型（小米 17 系列）：其余三份 toml 也打进 skyward/devices/，
+# 开机按系统的 ro.product.device 挑。
+UNIFIED = ["popsicle", "pudding", "pandora", "nezha"]
 API = "30"
 TARGET = "aarch64-linux-android"
 
@@ -259,10 +262,16 @@ def augment(py, stock, codename):
 def pack(env, paths, base, config, out_dir, name):
     say("6/8", "打包 recovery 并重算 AVB")
     image = out_dir / f"{name}.img"
+    cfg = tomllib.loads(config.read_text(encoding="utf-8"))["device"]["codename"]
+    also = []
+    for d in UNIFIED:
+        if d != cfg:
+            also += ["--also", str(REPO / "devices" / f"{d}.toml")]
     out = run([str(paths["pack"]), "recovery", "--stock", str(base),
                "--binary", str(paths["skyward"]),
                "--system-init", str(paths["system-init"]),
                "--config", str(config),
+               *also,
                "--font", str(REPO / "resources" / "fonts" / "MiSansVF.ttf"),
                "--mono", str(REPO / "resources" / "fonts" / "KirkMono-Regular.ttf"),
                "--mono-license", str(REPO / "resources" / "fonts" / "KirkMono-OFL.txt"),

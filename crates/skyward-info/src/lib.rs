@@ -291,6 +291,12 @@ impl SystemProps {
     }
 }
 
+/// 这台手机的 codename（系统的 `ro.product.device`）；认不出来就没有。
+/// 一个镜像带多机型时，用它挑 `skyward/devices/<codename>.toml`。
+pub fn product_device() -> Option<String> {
+    SystemProps::current().ok().and_then(|p| p.get("ro.product.device"))
+}
+
 /// The order init reads build.prop files in at boot; later files override
 /// earlier ones.
 const PROP_ORDER: [&str; 8] = ["system", "system_ext", "system_dlkm", "vendor", "vendor_dlkm", "odm_dlkm", "odm", "product"];

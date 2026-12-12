@@ -84,6 +84,10 @@ enum Cmd {
         emoji_flags: PathBuf,
         #[arg(long)]
         emoji_license: PathBuf,
+        /// 其它机型的 device toml：打包时放进 `skyward/devices/<名字>.toml`，
+        /// 运行时按系统的 `ro.product.device` 挑一份（一个镜像带多机型）。
+        #[arg(long = "also", value_name = "TOML")]
+        also: Vec<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -167,7 +171,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, emoji, emoji_flags, emoji_license, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, emoji, emoji_flags, emoji_license, also, out } => {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
@@ -188,6 +192,12 @@ fn main() -> Result<()> {
             }
             rd.add(paths::SYSTEM_INIT, 0o755, read(&system_init)?)?;
             rd.add(paths::CONFIG, 0o644, read(&config)?)?;
+            // 一个镜像带多机型：其它机型的 toml 放到 skyward/devices/<codename>.toml，
+            // 运行时按系统的 ro.product.device 挑。
+            for p in &also {
+                let stem = p.file_stem().and_then(|s| s.to_str()).with_context(|| format!("a name for {}", p.display()))?;
+                rd.add(&format!("skyward/devices/{stem}.toml"), 0o644, read(p)?)?;
+            }
             rd.add(paths::FONT, 0o644, read(&font)?)?;
             rd.add(paths::MONO, 0o644, read(&mono)?)?;
             rd.add(paths::MONO_LICENSE, 0o644, read(&mono_license)?)?;

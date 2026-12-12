@@ -1104,7 +1104,14 @@ fn recovery() -> Result<()> {
         if cleared {
             bcb::clear(&misc)?;
         }
-        let cfg = DeviceConfig::load(Path::new("/").join(ramdisk::CONFIG))?;
+        // 一个镜像装了几台机的配置：系统的 ro.product.device 是哪台，就用哪份；
+        // 没带多机型时退回镜像里那一份。
+        let cfg = {
+            let named = skyward_info::product_device()
+                .map(|code| Path::new("/skyward/devices").join(format!("{code}.toml")))
+                .filter(|p| p.exists());
+            DeviceConfig::load(named.unwrap_or_else(|| Path::new("/").join(ramdisk::CONFIG)))?
+        };
         // Whether the weaver's own slots are used is read here, before any page
         // asks for the data partition to be opened.
         let weaver_first = cfg.data.as_ref().is_some_and(|d| d.weaver_first);
