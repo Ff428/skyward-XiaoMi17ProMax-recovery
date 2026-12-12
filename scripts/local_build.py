@@ -4,7 +4,7 @@
     python scripts/local_build.py                 # 出裸 .img 到 out/（旧包自动归档到 out/archive/）
     python scripts/local_build.py --name work-a    # 改 out/ 里的临时名
     python scripts/local_build.py --deliver       # 出完拷到交付目录（名字固定）
-    python scripts/local_build.py --official      # 官方版（产物名加 -official）
+    python scripts/local_build.py                 # 出的是官方版
     python scripts/local_build.py --skip-build    # 二进制没变，只重打包
     python scripts/local_build.py --zip           # 想压缩包时明说，默认不压
 
@@ -339,7 +339,7 @@ def deliver(image, product, base):
     # 以前只跳过正在写的那个文件，于是出官方版时把品牌版挤进了 archive。
     # 按**完整文件名**比，比按 stem 比更不容易出错（stem 会吃掉后缀，也不认
     # 名字里本来就带 `-official` 的情况）。
-    keep = {f"{base}.img", f"{base}.zip", f"{base}-official.img", f"{base}-official.zip"}
+    keep = {f"{base}.img", f"{base}.zip"}
     for p in sorted(DELIVER.iterdir()):
         if not p.is_file() or p.name in keep:
             continue
@@ -356,11 +356,11 @@ def deliver(image, product, base):
 def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
-    ap.add_argument("--product", default="skyward-V24-XiaoMi17ProMax",
+    ap.add_argument("--product", default="skyward-V25-XiaoMi17ProMax",
                     help="产物名，固定（与 CI 的 NAME 一致）。对外版本只认 V1、V2、V3，"
                          "出新版时把这里的 V1 改成 V2，同时改 .github/workflows/build.yml 的 NAME")
-    ap.add_argument("--official", action="store_true",
-                    help="官方版：产物名加 -official，编译时也要带 SKYWARD_BRAND_* 环境变量")
+    ap.add_argument("--brand", action="store_true",
+                    help="品牌版，不再使用：仓库只出官方版（2026-12-12）。留着只为旧脚本不报错。")
     ap.add_argument("--out-dir", default="out", help="产物目录，默认 out")
     ap.add_argument("--config", default=f"devices/{DEVICE}.toml")
     ap.add_argument("--skip-build", action="store_true", help="不重编，直接用现有二进制")
@@ -369,7 +369,7 @@ def main():
     ap.add_argument("--zip", action="store_true",
                     help="压成 .zip（默认直接交裸 .img）")
     ap.add_argument("--deliver", action="store_true",
-                    help="出包后拷到交付目录（名字固定，官方版带 -official）")
+                    help="出包后拷到交付目录（名字固定）")
     args = ap.parse_args()
 
     config = REPO / args.config
@@ -386,9 +386,9 @@ def main():
     version = project["workspace"]["package"]["version"]
     stock_version = tomllib.loads(config.read_text(encoding="utf-8"))["stock"]["version"]
     name = args.name or args.product
-    # 文件名固定（2026-11-29 用户定的）：`skyward-V21-XiaoMi17ProMax.img`，
-    # 官方版加 -official。版本号只进 tag 与 Release 标题。
-    full = args.product + ("-official" if args.official else "")
+    # 文件名固定：`skyward-V25-XiaoMi17ProMax.img`。只出官方版，不再加
+    # -official 后缀（2026-12-12 用户定的）。版本号只进 tag 与 Release 标题。
+    full = args.product
 
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join([cargo_bin, str(ndk), lz4] + ([dlltool] if dlltool else [])

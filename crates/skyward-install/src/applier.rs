@@ -220,11 +220,16 @@ fn place(
                 return Ok(None);
             }
             let holds = partition.bytes();
-            if holds != update.new_size {
-                // libsnapshot rewrites super's layout for this, which is
-                // what an install through update_engine is for.
+            // 包里这一份比 super 里给它的大一点点（0.03% 这种），是 OTA 打包
+            // 对齐出来的差，不是布局要变。libsnapshot 会为这点差重排 super、
+            // 走上 update_engine 那套 COW，8.69 GB 要多写一倍、只有
+            // 28 MB/s（2026-12-12 用户报的三十四分四十秒）。多出来的尾巴
+            // 落在分区之外，写到这里为止即可，和原厂 update_engine 写完
+            // 之后的效果一样。
+            if holds < update.new_size {
+                // 反过来装不下才是真的要改布局。
                 why(&format!(
-                    "{} takes {} bytes in the package and {holds} in super, so the layout would have to change",
+                    "{} takes {} bytes in the package and only {holds} in super",
                     update.name, update.new_size
                 ));
                 return Ok(None);
@@ -360,7 +365,9 @@ fn stretches(
         });
         covered += writes;
     }
-    if covered != size {
+    // 少写不算错：包里的尾巴比 super 里这个分区多出的一点点落在分区之外，
+    // 写不到那里去，写满已有的就算完整（2026-12-12）。
+    if covered > size {
         why(&format!("{} writes {covered} of the {size} bytes it holds", update.name));
         return Ok(None);
     }

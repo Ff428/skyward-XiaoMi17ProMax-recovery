@@ -1552,7 +1552,10 @@ impl App {
                     return Vec::new();
                 }
                 let path = std::path::Path::new(&self.state.files.path).join(&e.name).to_string_lossy().into_owned();
-                return vec![Effect::ModuleInstall(path)];
+                // 和文件管理器里点 zip 走同一条路：先到确认页，滑过才动手。
+                // 以前这里直接发 ModuleInstall，页面上一句「已安装」，
+                // 既没确认也没有进度（2026-12-12 用户报的）。
+                return vec![Effect::InstallPath(path)];
             }
             // 模块的开关交给 runtime 去做：写或删那个 disable 文件，再读一遍。
             Action::ModuleToggle(k) => {

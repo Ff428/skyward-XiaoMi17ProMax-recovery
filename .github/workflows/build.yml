@@ -28,7 +28,7 @@ env:
   DEVICE: popsicle
   # 产物名固定（用户 2026-11-29 定的）：对外只认 V1、V2 这样迭代，文件名跟着走。
   # 出新版时这里与 scripts/local_build.py 的 --product 一起改成 V2。
-  NAME: skyward-V24-XiaoMi17ProMax
+  NAME: skyward-V25-XiaoMi17ProMax
 
 jobs:
   tools:
@@ -83,14 +83,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 默认常量就是品牌版（`pages.rs` 里 HOME_TITLE 等的 fallback），不用换环境变量。
-          - brand: brand
-            suffix: ""
-            title: ""
-            author: ""
-            wordmark: ""
+          # 只出官方版。品牌版（首页写「卑鄙坑Baby」那一版）不再构建、不再发布，
+          # 仓库里只留官方这一条线（2026-12-12 用户定的）。
+          # 品牌常量仍是编译期的 `option_env!`，这里给的就是官方那三串。
           - brand: official
-            suffix: "-official"
+            suffix: ""
             title: Skyward
             author: © 2026 Skyward
             wordmark: Skyward
@@ -106,7 +103,6 @@ jobs:
       # 官方版要带品牌常量重新编一次 skyward：`option_env!` 只在编译期看环境变量，
       # 光改打包参数没有用（`pages.rs` 的常量在库里）。
       - name: Rebuild the recovery service with the official wordmark
-        if: matrix.suffix != ''
         env:
           SKYWARD_BRAND_TITLE: ${{ matrix.title }}
           SKYWARD_BRAND_AUTHOR: ${{ matrix.author }}
@@ -183,9 +179,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag'
         with:
-          # 名字直接用产物名 —— 页面上看到的就是
-          # `skyward-V21-XiaoMi17ProMax`（官方版带 `-official`），
-          # 不是内部代号 `image-brand` 那种（2026-11-24 用户问过为什么叫这个）。
+          # 名字直接用产物名 —— 页面上看到的就是 `skyward-V25-XiaoMi17ProMax`，
+          # 不是内部代号那种。
           name: ${{ steps.pack.outputs.name }}
           path: dist/*
           if-no-files-found: error
@@ -220,11 +215,11 @@ jobs:
       - name: Sum the two images
         working-directory: images
         run: |
-          # 发行版只放两个裸镜像。以前还各压了一份 zip，页面上于是出现四个
-          # 「镜像」—— 那两个 zip 里装的就是同样的 img，只是多一层包装
-          # （2026-11-24 用户问「不应该是两个吗」）。要刷 zip 的话自己压：
+          # 发行版只放一个裸镜像。品牌版已不再构建（2026-12-12），
+          # zip 也不要 —— 里面装的就是同一个 img，只是多一层包装。
+          # 要刷 zip 的话自己压：
           #   zip -9 -j skyward-….zip skyward-….img
-          sha256sum -- "$NAME.img" "$NAME-official.img" > "SHA256SUMS"
+          sha256sum -- "$NAME.img" > "SHA256SUMS"
           cat SHA256SUMS
       - name: Publish
         env:
@@ -237,26 +232,25 @@ jobs:
             # 的 brief()）。所以每版的要点先写进 docs/whats-new.md，别只写表格。
             cat docs/whats-new.md
             echo
-            echo "小米 17 Pro Max（\`popsicle\`，交付代号 \`4.0.8.0\`，底座 \`OS4.0.6.0.XPBCNXM\`）。同一棵树、同一份源码，两版只差品牌字。"
+            echo "小米 17 Pro Max（\`popsicle\`，底座 \`OS4.0.10.0.XPBCNXM\`）。"
             echo
             echo "| 文件 | 是什么 |"
             echo "|---|---|"
-            echo "| \`$NAME.img\` | 品牌版，首页与关于页写「卑鄙坑Baby」 |"
-            echo "| \`$NAME-official.img\` | 官方版，首页与关于页写 Skyward |"
+            echo "| \`$NAME.img\` | 官方版，首页与关于页写 Skyward |"
             echo
             echo "校验：\`sha256sum -c SHA256SUMS\`。刷入、校验、从源码重建见 README。"
             echo
-            echo "文件名里的 \`4.0.8.0\` 是交付代号，底座是 \`OS4.0.6.0.XPBCNXM\`（见 docs/CHANGELOG.md）。"
+            echo "底座是 \`OS4.0.10.0.XPBCNXM\`（见 docs/CHANGELOG.md）。"
           } > notes.md
           # 幂等：tag 移动、或同一 tag 重跑一次时，不要因为「release 已存在」就炸。
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --clobber               "images/$NAME.img" "images/$NAME-official.img" "images/SHA256SUMS" "images/$GITHUB_REF_NAME-release-notes.md"
+            gh release upload "$GITHUB_REF_NAME" --clobber               "images/$NAME.img" "images/SHA256SUMS" "images/$GITHUB_REF_NAME-release-notes.md"
           else
-            gh release create "$GITHUB_REF_NAME"               --title "$GITHUB_REF_NAME-小米 17 Pro Max（冰棒，OS4.0.8.0）"               --notes-file notes.md               "images/$NAME.img" "images/$NAME-official.img" "images/SHA256SUMS" "images/$GITHUB_REF_NAME-release-notes.md"
+            gh release create "$GITHUB_REF_NAME"               --title "$GITHUB_REF_NAME-小米 17 Pro Max（冰棒，OS4.0.10.0）"               --notes-file notes.md               "images/$NAME.img" "images/SHA256SUMS" "images/$GITHUB_REF_NAME-release-notes.md"
           fi
           # 清单里没有的资产删掉：`upload --clobber` 只覆盖同名，上一次留下的
           # zip 之类会一直挂在那儿（2026-11-24 页面上于是有四个「镜像」）。
-          keep="$NAME.img $NAME-official.img SHA256SUMS $GITHUB_REF_NAME-release-notes.md"
+          keep="$NAME.img SHA256SUMS $GITHUB_REF_NAME-release-notes.md"
           gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | while read -r a; do
             case " $keep " in
               *" $a "*) ;;
@@ -267,7 +261,7 @@ jobs:
           # 只走 `upload --clobber` 的话只会换文件，标题与说明仍是上一次的
           # （2026-11-24 改了标题却没生效，就是这么来的）；`draft=True` 那次
           # 也是在这一步被强制拉回公开。
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest             --title "$GITHUB_REF_NAME-小米 17 Pro Max（冰棒，OS4.0.8.0）"             --notes-file notes.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest             --title "$GITHUB_REF_NAME-小米 17 Pro Max（冰棒，OS4.0.10.0）"             --notes-file notes.md
 
   # 列表里只留这一次运行：本 workflow 更早的那些（被新推送取消的、重推标签留下的）
   # 跑完后自己删掉。不然 Actions 页面上是一串同名的记录，全是同一句提交说明。

@@ -851,8 +851,6 @@ pub enum Effect {
     CancelRoot { magisk: bool },
     /// 问一下 GitHub 上 KernelSU 与 Magisk 的最新版本号。
     ReadRootLatest,
-    /// Install, or install over, the module the zip at this path carries.
-    ModuleInstall(String),
     /// Read the apps installed in the data partition.
     ReadDataApps,
     /// 读系统分区里的预装应用（只读页用）。
