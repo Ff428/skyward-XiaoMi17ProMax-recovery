@@ -2171,6 +2171,14 @@ impl App {
             let soft = theme.pal.danger_soft;
             theme.pal.danger_soft = crate::color::Rgba { r: soft.r, g: soft.g, b: soft.b, a: (f32::from(soft.a) * fg).round() as u8 };
         }
+        // 用户要的（2026-12-12）：「页面背景」调的是那些行/卡片的半透明底色
+        // （pal.card），不是整页那层。放在最后 —— 壁纸那一段会用 recolour 把
+        // card 重算一遍，得在那之后再盖回去；透明度保持那一段算好的（随前景）。
+        if let Some((r, g, b)) = self.state.background {
+            let (ca, ha) = (theme.pal.card.a, theme.hero.card.a);
+            theme.pal.card = crate::color::Rgba::rgb(r, g, b).with_alpha(ca);
+            theme.hero.card = crate::color::Rgba::rgb(r, g, b).with_alpha(ha);
+        }
         theme
     }
 

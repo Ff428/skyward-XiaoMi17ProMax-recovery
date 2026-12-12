@@ -6,7 +6,7 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的 recovery 分区） |
-| 镜像 | `skyward-V30-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
+| 镜像 | `skyward-V31-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
 | 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
@@ -80,12 +80,10 @@ fastboot reboot recovery
 Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-a61aa7b1cdb5057efe50a5e64e513a14cf70f2c1cd4f57c5a165dd2ab1962c43  skyward-V30-XiaoMi17ProMax.img
+c23ae96a8bbdec7bf70f4b38796ebe740063142137917725f38f8147c9ff412a  skyward-V31-XiaoMi17ProMax.img
 ```
 
-上面这份是 **CI**（GitHub Actions run 48957485477）出的，见 Release
-[V30](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V30)。
-本机另出的一份（`d58c6673…`）已双槽刷入、点验 —— 工具链差异会与 CI 字节不同、功能一致。
+上面这份是 **本机**出的（V31 的 CI 还没跑；跑完换成 CI 的摘要）。已双槽刷入、点验。
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -97,7 +95,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V30-XiaoMi17ProMax.zip skyward-V30-XiaoMi17ProMax.img
+zip -9 -j skyward-V31-XiaoMi17ProMax.zip skyward-V31-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -110,7 +108,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V30-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
+- 产物：`out/skyward-V31-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 `-official`
