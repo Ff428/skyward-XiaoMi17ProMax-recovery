@@ -27,11 +27,32 @@ pub fn gadget_state(controllers: &std::path::Path, controller: Option<&str>) -> 
 
 /// What the port offers while nothing else has it.
 pub fn resting() -> &'static str {
-    if MTP.load(Ordering::Relaxed) {
-        "mtp,adb"
-    } else {
-        "adb"
+    match (ADB.load(Ordering::Relaxed), MTP.load(Ordering::Relaxed)) {
+        (true, true) => "mtp,adb",
+        (true, false) => "adb",
+        (false, true) => "mtp",
+        (false, false) => "none",
     }
+}
+
+/// adb 是否打开：关掉后端口只留文件传输（2026-12-12）。
+static ADB: AtomicBool = AtomicBool::new(true);
+/// adb 开关存在这里，重启后照旧。
+const KEPT: &str = "/metadata/skyward/adb";
+
+/// 上次存下的 adb 开关（没有就当开着）。
+pub fn kept_adb() -> bool {
+    std::fs::read_to_string(KEPT).map(|s| s.trim() != "0").unwrap_or(true)
+}
+
+/// 打开或关掉 adb，并存下来，重启后照旧。
+pub fn set_adb(on: bool) -> Result<()> {
+    ADB.store(on, Ordering::Relaxed);
+    if let Some(dir) = std::path::Path::new(KEPT).parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+    }
+    std::fs::write(KEPT, if on { "1\n" } else { "0\n" }).with_context(|| format!("write {KEPT}"))?;
+    Ok(())
 }
 
 /// Whether MTP goes beside adb while the port rests: from when its function
