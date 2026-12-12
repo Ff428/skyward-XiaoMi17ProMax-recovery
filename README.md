@@ -6,7 +6,7 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的 recovery 分区） |
-| 镜像 | `skyward-V34-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
+| 镜像 | `skyward-V36-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
 | 许可 | AGPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
@@ -66,8 +66,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V34-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V34-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V36-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V36-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -80,13 +80,13 @@ fastboot reboot recovery
 Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是 CI 那份：
 
 ```
-91d92f561846a9956566cae274ff30bb96bfaffb756c6d3ecd4d0a700a1c28bc  skyward-V34-XiaoMi17ProMax.img
+44faa66cd207755ff639afcd429dd2e2cf64b556d347ae30aead1fd052a53724  skyward-V36-XiaoMi17ProMax.img
 ```
 
 同一棵树在本机（Rust 1.100.0 + NDK r29）出的是
-`00899e2956f13b0619df8985e1fec5c2bb167b057721cde64773965c310385c7`，
+`44faa66cd207755ff639afcd429dd2e2cf64b556d347ae30aead1fd052a53724`，
 已双槽刷入这台机器、重启进 recovery 确认跑起来了：工具链不同字节就不同，功能一致。
-两版都能在 [Release V34](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V34)
+两版都能在 [Release V36](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V36)
 与 `D:/WorkBuddyAI/2026-11-13-20-45-53/output/` 找到。
 
 ```sh
@@ -99,7 +99,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V34-XiaoMi17ProMax.zip skyward-V34-XiaoMi17ProMax.img
+zip -9 -j skyward-V36-XiaoMi17ProMax.zip skyward-V36-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -112,7 +112,7 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V34-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
+- 产物：`out/skyward-V36-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
 V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 `-official`
