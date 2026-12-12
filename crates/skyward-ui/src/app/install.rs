@@ -389,6 +389,13 @@ impl App {
         }
         if self.screen() == Screen::Installing {
             self.refresh();
+        } else if matches!(
+            self.state.install,
+            Install::ConfirmingModule { .. } | Install::Moduleing { .. }
+        ) {
+            // 模块等确认、或正在解开：页面必须在安装页上，否则滑条与进度
+            // 都画在用户看不见的那一页（2026-12-12，第三次修这里了）。
+            self.open(Screen::Installing);
         }
     }
 

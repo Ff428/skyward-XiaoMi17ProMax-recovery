@@ -1421,19 +1421,19 @@ pub fn terminal_panel(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, lines: &[Str
     }
     // 空着也要有一块地方：安装刚开始时那几行还没到。
     let height = pad * 2.0 + pitch * rows.len().max(1) as f32 + m.dp(4.0);
-    // 深色底：浅色主题下是近黑的深灰，深色主题下比卡片再深一层。
-    let ground = if t.dark { Rgba::rgb(0, 0, 0) } else { Rgba::rgb(24, 26, 30) };
+    // 底色与字色都跟着主题走（2026-12-12 用户提的）：浅色主题下一块浅灰底、
+    // 深色字，和上面那张卡片是一个调子；深色主题下比卡片再深一层。
+    // 以前写死一块近黑，浅色主题里像贴了张别人的图。
+    let (ground, ink) = match t.dark {
+        true => (Rgba::rgb(14, 15, 18), Rgba::rgb(198, 202, 208)),
+        false => (Rgba::rgb(238, 240, 243), Rgba::rgb(46, 49, 54)),
+    };
+    let prompt = t.pal.accent;
     c.fill_round_rect(x, y, w, height, m.dp(14.0), ground);
-    let ink = Rgba::rgb(212, 214, 218);
-    let prompt = Rgba::rgb(120, 200, 140);
     let mut top = y + pad;
     for (k, row) in rows.iter().enumerate() {
         // 最上面那行是「已写入多少」，用强调色分出来。
-        let (color, indent) = if k == 0 && pace.is_some() {
-            (Rgba::rgb(150, 180, 230), 0.0)
-        } else {
-            (ink, m.dp(11.0))
-        };
+        let (color, indent) = if k == 0 && pace.is_some() { (t.pal.accent, 0.0) } else { (ink, m.dp(11.0)) };
         if k != 0 || pace.is_none() {
             c.text_top(&f.value, "›", x + pad, top, px, prompt, None);
         }

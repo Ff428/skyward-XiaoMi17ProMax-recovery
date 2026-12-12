@@ -9,9 +9,9 @@ impl App {
         match action {
             Action::Open(s) => {
                 // 文件管理进去默认落在 sdcard，不再是根目录（2026-12-12
-                // 用户定的）。路径还空着（也就是从没进过）才换；已经在别的
-                // 目录里退回这一页的，不该被弹回 sdcard。
-                let into_sdcard = s == Screen::Files && self.state.files.path.is_empty();
+                // 用户定的）。只在从别处第一次推开这一页时换：借 Screen::Files
+                // 的栈，退回它自己的上一页不再触发（见下面 arrive_at）。
+                let into_sdcard = s == Screen::Files && !matches!(self.screen(), Screen::Files | Screen::Search);
                 if into_sdcard {
                     self.state.files = Folder::new(super::SDCARD);
                 }
@@ -2270,8 +2270,16 @@ impl App {
                 let (entry, _) = self.state.restore.as_ref().expect("the restore page shows a backup");
                 fx.push(Effect::DeleteBackup { place: entry.place, name: entry.name.clone() });
             }
+            // 切换槽位之后直接重启到那个槽位：切了不重启等于没切，
+            // 用户还得自己再点一次重启页（2026-12-12 用户提的）。
             Confirm::Slot => match (&self.state.boot_slots, self.state.next_slot) {
-                (Some(Ok(slots)), Some(pick)) if pick != slots.active => fx.push(Effect::SetSlot(pick)),
+                (Some(Ok(slots)), Some(pick)) if pick != slots.active => {
+                    fx.push(Effect::SetSlot(pick));
+                    // 切完直接重启回系统：切了不重启等于没切，用户还得再点
+                    // 一次重启（2026-12-12 用户提的）。插槽已经设好，重启
+                    // 就落在新槽位上。
+                    fx.push(Effect::Reboot(Target::System));
+                }
                 (Some(Ok(slots)), _) => {
                     let slot = slots.active.letter();
                     let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
