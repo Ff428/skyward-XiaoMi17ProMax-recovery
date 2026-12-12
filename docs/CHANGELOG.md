@@ -1,3 +1,97 @@
+# V25 · 底座上到 4.0.10.0，只出官方版（2026-12-12）
+
+## 一、底座换成 OS4.0.10.0.XPBCNXM
+
+以前出包拿官方全量包里的 recovery 分区当底。4.0.10.0 这一版小米的下载服务器上
+还没有全量包（站上最新只到 4.0.8.0），所以这次直接从手机自己的
+`/dev/block/by-name/recovery` 上取：
+
+| 项 | 值 |
+|---|---|
+| 大小 | 104857600 B（100 MiB，与 super 里给 recovery 的一样） |
+| 头 / 尾 | `ANDROID!`（boot v4）/ `AVBf`（AVB 页脚完整） |
+| SHA-256 | `c02015cb9e45e0b17de3c70ff7c5040c8d6d3769845bc2ca3643fe5bb0583560` |
+| 版本 | ramdisk 的 `ro.build.version.incremental` = `OS4.0.10.0.XPBCN` |
+| Android | 16（SDK 36） |
+
+`devices/popsicle.toml` 的 `[stock]` 三行同步：版本、包地址、以及这个 SHA-256
+—— 摘要对不上就当场报错，不会拿错底座去打包。README、AGENTS 里的底座与交付
+代号一并改掉。
+
+**注意**：新底座的 `system/lib64` 比上一版多了 69 个库（boot、fastboot、health
+等原厂这次补进去了），但 `sbin/` 那套解密链（qseecomd、keymint、gatekeeper、
+weaver、secure_element、se_omapi）仍然没有，`recovery-hal.zip` 还是照旧补。
+这一层能不能和新的 vendor 对上，得刷上真机试出来。
+
+## 二、模块管理页也走确认页了
+
+V24 把「在文件管理器里点 zip」改成了先确认再装，但**模块管理页的「当模块安装」
+没改** —— 它走的是 `Effect::ModuleInstall`，直接同步装掉，页面一句「已安装」，
+既没有确认也没有进度。
+
+现在这一条也改用 `Effect::InstallPath`：进的还是那个确认页（模块名 + 版本 +
+「滑动以安装模块」），滑过之后是 `Moduleing` 的进度条。`Effect::ModuleInstall`
+整个去掉了，少一条没人走的路。
+
+## 三、applier 不再因为 0.03% 的尺寸差把包推给 update_engine
+
+用户报安装系统特别慢，日志里是：
+
+```
+install: the payload is left to update_engine:
+         odm takes 3892895744 bytes in the package and 3891744768 in super,
+         so the layout would have to change
+...
+install: 8.69 GB of payload written in 313 s (28.4 MB/s), 8 cores
+```
+
+**多线程 applier 没坏，是它根本没跑。** `place()` 里原来的判定是
+`holds != update.new_size` —— 只要包里的分区和 super 里给它的差一个字节，就放弃。
+这次差 **1.1 MB（0.03%）**，是 OTA 打包对齐出来的，不是布局要变。
+
+交给 update_engine 之后慢在哪，日志也写了（`update_engine.log`）：
+
+```
+Userspace snapshots disabled: recovery
+Compression disabled: recovery
+Using legacy Virtual A/B (dm-snapshot)
+Remaining free space for COW: 2001661952 bytes
+```
+
+recovery 里 userspace snapshot 和压缩都被禁用，只能走 **legacy dm-snapshot**：
+每一步先把原分区拷进 COW 再写回去，8.69 GB 实际写了两倍以上。28.4 MB/s 就是
+这套机制的上限，换谁跑都一样。
+
+改法：
+
+| 位置 | 原来 | 现在 |
+|---|---|---|
+| `place()` | `holds != update.new_size` 就放弃 | `holds < update.new_size` 才放弃（真的装不下） |
+| `stretches()` | `covered != size` 就放弃 | `covered > size` 才放弃 |
+
+多出来的尾巴落在分区之外，写不到那里去，和原厂 update_engine 写完之后的效果一样。
+写满已有的就算完整。
+
+## 四、只出官方版
+
+品牌版（首页写「卑鄙坑Baby」那一版）不再构建、不再发布：
+
+- workflow 的 matrix 从两项减到一项，只留官方那三条品牌常量
+- 「用官方品牌重编一次」那一步改成无条件执行（原来是 `if: matrix.suffix != ''`，
+  matrix 只剩一项之后那个条件永远假，品牌串会退回默认值）
+- Release 只发一个 `skyward-V25-XiaoMi17ProMax.img`，不再有 `-official`
+- `SHA256SUMS`、清理清单、`local_build.py` 的产物名都跟着改
+- `local_build.py` 的 `--official` 换成空转的 `--brand`，旧脚本调用不报错
+
+## 五、版本号
+
+`Cargo.toml` 的 `[workspace.package] version`、`scripts/local_build.py` 的
+`--product`、workflow 的 `NAME` 三处同步到 `25.0.0` / `skyward-V25-…`，
+`cargo update --offline --workspace` 把 `Cargo.lock` 的 24 个成员一起拉上去，
+没有 24.0.0 残留。
+
+---
+
 # V24 · 模块先确认再装，装的过程有进度（2026-12-12）
 
 V23 刷上后用户报：在文件管理器里点一下 LSPosed 的模块 zip，**直接就刷进去了**，
