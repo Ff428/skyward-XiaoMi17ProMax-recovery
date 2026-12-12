@@ -28,7 +28,11 @@ pub const SORT_ROW_DP: f32 = 44.0;
 /// the pills, and the first folder showed half behind them).
 // 排序进了面板，路径条底下不再留那一行（44 dp 的空当）：列表紧跟着上来
 // （2026-11-24 用户说「内部存储」和第一个文件夹之间太空）。
-pub const LIST_TOP_DP: f32 = STRIP_TOP_DP + STRIP_DP + 4.0;
+/// 路径条上面那一排「新建文件夹 / 新建文件」（2026-12-12 用户要求挪到四枚圆钮上面）。
+pub const MAKE_ROW_DP: f32 = 46.0;
+/// 那一排里胶囊的高度。
+const MAKE_PILL_DP: f32 = 30.0;
+pub const LIST_TOP_DP: f32 = STRIP_TOP_DP + MAKE_ROW_DP + STRIP_DP + 4.0;
 /// The three labels of the sort row, as the tests give them.
 #[cfg(test)]
 const ORDER: [&str; 3] = ["名称", "升序 ↑", "文件夹置顶"];
@@ -488,7 +492,7 @@ fn arrow(c: &mut Canvas, t: &Theme, x: f32, cy: f32, color: Rgba) {
 /// its folder. A path longer than the strip shows its end, as the stock
 /// strip does scrolled to it.
 pub fn strip(t: &Theme, f: &Fonts, top: &str, folder: &str, order: Option<[&str; 3]>) -> Pinned {
-    strip_with(t, f, top, folder, order, None, &[], &[])
+    strip_with(t, f, top, folder, order, None, &[], &[], &[])
 }
 
 /// The same strip, with one more control at the end of the sort row: the file
@@ -506,13 +510,18 @@ pub fn strip_with(
     // 顶栏那四枚圆钮：排序、多选、U 盘、搜索，排在路径条右端
     // （2026-11-24 用户要它们从标题旁下来、靠右）。
     chips: &[(crate::icons::Icon, Action, bool)],
+    // 路径条上面那一排：新建文件夹、新建文件，右端对齐，底色与四枚圆钮一样
+    // （2026-12-12 用户要求从底部挪上来）。
+    make: &[(&str, Action)],
 ) -> Pinned {
     let m = &t.m;
     let p = palette(t);
     // Tall enough for the sort row drawn under the pills.
     let extra = if order.is_some() { SORT_ROW_DP } else { 0.0 };
-    let mut c = Canvas::new(m.w, m.dp(STRIP_DP + extra).round() as u32);
+    let mut c = Canvas::new(m.w, m.dp(MAKE_ROW_DP + STRIP_DP + extra).round() as u32);
     c.clear(p.page);
+    // 下面那条路径照旧从条子顶格画；上面那 46 dp 留给新建那一排。
+    let dy = m.dp(MAKE_ROW_DP);
     let below = Path::new(folder).components().filter_map(|part| match part {
         Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
         _ => None,
@@ -520,7 +529,7 @@ pub fn strip_with(
     let names: Vec<String> = std::iter::once(top.to_string()).chain(below).collect();
     let px = m.dp(PILL_TEXT_DP);
     let step = m.dp(ARROW_GAP_DP) * 2.0 + m.dp(ARROW_DP);
-    let (x_top, h) = (m.dp(PILL_TOP_DP), m.dp(PILL_DP));
+    let (x_top, h) = (dy + m.dp(PILL_TOP_DP), m.dp(PILL_DP));
 
     // 四枚圆钮占住路径条右端，路径在它们左边收尾。
     let gap = m.dp(6.0);
@@ -608,6 +617,20 @@ pub fn strip_with(
         }
     }
 
+    // 四枚圆钮上面那一排：新建文件夹 / 新建文件，右端对齐，底色与圆钮一致
+    // （2026-12-12 用户要求从底部挪上来、别铺整条实色）。
+    if !make.is_empty() {
+        let pill_h = m.dp(MAKE_PILL_DP);
+        let y_make = m.dp(8.0);
+        let mut right = m.w as f32 - m.dp(SIDE_DP);
+        for (label, action) in make.iter().rev() {
+            let w = c.text_width(&f.value, label, px) + m.dp(PILL_PAD_DP) * 2.0;
+            let left = right - w;
+            widgets::pill_sized(&mut c, f, left, y_make, pill_h, px, m.dp(PILL_PAD_DP), label, p.pill, p.pill_text);
+            hits.push(Hit { rect: Rect::new(left, y_make, w, pill_h), action: *action });
+            right = left - m.dp(6.0);
+        }
+    }
     // 四枚圆钮，靠右排：从右边缘往左摆。
     if !chips.is_empty() {
         let cy = x_top + h / 2.0;
@@ -626,7 +649,7 @@ pub fn strip_with(
     let Some(order) = order else {
         return Pinned { canvas: c, top: m.dp(STRIP_TOP_DP), hits };
     };
-    let row_top = m.dp(PILL_TOP_DP) + m.dp(PILL_DP) + m.dp(7.0);
+    let row_top = dy + m.dp(PILL_TOP_DP) + m.dp(PILL_DP) + m.dp(7.0);
     let row_h = m.dp(PILL_DP);
     let px = m.dp(PILL_TEXT_DP);
     let widths: Vec<f32> = order.iter().map(|label| c.text_width(&f.value, label, px) + m.dp(PILL_PAD_DP) * 2.0).collect();
@@ -657,6 +680,26 @@ pub fn strip_with(
     }
     Pinned { canvas: c, top: m.dp(STRIP_TOP_DP), hits }
 }
+/// 多选时底下那一条「全选 / 复制 / 移动 / 删除」：位置照旧在屏幕底部，底色
+/// 换成四枚圆钮那一档，不再铺成一条整宽的实色带（2026-12-12 用户要求）。
+pub fn choose_bar(t: &Theme, f: &Fonts, labels: &[(&str, Action, bool)]) -> (Canvas, Vec<Rect>) {
+    let m = &t.m;
+    let p = palette(t);
+    let pad = m.dp(12.0);
+    let (h, gap) = (m.dp(widgets::PILL_DP), m.dp(widgets::PILL_GAP_DP));
+    let mut c = Canvas::new(m.w, (pad * 2.0 + h + m.dp(26.0)).ceil() as u32);
+    c.clear(Rgba::rgb(0, 0, 0).with_alpha(0));
+    let mut rects = Vec::new();
+    let mut x = m.margin;
+    for (label, _, danger) in labels {
+        let ink = if *danger { t.pal.danger } else { p.pill_text };
+        let w = widgets::pill_sized(&mut c, f, x, pad, h, m.dp(widgets::PILL_TEXT_DP), m.dp(widgets::PILL_PAD_DP), label, p.pill, ink);
+        rects.push(Rect::new(x, pad, w, h));
+        x += w + gap;
+    }
+    (c, rects)
+}
+
 /// What the page says in place of the list, centred below the path, with
 /// the reason under it when there is one.
 pub fn note(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str, why: Option<&str>) {

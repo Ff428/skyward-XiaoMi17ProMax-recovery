@@ -45,9 +45,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DEVICE = "popsicle"
-# 一个镜像带上的四机型（小米 17 系列）：其余三份 toml 也打进 skyward/devices/，
-# 开机按系统的 ro.product.device 挑。
-UNIFIED = ["popsicle", "pudding", "pandora", "nezha"]
+# 本仓库只出小米 17 Pro Max 一个机型：镜像里只带 popsicle.toml。四机型合一的
+# 那一份在 Ff428/skyward-xiaomi17-series 里构建（2026-12-12 用户定）。
+UNIFIED = ["popsicle"]
 API = "30"
 TARGET = "aarch64-linux-android"
 

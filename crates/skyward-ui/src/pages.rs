@@ -7324,6 +7324,7 @@ pub fn files_otg(cx: &Ctx) -> Frame {
         None,
         &[(l.pick(["内部存储", "內部儲存空間", "Internal storage"]), Action::Open(Screen::Files))],
         &[],
+        &[],
     );
     Frame { dock, ..frame }
 }
@@ -7351,27 +7352,22 @@ pub fn files(cx: &Ctx) -> Frame {
     }));
     // Choosing several entries: the bar at the foot carries what can be done
     // with them, and the page's own button starts and stops the choosing.
+    // 多选时底下那一条：位置照旧，底色换成四枚圆钮那一档（2026-12-12）。
     let choosing = s.choosing.then(|| {
         let all = l.pick(["全选", "全選", "All"]);
-        let none = l.pick(["全不选", "全不選", "None"]);
         let copy = l.pick(["复制", "複製", "Copy"]);
         let cut = l.pick(["移动", "移動", "Move"]);
         let delete = l.pick(["删除", "刪除", "Delete"]);
-        let (canvas, rects) = widgets::dock_bar_danger(t, f, files::page(t), &[all, copy, cut, delete], Some(3));
-        let _ = none;
-        Dock { canvas, hits: hits(&rects, &[Action::ChooseAll, Action::PasteChosen(FileOp::Copy), Action::PasteChosen(FileOp::Move), Action::AskDeleteChosen]) }
+        let labels = [(all, Action::ChooseAll, false), (copy, Action::PasteChosen(FileOp::Copy), false), (cut, Action::PasteChosen(FileOp::Move), false), (delete, Action::AskDeleteChosen, true)];
+        let (canvas, rects) = files::choose_bar(t, f, &labels);
+        let acts: Vec<Action> = labels.iter().map(|(_, action, _)| *action).collect();
+        Dock { canvas, hits: hits(&rects, &acts) }
     });
     // 排序收进面板：面板是这一页上的整页（底部的 dock 在真机上命中不上，
     // 改成整页之后每一行都由页面自己的命中框回答，2026-11-24）。
-    // 下面那条常驻的「新建文件夹 / 新建文件」只在什么都没挑着的时候出来
-    // （2026-12-12）。
-    let making = (s.clip.is_none() && !s.picking && !s.choosing).then(|| {
-        let folder = l.pick(["新建文件夹", "新增資料夾", "New folder"]);
-        let file = l.pick(["新建文件", "新增檔案", "New file"]);
-        let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[folder, file]);
-        Dock { canvas, hits: hits(&rects, &[Action::NewFolder, Action::NewTextFile]) }
-    });
-    let dock = choosing.or(dock).or(making);
+    // 「新建文件夹 / 新建文件」不再挂底：它们排在路径条上面那一排，与四枚
+    // 圆钮同一底色（2026-12-12 用户要求）。
+    let dock = choosing.or(dock);
     // 右上角那个终端圆钮去掉：顶栏那四枚里有一枚放大镜，终端留在这里并不比
     // 它常用，而顶栏原来空着（2026-11-24）。
     let button = None;
@@ -7391,6 +7387,14 @@ pub fn files(cx: &Ctx) -> Frame {
         (Icon::UsbDrive, Action::FilesOtg, false),
         (Icon::Search, Action::SearchFiles, false),
     ];
+    // 路径条上面那一排：新建文件夹、新建文件（多选、挑目录时让位）。
+    let make: Vec<(&str, Action)> = match s.clip.is_none() && !s.picking && !s.choosing {
+        true => vec![
+            (l.pick(["新建文件夹", "新增資料夾", "New folder"]), Action::NewFolder),
+            (l.pick(["新建文件", "新增檔案", "New file"]), Action::NewTextFile),
+        ],
+        false => Vec::new(),
+    };
     let frame = listing(
         cx,
         &s.files,
@@ -7403,6 +7407,7 @@ pub fn files(cx: &Ctx) -> Frame {
         None,
         &places,
         &chips,
+        &make,
     );
     Frame { dock, button, ..frame }
 }
@@ -7480,7 +7485,7 @@ pub fn choose(cx: &Ctx, place: Place) -> Frame {
     let empty = l.pick(["暂无可安装的文件", "沒有可安裝的檔案", "Nothing here to install"]);
     // The page that chooses a file has no order of its own: it shows the same
     // three controls, which turn the order of the file manager it came from.
-    listing(cx, s.folder(Screen::Choose(place)), place_name(l, place), absent, empty, Action::ChooseEntry, l.pick(["选择文件", "選擇檔案", "Choose a file"]), None, None, &[], &[])
+    listing(cx, s.folder(Screen::Choose(place)), place_name(l, place), absent, empty, Action::ChooseEntry, l.pick(["选择文件", "選擇檔案", "Choose a file"]), None, None, &[], &[], &[])
 }
 
 /// A folder laid out as the stock file manager lays one out: the path as
@@ -7502,6 +7507,8 @@ fn listing(
     places_other: &[(&str, Action)],
     // 顶栏那四枚圆钮（排序、多选、U 盘、搜索）：画在路径条右端，返回它们的命中框。
     chips: &[(Icon, Action, bool)],
+    // 路径条上面那一排：新建文件夹、新建文件。
+    make: &[(&str, Action)],
 ) -> Frame {
     let (t, f) = (cx.t, cx.f);
     let bg = files::page(t);
@@ -7521,7 +7528,7 @@ fn listing(
         }
         (None, Ok(entries)) => Some(files::rows(t, f, entries, action)),
     };
-    let pinned = Some(files::strip_with(t, f, top, &folder.path, order, extra, places_other, chips));
+    let pinned = Some(files::strip_with(t, f, top, &folder.path, order, extra, places_other, chips, make));
     Frame { bg, rows, pinned, ..Frame::new(t, c, Vec::new(), title, t.m.dp(files::LIST_TOP_DP)) }
 }
 
