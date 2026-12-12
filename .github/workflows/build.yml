@@ -111,7 +111,7 @@ jobs:
           touch crates/skyward-ui/src/pages.rs
           cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
           cp target/aarch64-linux-android/release/skyward tools/skyward
-      # 底座跟着仓库走：4.0.10.0 的 recovery 分区在 stock/recovery.img 里，
+      # 底座跟着仓库走：4.0.10.0 的 recovery 分区在 stock/<机型>.img 里（四机型各一份，
       # 是从手机自己的 recovery 分区上取下来的。小米的下载服务器上这一版还
       # 没有全量包，CI 没地方去下，所以不再走 `skyward-pack stock`
       # （2026-12-12）。
@@ -125,12 +125,12 @@ jobs:
           print(f"version={stock['version']}")
           print(f"recovery={stock.get('recovery', '')}")
           PY
-          test -f stock/recovery.img || { echo "stock/recovery.img is missing"; exit 1; }
+          test -f "stock/${DEVICE}.img" || { echo "stock/${DEVICE}.img is missing"; exit 1; }
       - name: Check the stock recovery
         env:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
         if: steps.stock.outputs.recovery != ''
-        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
+        run: echo "$RECOVERY  stock/${DEVICE}.img" | sha256sum --check
       # 官方 recovery 的 ramdisk 里没有 sbin 那套 HAL（qseecomd / keymint /
       # gatekeeper / weaver / secure_element / se_omapi / boot-service）、
       # 没有配套的 system/lib64 库、也没有 CS40L26 的 DSP 固件。缺了它们
@@ -138,7 +138,7 @@ jobs:
       - name: Add the HAL layer the stock ramdisk leaves out
         run: |
           pip3 install --break-system-packages -q lz4
-          python3 scripts/augment_stock.py --stock stock/recovery.img \
+          python3 scripts/augment_stock.py --stock "stock/${DEVICE}.img" \
             --hal resources/popsicle/recovery-hal.zip --out stock/base.img
       - name: Pack the recovery
         id: pack
