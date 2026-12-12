@@ -220,9 +220,9 @@ def build(env):
     return paths
 
 
-def take_stock(env, config):
-    """原厂 recovery 分区：有缓存且校验过就不重下。"""
-    stock = REPO / "stock" / "recovery.img"
+def take_stock(env, config, codename):
+    """原厂 recovery 分区：有缓存且校验过就不重下（每机型一份 stock/<codename>.img）。"""
+    stock = REPO / "stock" / f"{codename}.img"
     want = tomllib.loads(config.read_text(encoding="utf-8"))["stock"]["recovery"]
     if stock.exists() and sha256_of(stock) == want:
         say("4/8", f"原厂 recovery 已在缓存里（{stock.stat().st_size} 字节，摘要对得上）")
@@ -241,12 +241,15 @@ def take_stock(env, config):
     return stock
 
 
-def augment(py, stock):
+def augment(py, stock, codename):
     say("5/8", "把 HAL 补丁层注入原厂 ramdisk")
-    base = REPO / "stock" / "base.img"
+    base = REPO / "stock" / f"{codename}-base.img"
+    hal = REPO / "resources" / codename / "recovery-hal.zip"
+    if not hal.exists():
+        die(f"没有 {hal}：{codename} 的 HAL 补丁层还没做（见 docs/BUILD.md 的 augment 一节）")
     out = run([py, str(REPO / "scripts" / "augment_stock.py"),
                "--stock", str(stock),
-               "--hal", str(REPO / "resources" / DEVICE / "recovery-hal.zip"),
+               "--hal", str(hal),
                "--out", str(base)])
     for line in out.strip().splitlines():
         print(f"      {line}")
@@ -356,9 +359,8 @@ def deliver(image, product, base):
 def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
-    ap.add_argument("--product", default="skyward-V32-XiaoMi17ProMax",
-                    help="产物名，固定（与 CI 的 NAME 一致）。对外版本只认 V1、V2、V3，"
-                         "出新版时把这里的 V1 改成 V2，同时改 .github/workflows/build.yml 的 NAME")
+    ap.add_argument("--product", default=None,
+                    help="产物名。不给就按机型的 codename 造：skyward-V<大版本>-<codename>")
     ap.add_argument("--brand", action="store_true",
                     help="品牌版，不再使用：仓库只出官方版（2026-12-12）。留着只为旧脚本不报错。")
     ap.add_argument("--out-dir", default="out", help="产物目录，默认 out")
@@ -384,11 +386,15 @@ def main():
 
     project = tomllib.loads((REPO / "Cargo.toml").read_text(encoding="utf-8"))
     version = project["workspace"]["package"]["version"]
-    stock_version = tomllib.loads(config.read_text(encoding="utf-8"))["stock"]["version"]
-    name = args.name or args.product
-    # 文件名固定：`skyward-V32-XiaoMi17ProMax.img`。只出官方版，不再加
-    # -official 后缀（2026-12-12 用户定的）。版本号只进 tag 与 Release 标题。
-    full = args.product
+    cfg = tomllib.loads(config.read_text(encoding="utf-8"))
+    stock_version = cfg["stock"]["version"]
+    codename = cfg.get("device", {}).get("codename", DEVICE)
+    major = version.split(".")[0]
+    product = args.product or f"skyward-V{major}-{codename}"
+    name = args.name or product
+    # 文件名：`skyward-V32-<codename>.img`（只出官方版，不再加 -official）。
+    # 版本号只进 tag 与 Release 标题。
+    full = product
 
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join([cargo_bin, str(ndk), lz4] + ([dlltool] if dlltool else [])
@@ -432,8 +438,8 @@ def main():
     else:
         paths = build(env)
 
-    stock = take_stock(env, config)
-    base = augment(py, stock)
+    stock = take_stock(env, config, codename)
+    base = augment(py, stock, codename)
     image = pack(env, paths, base, config, out_dir, full)
     check(py, image)
     final, digest = finalize(image, args.zip)
