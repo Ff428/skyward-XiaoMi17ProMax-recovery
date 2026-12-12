@@ -2136,10 +2136,16 @@ pub fn switch(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
 /// that sits inside the fill's rounded end.
 pub fn slider(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32, value: f32) {
     let m = &t.m;
-    let h = m.slider_h;
+    // 落整像素：27.5 dp 在 3 倍屏上是 82.5 px，条子的上下沿各留半行，
+    // 那半行要是压在透明底（有壁纸的页面）或者卡片自己的毛边上，混出来就是
+    // 一条发黑的细边（2026-12-12 用户截图里两端与上下沿都有）。
+    let (x, top, w, h) = (x.round(), top.round(), w.round(), m.slider_h.round());
     // 填充按滑钮行程走：值为 0 时圆钮中心停在左端半个滑钮处，为 1 时停在右端，
     // 行走距离与手指一致（上游 23200f3，2026-12-06）。
     let travel = (w - h).max(0.0);
+    // 先在条子外沿铺一圈卡片色的垫底（宽高各多 1 px）：抗锯齿的边缘就落在
+    // 卡片色上，不再和看不见的底色相混。
+    c.fill_round_rect(x - 1.0, top - 1.0, w + 2.0, h + 2.0, (h + 2.0) / 2.0, t.pal.card);
     c.fill_round_rect(x, top, w, h, h / 2.0, t.pal.track);
     let fw = w - travel * (1.0 - value.clamp(0.0, 1.0));
     c.fill_round_rect(x, top, fw, h, h / 2.0, t.pal.accent);

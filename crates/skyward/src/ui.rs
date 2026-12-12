@@ -148,6 +148,8 @@ const SCREENSHOTS: &str = "DCIM/Screenshots";
 /// 录屏写在内部存储的这个文件夹里，和相册里的截图并排。
 const RECORDINGS: &str = "DCIM/Screenrecords";
 const HELD_SCREENSHOTS: &str = "/skyward/run/screenshots";
+/// 拖动滑杆时两次背光写入的最小间隔（ms）：再密就会看着闪。
+const BRIGHT_GAP_MS: u64 = 90;
 
 /// The panel backlight under /sys/class/backlight.
 struct Backlight {
@@ -156,6 +158,10 @@ struct Backlight {
     top: u32,
     /// The raw level last written; at first the one the bootloader left.
     level: u32,
+    /// 上一次真的写进面板的时刻（monotonic ms），以及那一次要写多少：
+    /// 拖动时按这个节流，手停下来那一帧再补最终值（2026-12-12）。
+    wrote_at: u64,
+    asked: Option<u32>,
 }
 
 impl Backlight {
@@ -181,17 +187,27 @@ impl Backlight {
         };
         let top = normal_max(read("max_brightness")?)?;
         let level = read("brightness")?;
-        Ok(Backlight { path: dir.join("brightness"), top, level })
+        Ok(Backlight { path: dir.join("brightness"), top, level, wrote_at: 0, asked: None })
     }
 
     /// Light the panel at `level` of its normal maximum, or turn it off
-    /// with `None`. The file is written only when the raw level changes.
-    fn show(&mut self, level: Option<f32>) -> Result<()> {
+    /// with `None`. The file is written only when the raw level changes, and
+    /// while a finger drags the slider at most once every [`BRIGHT_GAP_MS`]:
+    /// 每帧都写一次面板会在拖动时不停重锁背光，真机上就是一条「爆闪」
+    /// （2026-12-12 用户报）。手停下来（同一档连着两帧）就写最终值。
+    fn show(&mut self, level: Option<f32>, now: u64) -> Result<()> {
         let raw = level.map_or(0, |v| ((v.clamp(0.0, 1.0) * self.top as f32).round() as u32).max(1));
-        if raw != self.level {
-            fs::write(&self.path, raw.to_string()).with_context(|| format!("write {}", self.path.display()))?;
-            self.level = raw;
+        let steady = self.asked == Some(raw);
+        self.asked = Some(raw);
+        if raw == self.level {
+            return Ok(());
         }
+        if raw != 0 && !steady && now.saturating_sub(self.wrote_at) < BRIGHT_GAP_MS {
+            return Ok(());
+        }
+        fs::write(&self.path, raw.to_string()).with_context(|| format!("write {}", self.path.display()))?;
+        self.level = raw;
+        self.wrote_at = now;
         Ok(())
     }
 }
@@ -2841,7 +2857,7 @@ impl<'a> Pages<'a> {
         if self.backlight.level == 0 && panel.is_some() {
             self.surface.settle()?;
         }
-        self.backlight.show(panel)?;
+        self.backlight.show(panel, now)?;
         if panel.is_some() {
             // Lit, a panel that came on again switches to its fastest
             // refresh.

@@ -700,6 +700,33 @@ pub fn note(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str, why: Option<&str>
 mod tests {
     use super::*;
 
+    /// 探针：把一条滑杆画在「有壁纸」的页面底上，看条子边缘有没有发黑的像素。
+    /// 2026-12-12 用户报「左右两段有黑边」，先在真机上量清楚（不碰字体）。
+    #[test]
+    fn probe_slider_edges_for_black() {
+        use crate::theme::Theme;
+        let t = Theme::dark(1200, 2608, 3.0);
+        let mut c = Canvas::new(1200, 2608);
+        // 有壁纸时页面底是全透明的，壁纸在下面。
+        c.clear(crate::color::Rgba::rgb(0, 0, 0).with_alpha(0));
+        c.fill_rect(0.0, 0.0, 1200.0, 2608.0, crate::color::Rgba::rgb(60, 50, 50));
+        // 卡片，再画滑杆。
+        c.fill_round_rect(48.0, 1280.0, 1104.0, 260.0, 40.0, t.pal.card);
+        crate::widgets::slider(&mut c, &t, 100.0, 1360.0, 1000.0, 1.0);
+        let mut black = Vec::new();
+        for y in 1300..1500 {
+            for x in 40..1160 {
+                let at = (y as usize * c.w as usize + x as usize) * 4;
+                let (r, g, b) = (c.data[at], c.data[at + 1], c.data[at + 2]);
+                if r < 12 && g < 12 && b < 12 {
+                    black.push((x, y, r, g, b));
+                }
+            }
+        }
+        println!("black pixels: {} first {:?}", black.len(), black.iter().take(12).collect::<Vec<_>>());
+        assert!(black.is_empty(), "滑杆边上出现了 {} 个近黑像素", black.len());
+    }
+
     /// 新建那两枚排在四枚圆钮上面，右端对齐，也不压着路径胶囊（V34）。
     #[test]
     fn the_make_pills_sit_above_the_round_controls() {
