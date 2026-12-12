@@ -77,15 +77,17 @@ fastboot reboot recovery
 
 ## 校验
 
-Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
+Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是 CI 那份：
 
 ```
-9be915e9ab9d9f96f03d9231f145a68ce1ad47a26a9d61e020ec53a2015126ae  skyward-V33-XiaoMi17ProMax.img
+77dc5a0e66789ee7738a6f1236c6ca5af3ea8ceccdf1f6d9358413f635ab0537  skyward-V33-XiaoMi17ProMax.img
 ```
 
-上面这份是**本机**（Rust 1.100.0 + NDK r29）出的，已双槽刷入这台机器，重启进
-recovery 确认跑起来了。CI 另出的那份字节会不同、功能一致，见 Release
-[V33](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V33)。
+同一棵树在本机（Rust 1.100.0 + NDK r29）出的是
+`9be915e9ab9d9f96f03d9231f145a68ce1ad47a26a9d61e020ec53a2015126ae`，
+已双槽刷入这台机器、重启进 recovery 确认跑起来了：工具链不同字节就不同，功能一致。
+两版都能在 [Release V33](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V33)
+与 `D:/WorkBuddyAI/2026-11-13-20-45-53/output/` 找到。
 
 ```sh
 sha256sum -c SHA256SUMS
