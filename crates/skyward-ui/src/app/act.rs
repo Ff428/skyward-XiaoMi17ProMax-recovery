@@ -2270,26 +2270,17 @@ impl App {
                 let (entry, _) = self.state.restore.as_ref().expect("the restore page shows a backup");
                 fx.push(Effect::DeleteBackup { place: entry.place, name: entry.name.clone() });
             }
-            // 切换槽位之后直接重启到那个槽位：切了不重启等于没切，
-            // 用户还得自己再点一次重启页（2026-12-12 用户提的）。
-            Confirm::Slot => match (&self.state.boot_slots, self.state.next_slot) {
-                (Some(Ok(slots)), Some(pick)) if pick != slots.active => {
-                    fx.push(Effect::SetSlot(pick));
-                    // 切完直接重启回系统：切了不重启等于没切，用户还得再点
-                    // 一次重启（2026-12-12 用户提的）。插槽已经设好，重启
-                    // 就落在新槽位上。
+            // 切槽：滑过确认条就切到「下次启动」显示的那一格，切完直接重启回
+            // 系统。切了不重启等于没切，用户还得再点一次重启（2026-12-12 用户提的）。
+            // 页面上没点选时，「下次启动」那格就是 boot control 记的 active，照样
+            // 切过去重启 —— 以前这里只看 next_slot，没点选就只弹一句「下次已从
+            // 槽位 X 启动」，用户滑满整条却什么都没发生、还得手动重启（2026-12-12
+            // 用户报的）。
+            Confirm::Slot => match &self.state.boot_slots {
+                Some(Ok(slots)) => {
+                    let target = self.state.next_slot.unwrap_or(slots.active);
+                    fx.push(Effect::SetSlot(target));
                     fx.push(Effect::Reboot(Target::System));
-                }
-                (Some(Ok(slots)), Some(_pick)) => {
-                    // 选的就是当前这个槽：不重启，说明白。
-                    let slot = slots.active.letter();
-                    let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
-                    self.say(&said, now);
-                }
-                (Some(Ok(slots)), None) => {
-                    let slot = slots.active.letter();
-                    let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
-                    self.say(&said, now);
                 }
                 _ => self.say(l.pick(["无法读取启动槽位", "無法讀取啟動槽位", "Couldn't read the boot slots"]), now),
             },

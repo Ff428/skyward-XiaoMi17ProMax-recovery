@@ -184,10 +184,17 @@ mod tests {
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Slot)), vec![Effect::ReadSlots], "read as the page opens");
         let held = BootSlots { active: Slot::B, bootable: [false, true], successful: [true, true] };
         app.set_boot_slots(Ok(held));
-        assert!(swipe(&mut app, &f, &i, Confirm::Slot).is_empty());
-        assert_eq!(app.deadline(0), Some(TOAST_MS), "B starts next already");
+        // 没点选也照样切到「下次启动」那格并重启（2026-12-12：滑满就得重启，
+        // 以前这里只弹一句提示）。
+        assert_eq!(
+            swipe(&mut app, &f, &i, Confirm::Slot),
+            vec![Effect::SetSlot(Slot::B), Effect::Reboot(Target::System)]
+        );
         tap(&mut app, &f, &i, Action::PickSlot(Slot::A));
-        assert_eq!(swipe(&mut app, &f, &i, Confirm::Slot), vec![Effect::SetSlot(Slot::A)]);
+        assert_eq!(
+            swipe(&mut app, &f, &i, Confirm::Slot),
+            vec![Effect::SetSlot(Slot::A), Effect::Reboot(Target::System)]
+        );
         let switched = BootSlots { active: Slot::A, bootable: [true, true], ..held };
         app.slot_switched(Ok(switched), 0);
         assert_eq!((app.state.boot_slots.clone(), app.state.next_slot), (Some(Ok(switched)), None), "the pick is done with");

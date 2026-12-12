@@ -6,7 +6,7 @@
 |---|---|
 | 机型 | Xiaomi 17 Pro Max（`popsicle`，双槽 A/B） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的 recovery 分区） |
-| 镜像 | `skyward-V21-XiaoMi17ProMax.img` / `…-official.img`（只差品牌字） |
+| 镜像 | `skyward-V29-XiaoMi17ProMax.img`（一份，V25 起只出官方版） |
 | 许可 | GPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，[mariusarva/skyward-pudding](https://github.com/mariusarva/skyward-pudding) v0.5.16 的功能已全部并入。从这里开始本仓库独立演进，不再同步上游。
@@ -77,17 +77,13 @@ fastboot reboot recovery
 
 ## 校验
 
-Release 里的两个 `.img` 都是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
+Release 里的 `.img` 是 104857600 字节（100 MiB），`SHA256SUMS` 里是：
 
 ```
-6d8237170fe185b8a4de6e938eaf78b743f66fb077b5786a212847091925c591  skyward-V21-XiaoMi17ProMax.img
-eecb4f2ce9467c202aacb3c654316d44cee8722a018ff6b146ab48818d611368  skyward-V21-XiaoMi17ProMax-official.img
+caa220c2e6e0e929aeaaad4bb9d1aa7fd285997352399a48aa5c777f86d3c127  skyward-V29-XiaoMi17ProMax.img
 ```
 
-上面这一对是 **CI**（GitHub Actions run 46877495450）出的，见 Release
-[V21](https://github.com/Ff428/skyward-XiaoMi17ProMax-recovery/releases/tag/V21)。
-本机另出的一份（`c653450b…` / `30bed36c…`）已双槽刷入并逐项点验 —— 工具链环境
-差异会与 CI 字节不同、功能一致，各以自己 `SHA256SUMS` 为准。
+上面这份是 **本机**出的（V29 的 CI 还没跑；跑完换成 CI 的摘要）。已双槽刷入、点验。
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -99,7 +95,7 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压一份，内容就是上面的 img：
 
 ```sh
-zip -9 -j skyward-V21-XiaoMi17ProMax.zip skyward-V21-XiaoMi17ProMax.img
+zip -9 -j skyward-V29-XiaoMi17ProMax.zip skyward-V29-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
@@ -112,17 +108,11 @@ CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver
 ```
 
 - 需要：Rust 1.100.0 + `aarch64-linux-android` 标准库、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
-- 产物：`out/skyward-V21-XiaoMi17ProMax.img`（裸 100 MiB）；`--official` 出官方版
+- 产物：`out/skyward-V29-XiaoMi17ProMax.img`（裸 100 MiB；V25 起只出官方版一份）
 - 走 CI：推 `main` 只做编译自检；打 `V*`（或 `v*`）标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
 
-出官方版（品牌常量是编译期 `option_env!`，必须先 `touch` 让库重编）：
-
-```sh
-touch crates/skyward-ui/src/pages.rs
-SKYWARD_BRAND_TITLE=Skyward SKYWARD_BRAND_WORDMARK=Skyward \
-SKYWARD_BRAND_AUTHOR="© 2026 Skyward" \
-CARGO_TARGET_DIR=<目标目录> python scripts/local_build.py --deliver --official
-```
+V25 起只出官方版：`--deliver` 一条命令就是官方版，名字不带 `-official`
+（`--official` 仍接受，只为旧脚本不报错）。
 
 ## 仓库结构
 

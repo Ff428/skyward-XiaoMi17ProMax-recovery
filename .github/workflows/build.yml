@@ -28,7 +28,7 @@ env:
   DEVICE: popsicle
   # 产物名固定（用户 2026-11-29 定的）：对外只认 V1、V2 这样迭代，文件名跟着走。
   # 出新版时这里与 scripts/local_build.py 的 --product 一起改成 V2。
-  NAME: skyward-V28-XiaoMi17ProMax
+  NAME: skyward-V29-XiaoMi17ProMax
 
 jobs:
   tools:
@@ -181,7 +181,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: github.ref_type == 'tag'
         with:
-          # 名字直接用产物名 —— 页面上看到的就是 `skyward-V28-XiaoMi17ProMax`，
+          # 名字直接用产物名 —— 页面上看到的就是 `skyward-V29-XiaoMi17ProMax`，
           # 不是内部代号那种。
           name: ${{ steps.pack.outputs.name }}
           path: dist/*
