@@ -214,6 +214,17 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"
+      # Release 说明的要点就是 docs/whats-new.md 的内容。忘了更新它，发布页就会
+      # 停在上一版的说明（2026-12-12 V32 这样过：页面上还是 V13 的两行）。打 tag
+      # 时先查一遍，没写这一版就不出包。
+      - name: The notes must name this tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          grep -q -- "$TAG" docs/whats-new.md || {
+            echo "docs/whats-new.md 没写 $TAG 的更新说明 —— 它会被拼进 Release 说明，先改它再打 tag。"
+            exit 1
+          }
       - name: Sum the two images
         working-directory: images
         run: |
