@@ -1178,16 +1178,18 @@ impl App {
                 fold.draw(out, t, words, offset);
             }
             if frame.header {
-                let level = (1.0 - frame.title_lift(scroll) / m.dp(TITLE_FADE_DP)).clamp(0.0, 1.0);
-                draw_faded(out, big, 0.0, -frame.title_lift(offset), t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
-                // 页面自己画在标题旁的那几枚圆钮（文件管理）：跟着标题一起上移、
-                // 一起淡出，命中框也一起挪（2026-11-24）。
+                // 大标题钉在原地，只按实际滚动的多少淡出，不再跟着页面上移，
+                // 也不让折叠搜索条把它的淡出拖住（2026-12-12 用户：标题要固定、
+                // 滚动时隐藏，别跟着滑）。滚过去之后顶栏那枚小标题照旧接管。
+                let level = (1.0 - scroll / m.dp(TITLE_FADE_DP)).clamp(0.0, 1.0);
+                draw_faded(out, big, 0.0, 0.0, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
+                // 页面自己画在标题旁的那几枚圆钮（文件管理）：跟标题一起淡出，
+                // 位置也钉住，不再随滚动挪（2026-11-24 / 2026-12-12）。
                 if let Some((art, x, y)) = &frame.title_art {
-                    let lift = frame.title_lift(offset);
-                    out.lay(art, *x as i32, (*y - lift) as i32, level);
+                    out.lay(art, *x as i32, *y as i32, level);
                     for hit in &frame.bar_hits {
                         self.bar_chip_rects.push((
-                            Rect { x: hit.rect.x + *x, y: hit.rect.y + *y - lift, ..hit.rect },
+                            Rect { x: hit.rect.x + *x, y: hit.rect.y + *y, ..hit.rect },
                             hit.action,
                         ));
                     }
@@ -1270,7 +1272,9 @@ impl App {
         if frame.back || frame.button.is_some() || frame.bar_art.is_some() {
             shine(out, Group::Fixed);
         }
-        let level = view.title;
+        // 页面滚下去、大标题淡出以后，顶栏那枚小标题也不再画：用户要的是
+        // 「滑动时标题隐藏」，不要它固定吸在顶上（2026-12-12）。
+        let level = 0.0;
         let blur = if frame.hero.is_some() { 0.0 } else { (1.0 - level) * m.dp(TITLE_BLUR_DP) };
         draw_faded(out, small, 0.0, 0.0, t.pal.text, level, blur);
     }
@@ -1360,8 +1364,12 @@ impl App {
             out.put_rows(&frame.canvas, below.floor() as i32, frame.canvas.h as i32, (below - morph.scroll + rise).floor() as i32);
         }
         let title = morph.title.get_or_insert_with(|| Blurs::new(widgets::big_title(&t, f, pages::HOME_TITLE)));
-        let level = (1.0 - q / MORPH_TITLE_GONE).clamp(0.0, 1.0);
-        draw_faded(out, title, 0.0, rise - morph.scroll, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
+        // 首页标题钉住、按实际滚动淡出（2026-12-12 用户：所有界面标题固定、
+        // 滚动时隐藏，别跟着页面滑）；搜索框 morph 打开时也照旧淡出。
+        let sc = self.top().1;
+        let level = (1.0 - q / MORPH_TITLE_GONE).clamp(0.0, 1.0)
+            * (1.0 - sc / m.dp(TITLE_FADE_DP)).clamp(0.0, 1.0);
+        draw_faded(out, title, 0.0, rise, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
         if let Some((keys, top)) = &morph.keyboard {
             out.put(keys, (*top as f32 + (1.0 - q) * keys.h as f32).round() as i32);
         }
