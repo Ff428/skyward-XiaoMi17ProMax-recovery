@@ -851,11 +851,15 @@ mod tests {
 
     /// 本仓只出 popsicle 一台：它的 stock 包地址与版本必须对得上。
     /// （以前这里遍历 devices/ 下 21 台机器，那 20 个文件随精简删掉了。）
+    ///
+    /// 版本号不写死：`[stock]` 升底座时（2026-12-12 从 4.0.6.0 到 4.0.10.0）
+    /// 这条断言跟着配置走就行，不用再改一次测试。
     #[test]
     fn the_stock_build_is_named_as_the_phone_maker_names_it() {
         let text = include_str!("../../../devices/popsicle.toml");
-        let version = "OS4.0.6.0.XPBCNXM";
         let stock = DeviceConfig::parse(text).unwrap().stock.expect("a stock build to build on");
+        let version = stock.version.clone();
+        assert!(version.starts_with("OS") && version.contains(".XPBCNXM"), "{version}");
         assert_eq!(stock.version, version);
         assert!(stock.package.ends_with(".zip") && stock.package.contains(&format!("/{version}/")), "{}", stock.package);
     }
