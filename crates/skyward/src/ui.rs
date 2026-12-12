@@ -5003,14 +5003,14 @@ impl Pages<'_> {
             // 解完之后再把模块列表读回来、页面转到「装好了」（2026-12-12）。
             Effect::InstallModule(zip) => {
                 let t0 = std::time::Instant::now();
-                let (telling, told) = std::sync::mpsc::channel::<(u64, u64)>();
+                let (telling, told) = std::sync::mpsc::channel::<(String, u64, u64)>();
                 let (telling_result, told_result) = std::sync::mpsc::channel::<Result<String, String>>();
                 let path = zip.clone();
                 std::thread::Builder::new()
                     .name("module install".into())
                     .spawn(move || {
-                        let outcome = install_module_telling(&path, &|done, total| {
-                            let _ = telling.send((done, total));
+                        let outcome = install_module_telling(&path, &|step, done, total| {
+                            let _ = telling.send((step.to_string(), done, total));
                         });
                         let _ = telling_result.send(outcome);
                     })
@@ -5019,14 +5019,18 @@ impl Pages<'_> {
                 let mut last = std::time::Instant::now();
                 let outcome = loop {
                     match told.try_recv() {
-                        Ok((done, total)) => {
-                            if last.elapsed().as_millis() >= 60 {
-                                if let skyward_ui::app::Install::Moduleing { id, step, .. } = &self.app.state.install {
-                                    self.app.state.install = skyward_ui::app::Install::Moduleing { id: id.clone(), step: step.clone(), done, total };
-                                    self.app.refresh();
-                                }
-                                last = std::time::Instant::now();
+                        Ok((step, done, total)) => {
+                            // 每一次都刷新：模块装得快，攒着会看不见。
+                            if let skyward_ui::app::Install::Moduleing { id, .. } = &self.app.state.install {
+                                self.app.state.install = skyward_ui::app::Install::Moduleing {
+                                    id: id.clone(),
+                                    step: Some(step),
+                                    done,
+                                    total,
+                                };
+                                self.app.refresh();
                             }
+                            last = std::time::Instant::now();
                         }
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => break told_result.recv().unwrap_or_else(|_| Err("the module install ended".into())),
                         Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -6388,12 +6392,12 @@ set_perm_recursive() {
 /// 所以整份先由这里解开（2026-11-25：LSPosed v2.2.1-7949 以前被当成刷机包跑
 /// update-binary，报「安装脚本运行失败，退出码为 1」）。
 fn install_module(path: &str) -> Result<String, String> {
-    install_module_telling(path, &|_, _| {})
+    install_module_telling(path, &|_, _, _| {})
 }
 
 /// 同 [`install_module`]，但每解开一个条目就报一次：第几个、一共几个。
 /// 页面拿它画进度条，不然那几秒钟只有一行字，看不出在动（2026-12-12）。
-fn install_module_telling(path: &str, tell: &dyn Fn(u64, u64)) -> Result<String, String> {
+fn install_module_telling(path: &str, tell: &dyn Fn(&str, u64, u64)) -> Result<String, String> {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
 
@@ -6467,7 +6471,7 @@ fn install_module_telling(path: &str, tell: &dyn Fn(u64, u64)) -> Result<String,
             }
             (name, mode, data)
         };
-        tell(i as u64 + 1, entries);
+        tell("解开 zip", i as u64 + 1, entries);
         let Some(rest) = name.strip_prefix(prefix.as_str()) else { continue };
         if rest.is_empty() || name.ends_with('/') {
             continue;
@@ -6515,6 +6519,9 @@ fn install_module_telling(path: &str, tell: &dyn Fn(u64, u64)) -> Result<String,
         // 脚本常拿 Magisk 预放进 TMPDIR 的 module.prop 报一句版本号。
         let _ = std::fs::copy(stage.join("module.prop"), work.join("module.prop"));
         let line = format!("cd /; . {}; . {}", shq(&work.join("env.sh")), shq(&customize));
+        // 跑模块自己的脚本是最久的一段（LSPosed 三秒半里大半在这里）：
+        // 报一声，页面才不会停在解压完的那一刻不动（2026-12-12）。
+        tell("运行模块的安装脚本", 0, 1);
         let out = std::process::Command::new("/system/bin/sh")
             .arg("-c")
             .arg(&line)
@@ -6530,6 +6537,9 @@ fn install_module_telling(path: &str, tell: &dyn Fn(u64, u64)) -> Result<String,
             let _ = std::fs::copy(stage.join("module.prop"), staging.join("module.prop"));
         }
         let _ = std::fs::remove_dir_all(work);
+        if out.status.success() {
+            tell("整理模块目录", 0, 1);
+        }
         if !out.status.success() {
             let tail: Vec<&str> = lines.iter().filter(|l| !l.trim().is_empty()).rev().take(4).copied().collect::<Vec<_>>().into_iter().rev().collect();
             let _ = std::fs::remove_dir_all(&staging);

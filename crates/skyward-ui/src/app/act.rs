@@ -8,6 +8,13 @@ impl App {
         let l = self.state.lang;
         match action {
             Action::Open(s) => {
+                // 文件管理进去默认落在 sdcard，不再是根目录（2026-12-12
+                // 用户定的）。路径还空着（也就是从没进过）才换；已经在别的
+                // 目录里退回这一页的，不该被弹回 sdcard。
+                let into_sdcard = s == Screen::Files && self.state.files.path.is_empty();
+                if into_sdcard {
+                    self.state.files = Folder::new(super::SDCARD);
+                }
                 // The served folder is chosen once: opening the page it is
                 // served on ends the choosing, however it was got to.
                 if s == Screen::Serve {
@@ -30,6 +37,12 @@ impl App {
                     // 这一页的内容就是 pm-state 里那几个，进页先读一次。
                     let mut fx = self.arrive_at(s);
                     fx.push(Effect::ReadAppStates);
+                    return fx;
+                }
+                if into_sdcard {
+                    // 文件管理进来落在 sdcard：先把那个目录读出来。
+                    let mut fx = self.arrive_at(s);
+                    fx.push(Effect::ReadDir(super::SDCARD.to_string()));
                     return fx;
                 }
                 return self.arrive_at(s);

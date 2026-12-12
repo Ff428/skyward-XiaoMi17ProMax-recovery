@@ -1388,27 +1388,59 @@ pub fn footnote(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, text: &str) -> f32
 /// smaller than the notes around them, and the older ones fainter, so that
 /// a line arriving reads as something that has just happened (2026-11-20).
 pub fn install_lines(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, lines: &[String]) -> f32 {
-    if lines.is_empty() {
-        return y;
-    }
+    terminal_panel(c, t, f, y, lines, None)
+}
+
+/// 安装过程放成一个终端样子的框：等宽字、深色底、行首一个提示符，
+/// 下面接着最新的一行。返回框的底边。
+///
+/// 以前那几行只是页面上的浅灰小字，滚起来和正文混在一起，看不出「这是
+/// 机器在说话」。装系统要几分钟，中间那几行是唯一的动静，值得单独一块
+/// 地方（2026-12-12 用户提的）。
+///
+/// `pace` 是头部那行（已写入多少、多快），给了就放在框里的第一行。
+pub fn terminal_panel(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, lines: &[String], pace: Option<&str>) -> f32 {
     let m = &t.m;
-    let x = m.title_x + m.dp(0.9);
-    let max_w = m.w as f32 - x - m.title_x;
-    let px = m.sub_px * 0.94;
-    let pitch = m.sub_pitch * 0.94;
-    let all = lines.len() as f32;
-    let mut top = y + m.dp(5.0);
-    for (k, line) in lines.iter().enumerate() {
-        // The newest is at full strength; each older one is a step fainter.
-        let age = (all - 1.0 - k as f32) / all;
-        let alpha = (255.0 * (1.0 - 0.60 * age)).round() as u8;
-        let ink = t.pal.value.with_alpha(alpha);
-        for row in wrap(c, &f.value, line, px, max_w) {
-            c.text_top(&f.value, &row, x, top, px, ink, None);
-            top += pitch;
+    let pad = m.dp(12.0);
+    let x = m.margin;
+    let w = m.w as f32 - m.margin * 2.0;
+    let px = m.sub_px * 0.90;
+    let pitch = m.sub_pitch * 0.92;
+    // 最多这么多行，再多就只看最新的那些：装系统的日志可以是几百行。
+    const MOST: usize = 9;
+    let shown: Vec<&str> = lines.iter().rev().take(MOST).rev().map(String::as_str).collect();
+    let inner_w = w - pad * 2.0 - m.dp(14.0);
+    let mut rows: Vec<String> = Vec::new();
+    if let Some(pace) = pace {
+        rows.push(pace.to_string());
+    }
+    for line in &shown {
+        for row in wrap(c, &f.value, line, px, inner_w) {
+            rows.push(row);
         }
     }
-    top + m.dp(2.0)
+    // 空着也要有一块地方：安装刚开始时那几行还没到。
+    let height = pad * 2.0 + pitch * rows.len().max(1) as f32 + m.dp(4.0);
+    // 深色底：浅色主题下是近黑的深灰，深色主题下比卡片再深一层。
+    let ground = if t.dark { Rgba::rgb(0, 0, 0) } else { Rgba::rgb(24, 26, 30) };
+    c.fill_round_rect(x, y, w, height, m.dp(14.0), ground);
+    let ink = Rgba::rgb(212, 214, 218);
+    let prompt = Rgba::rgb(120, 200, 140);
+    let mut top = y + pad;
+    for (k, row) in rows.iter().enumerate() {
+        // 最上面那行是「已写入多少」，用强调色分出来。
+        let (color, indent) = if k == 0 && pace.is_some() {
+            (Rgba::rgb(150, 180, 230), 0.0)
+        } else {
+            (ink, m.dp(11.0))
+        };
+        if k != 0 || pace.is_none() {
+            c.text_top(&f.value, "›", x + pad, top, px, prompt, None);
+        }
+        c.text_top(&f.value, row, x + pad + indent, top, px, color, None);
+        top += pitch;
+    }
+    y + height
 }
 
 /// Body text set on the page itself, as a licence or notice reads,
@@ -2326,17 +2358,34 @@ pub fn progress_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str
     let title_base = top + m.dp(23.5) - ink_top;
     let detail_base = title_base + m.dp(20.2);
     let bar_top = detail_base + m.dp(18.0);
-    let bottom = match done {
-        Some(_) => bar_top + m.dp(6.0) + m.dp(22.0),
-        None => detail_base + m.dp(24.0),
-    };
+    // 有没有总数都画一条：有总数就是填多少，没有就是一条来回跑的条子 ——
+    // 只画文字的时候页面看着像停了（2026-12-12，模块安装那几步没有总数）。
+    let bottom = bar_top + m.dp(6.0) + m.dp(22.0);
     c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
     c.text(&f.heading, title, x, title_base, m.row_title_px, t.pal.text, Some(width));
     c.text(&f.body, detail, x, detail_base, m.sub_px, t.pal.subtitle, Some(width));
-    if let Some(v) = done {
-        progress_bar(c, t, x, bar_top, width, v);
+    match done {
+        Some(v) => progress_bar(c, t, x, bar_top, width, v),
+        None => working_bar(c, t, x, bar_top, width),
     }
     bottom
+}
+
+/// 一条不知道走到哪儿了的进度条：一段强调色在轨道上来回跑。
+/// 位置取自单调时钟，所以每一帧都不一样，看着是在动。
+pub fn working_bar(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32) {
+    use std::sync::OnceLock;
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    let seconds = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32();
+    let m = &t.m;
+    let h = m.dp(6.0);
+    // 0 → 1 → 0：三角波，端点处停一停更像在找。
+    let cycle = (seconds / 1.6).fract();
+    let at = if cycle < 0.5 { cycle * 2.0 } else { (1.0 - cycle) * 2.0 };
+    let span = w * 0.34;
+    let left = (w - span) * at;
+    c.fill_round_rect(x, top, w, h, h / 2.0, t.pal.track);
+    c.fill_round_rect(x + left, top, span, h, h / 2.0, t.pal.accent);
 }
 
 /// How near a finger comes to a pattern dot to join it, in dp.

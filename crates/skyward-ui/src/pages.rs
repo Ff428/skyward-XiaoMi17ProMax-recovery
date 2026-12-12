@@ -2793,36 +2793,29 @@ pub fn installing(cx: &Ctx) -> Frame {
             };
             let (detail, done) = update_stage(l, stage.as_ref(), Some(s.install_share));
             let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
-            // How much of it is written, and how fast: a nine-gigabyte
-            // package is six minutes of writing, and a bar alone says
-            // nothing of how much of it is left (2026-11-20).
-            let y = match stage {
-                Some(Stage::Writing { done: written, total }) if *total > 0 => {
-                    let said = write_pace(l, *written, *total, s.install_rate);
-                    widgets::footnote(&mut c, t, f, y, &said)
-                }
-                _ => y,
+            // 已写入多少、多快，放进下面那块终端的第一行。
+            let pace = match stage {
+                Some(Stage::Writing { done: written, total }) if *total > 0 => Some(write_pace(l, *written, *total, s.install_rate)),
+                _ => None,
             };
-            // What update_engine is doing, one line at a time, right under
-            // the count: the bar hardly moves between the counts it reports,
-            // and these lines keep arriving (2026-11-20).
-            let y = widgets::install_lines(&mut c, t, f, y, &s.install_log);
+            // 往下的说明、每一步在做什么、槽位提示，全放进一个终端样子的框里：
+            // 装系统要几分钟，那几行是唯一的动静，值得一块地方（2026-12-12）。
+            let mut lines = s.install_log.clone();
             let until = until_installed(l, s.source);
-            let note = match i.slot.map(|s| s.other().letter()) {
+            let tail = match i.slot.map(|s| s.other().letter()) {
                 Some(slot) => tr!(l, "{until}新系统将安装到槽位 {slot}。", "{until}新系統將安裝到槽位 {slot}。", "{until} The new system installs to slot {slot}."),
                 None => until.to_string(),
             };
-            let y = widgets::footnote(&mut c, t, f, y, &note);
+            lines.push(tail);
             if *overwriting {
-                let note = l.pick([
+                lines.push(l.pick([
                     "正在覆盖当前系统，安装完成前重启将无法进入系统。",
                     "正在覆寫目前的系統，安裝完成前重新啟動將無法進入系統。",
                     "The current system is being written over, so a reboot before the install finishes starts no system.",
-                ]);
-                widgets::footnote(&mut c, t, f, y, note)
-            } else {
-                y
+                ]).to_string());
             }
+            let y = widgets::terminal_panel(&mut c, t, f, y + t.m.dp(4.0), &lines, pace.as_deref());
+            y
         }
         Install::Merging { share: merged, .. } => {
             // The bar the writing had goes on with the merge: the slot that
@@ -2935,7 +2928,9 @@ pub fn installing(cx: &Ctx) -> Frame {
             widgets::footnote(&mut c, t, f, track.y + track.h, back)
         }
         Install::Moduleing { id, step, done, total } => {
+            // 显示「在做什么」+ 走到第几个，不然只有一条不知道在干嘛的条子。
             let detail = match step {
+                Some(step) if *total > 0 => format!("{step} {done} / {total}"),
                 Some(step) => step.clone(),
                 None => l.pick(["正在解开模块", "正在解開模組", "Unpacking the module"]).to_string(),
             };
