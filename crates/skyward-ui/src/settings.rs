@@ -22,7 +22,7 @@ const STORAGE: &str = "storage";
 const USB_DRIVE: &str = "usb_drive";
 /// The logs exported, and where they go, by name, in the order of the page
 /// that exports them.
-const LOGS: [&str; 2] = ["recovery", "kernel"];
+const LOGS: [&str; 4] = ["recovery", "kernel", "system", "last_start"];
 const LOG_PLACES: [&str; 2] = ["temporary", "storage"];
 
 /// 手动指定的 IPv4：地址、掩码、网关，和 DNS（逗号或空格分隔，可空，空则用网关）。
@@ -428,6 +428,12 @@ impl Settings {
         state.compress = self.backup.compress;
         state.verify = self.backup.verify;
         state.logs = picked(&self.logs.kinds, &LOGS);
+        // 老设置文件里只有 recovery 与 kernel 两项：新加的那两项在它里面
+        // 一个都没有时按开着算，升上来不会平白少导出两份（2026-12-14）。
+        if !self.logs.kinds.iter().any(|k| k == "system" || k == "last_start") {
+            state.logs[2] = true;
+            state.logs[3] = true;
+        }
         if let Some(at) = LOG_PLACES.iter().position(|place| *place == self.logs.to) {
             state.logs_to = at;
         }

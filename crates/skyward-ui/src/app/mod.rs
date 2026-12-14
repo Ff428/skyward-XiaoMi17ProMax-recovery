@@ -1000,7 +1000,7 @@ pub enum Effect {
     /// Save the logs chosen, the recovery's own and the kernel's, into a
     /// folder of their own in internal storage or the temporary folder,
     /// saying where with [`App::report`].
-    ExportLogs { recovery: bool, kernel: bool, storage: bool },
+    ExportLogs { recovery: bool, kernel: bool, system: bool, last_start: bool, storage: bool },
     /// 把选中的内置壁纸按屏幕大小算出来（2026-11-28）。
     ReadWallpaper,
     /// 去掉壁纸：连解锁页那份持久化副本一起删掉（2026-11-29）。

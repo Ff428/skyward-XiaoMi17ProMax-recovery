@@ -1,3 +1,15 @@
+# V4 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- 导出日志页补齐成四项，跟上游一致：Recovery 日志 / 内核日志 / **Logcat** /
+  **上次开机的记录（pstore）**，各带一个勾，四项互不影响。
+- 导出内容随勾选走：勾了 Logcat 才带 `logcat.log`（logd 活着时用 live 已抄下的那份，
+  否则现跑一次 `logcat -d`）；勾了「上次开机的记录」才挂 pstore、带 `pstore/`；
+  任何一项都照样附 `device.txt`。
+- 设置文件向后兼容：老文件里只有 recovery / kernel 两项时，新加的两项按「开着」算。
+- 版本 `Cargo.toml` `4.0.0`，产物 `skyward-V4-XiaoMi17ProMax.img`。
+
+---
+
 # V3 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - 日志导出补齐（对齐上游 0.6.0 的日志那一版）：导出里现在多一份 `device.txt`

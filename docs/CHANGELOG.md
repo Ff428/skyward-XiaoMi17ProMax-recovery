@@ -4,6 +4,18 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V4 · 日志导出页补齐四项（2026-12-14）
+
+- `skyward-ui`：`state.logs` 由 `[bool; 2]` 变成 `[bool; 4]`；`Effect::ExportLogs`
+  多带 `system` 与 `last_start`；导出页多两行（Logcat、上次开机的记录），四行各自打勾；
+  页脚补上 `device.txt` 的说明。
+- `skyward-ui/settings.rs`：`LOGS` 由 `["recovery","kernel"]` 扩成四项；
+  老设置文件里没有新名字时，新两项按开着读，升级后不会平白少两份。
+- `skyward/src/ui.rs`：`export_logs` 按四个开关各写各的；`logcat()` 走
+  `/system/bin/logcat -d -b main,system,crash -v threadtime -v year -v zone`；
+  pstore 只在勾了「上次开机的记录」时挂载并带走。
+- 版本 `4.0.0`。
+
 ## V3 · 日志导出补齐（2026-12-14）
 
 对齐上游 0.6.0 那条「导出 logcat、上次启动内核留的记录、这台机已知的信息」。

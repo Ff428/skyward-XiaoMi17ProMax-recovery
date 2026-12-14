@@ -510,7 +510,7 @@ fn read_layouts(into: &Path) -> Result<Vec<skyward_ui::layout::File>> {
 /// 以及 logd 已经抄下来的那份 logcat。找不到就空着，不让整次导出失败。
 const KEPT_RECORDS: &str = "pstore";
 
-fn export_logs(recovery: bool, kernel: bool, device: &str, into: &Path, zone: &TimeZone) -> Result<PathBuf> {
+fn export_logs(recovery: bool, kernel: bool, system: bool, last_start: bool, device: &str, into: &Path, zone: &TimeZone) -> Result<PathBuf> {
     let there = into.ancestors().find(|p| p.exists()).context("the root is always there")?;
     let ownership = ownership(there)?;
     let folder = into.join(skyward_ui::fmt::stamp(unix_now()?, zone));
@@ -545,24 +545,40 @@ fn export_logs(recovery: bool, kernel: bool, device: &str, into: &Path, zone: &T
         save(Path::new("kernel.log"), skyward_sys::kernel_log()?.as_bytes())?;
     }
     // logd 活着时 logcat 那份已经由 live 抄下来了，直接带走。
-    if let Ok(log) = fs::read(Path::new(crate::live::LIVE).join("logcat.log")) {
-        save(Path::new("logcat.log"), &log)?;
+    if system {
+        if let Ok(log) = fs::read(Path::new(crate::live::LIVE).join("logcat.log")) {
+            save(Path::new("logcat.log"), &log)?;
+        } else if let Ok(log) = logcat() {
+            save(Path::new("logcat.log"), &log)?;
+        }
     }
     // 上次启动内核留的记录：pstore 挂上就能读，只读挂载，读不动就跳过。
-    let records = kept_records();
-    if !records.is_empty() {
-        skyward_files::make_folders(&folder.join(KEPT_RECORDS), ownership)?;
-    }
-    for record in records {
-        let Some(name) = record.file_name() else { continue };
-        match fs::read(&record) {
-            Ok(kept) => save(&Path::new(KEPT_RECORDS).join(name), &kept)?,
-            Err(e) => {
-                let _ = skyward_sys::kmsg(&format!("{} is left out of the export: {e:#}", record.display()));
+    if last_start {
+        let records = kept_records();
+        if !records.is_empty() {
+            skyward_files::make_folders(&folder.join(KEPT_RECORDS), ownership)?;
+        }
+        for record in records {
+            let Some(name) = record.file_name() else { continue };
+            match fs::read(&record) {
+                Ok(kept) => save(&Path::new(KEPT_RECORDS).join(name), &kept)?,
+                Err(e) => {
+                    let _ = skyward_sys::kmsg(&format!("{} is left out of the export: {e:#}", record.display()));
+                }
             }
         }
     }
     Ok(folder)
+}
+
+/// logd 已经不在时，直接问 logcat 要一份：拿不到就不放这份日志，别让整次导出失败。
+fn logcat() -> Result<Vec<u8>> {
+    const LOGCAT: &str = "/system/bin/logcat";
+    let out = std::process::Command::new(LOGCAT)
+        .args(["-d", "-b", "main,system,crash", "-v", "threadtime", "-v", "year", "-v", "zone"])
+        .output()
+        .with_context(|| format!("run {LOGCAT}"))?;
+    Ok(out.stdout)
 }
 
 /// 内核跨上次重启留在内存里的那批记录：pstore 没挂就只读挂一次——挂上之后
@@ -5910,12 +5926,12 @@ impl Pages<'_> {
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
             // Logs that cannot be saved are the page's to report;
             // the recovery carries on.
-            Effect::ExportLogs { recovery, kernel, storage } => {
+            Effect::ExportLogs { recovery, kernel, system, last_start, storage } => {
                 let into = match storage {
                     true => Path::new(skyward_crypto::data::SDCARD).join(STORAGE_LOGS),
                     false => PathBuf::from(TMP_LOGS),
                 };
-                match export_logs(recovery, kernel, &self.info.report(&skyward_info::reported_props()), &into, self.app.state.zone()) {
+                match export_logs(recovery, kernel, system, last_start, &self.info.report(&skyward_info::reported_props()), &into, self.app.state.zone()) {
                     Ok(folder) => self.app.report(&skyward_ui::fmt::exported(self.app.state.lang, &folder.display().to_string()), now),
                     Err(e) => self.app.report(&skyward_ui::fmt::export_failed(self.app.state.lang, &format!("{e:#}")), now),
                 }

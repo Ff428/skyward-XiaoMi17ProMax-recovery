@@ -802,13 +802,14 @@ impl App {
                 self.refresh();
             }
             Action::ExportLogs => {
-                let ([recovery, kernel], storage) = (self.state.logs, self.state.logs_to == 1);
-                if !recovery && !kernel {
+                let [recovery, kernel, system, last_start] = self.state.logs;
+                let storage = self.state.logs_to == 1;
+                if !recovery && !kernel && !system && !last_start {
                     self.say(l.pick(["请选择要导出的日志", "請選擇要匯出的記錄", "Choose the logs to export"]), now);
                 } else if storage && !self.state.data.storage_open() {
                     self.say(l.pick(DECRYPT_FIRST), now);
                 } else {
-                    return vec![Effect::ExportLogs { recovery, kernel, storage }];
+                    return vec![Effect::ExportLogs { recovery, kernel, system, last_start, storage }];
                 }
             }
             Action::PickSlot(slot) => {

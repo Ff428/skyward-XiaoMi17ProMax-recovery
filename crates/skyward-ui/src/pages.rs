@@ -8127,8 +8127,22 @@ pub fn logs(cx: &Ctx) -> Frame {
         Row::new(l.pick(["内核日志", "核心記錄", "Kernel log"]))
             .subtitle(l.pick(["本次开机以来的内核消息", "本次開機以來的核心訊息", "The kernel's messages since this start"]))
             .trail(Trail::Check(s.logs[1])),
+        Row::new(l.pick(["Logcat", "Logcat", "Logcat"]))
+            .subtitle(l.pick([
+                "本次开机以来系统程序写入的日志",
+                "本次開機以來系統程式寫入的記錄",
+                "What the system's programs have written since this start",
+            ]))
+            .trail(Trail::Check(s.logs[2])),
+        Row::new(l.pick(["上次开机的记录", "上次開機的記錄", "The last start's records"]))
+            .subtitle(l.pick([
+                "重启前的内核消息，以及内核崩溃时写入的记录（pstore）",
+                "重新啟動前的核心訊息，以及核心崩潰時寫入的記錄（pstore）",
+                "The kernel's messages up to the last restart, and what it wrote as it stopped (pstore)",
+            ]))
+            .trail(Trail::Check(s.logs[3])),
     ]);
-    out.extend(hits(&parts.rows, &[Action::LogPart(0), Action::LogPart(1)]));
+    out.extend(hits(&parts.rows, &[Action::LogPart(0), Action::LogPart(1), Action::LogPart(2), Action::LogPart(3)]));
     let y = widgets::section(&mut c, t, f, parts.bottom, l.pick(["保存到", "儲存到", "Save to"]));
     let storage = l.pick(match cx.state.data.storage_open() {
         true => ["Skyward/logs 文件夹", "Skyward/logs 資料夾", "The Skyward/logs folder"],
@@ -8142,9 +8156,9 @@ pub fn logs(cx: &Ctx) -> Frame {
     ]);
     out.extend(hits(&places.rows, &[Action::LogsTo(0), Action::LogsTo(1)]));
     let note = l.pick([
-        "每次导出保存在以导出时间命名的文件夹中。重启后将清空临时文件夹。",
-        "每次匯出儲存在以匯出時間命名的資料夾中。重新啟動後將清空暫存資料夾。",
-        "Each export goes in a folder named by when it was made. A reboot empties the temporary folder.",
+        "每次导出保存在以导出时间命名的文件夹中，并附带 device.txt，其中包含机型、系统版本和启动状态。重启后将清空临时文件夹。",
+        "每次匯出儲存在以匯出時間命名的資料夾中，並附帶 device.txt，其中包含機型、系統版本和啟動狀態。重新啟動後將清空暫存資料夾。",
+        "Each export goes in a folder named by when it was made, with device.txt beside it: the model, the system's version and how the phone started. A reboot empties the temporary folder.",
     ]);
     let y = widgets::footnote(&mut c, t, f, places.bottom, note);
     let export = widgets::button(&mut c, t, f, y + t.m.dp(24.0), l.pick(["导出", "匯出", "Export"]));
