@@ -1,3 +1,13 @@
+# V9 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **刷完镜像要手动关一下 ADB 再打开才连得上**：`skyward-sys::usb::ensure()` 在页面起来后
+  （启动 +1.5 s，自己的线程里）把端口从 `none` 重新配成该有的样子，等于替用户做那一次
+  「关掉再打开」，让 Windows 重新枚举；只在端口该有 adb 时做。
+  日志会写三行：`the port is … with adbd …; it is taken back to …`、`the port is … again, adbd …`。
+- 版本 `Cargo.toml` `9.0.0`，产物 `skyward-V9-XiaoMi17ProMax.img`。
+
+---
+
 # V8 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - **关掉再打开 adb 回不来**：带 adb 的配置到位后还要确认 `init.svc.adbd` 真在跑，

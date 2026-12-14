@@ -2,7 +2,7 @@
 //! `sys.usb.config` asks: adb while the recovery waits, with files over MTP
 //! beside it while file transfer is on.
 
-use crate::{prop, set_prop, wait_prop};
+use crate::{kmsg, prop, set_prop, wait_prop};
 use anyhow::{ensure, Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -108,6 +108,25 @@ pub fn set(config: &str, timeout: Duration) -> Result<()> {
 /// Hand the port to `config` through "none", which stops the programs
 /// serving it and takes every function off; init then sets the port up
 /// once the programs behind the new configuration are ready.
+/// 把端口重新配成它该有的样子，让电脑重新枚举一次。
+///
+/// 开机时 init 配的那次，Windows 有时接不住：设备在总线上、`sys.usb.state` 也对，
+/// 但 adb 端永远等不到，非要在页面上把 adb 关一下再打开（那正好是一次重新枚举）
+/// 才会连上（2026-12-14 真机）。这里就替那一手，只在端口该有 adb 的时候做。
+/// 返回是否真的重配了一次。
+pub fn ensure(timeout: Duration) -> Result<bool> {
+    let wanted = resting();
+    if !wanted.contains("adb") {
+        return Ok(false);
+    }
+    let (state, adbd) = (prop("sys.usb.state"), prop("init.svc.adbd"));
+    kmsg(&format!("the port is {state:?} with adbd {adbd:?}; it is taken back to {wanted}"))?;
+    set("none", timeout)?;
+    set(wanted, timeout)?;
+    kmsg(&format!("the port is {wanted} again, adbd {:?}", prop("init.svc.adbd")))?;
+    Ok(true)
+}
+
 pub fn switch(config: &str, timeout: Duration) -> Result<()> {
     // 已经就是这个配置时不再走一遍 "none"：那会让电脑把设备当成拔掉又插上，
     // Windows 有时接不回新的配置，设备就整个消失（2026-12-14 的日志：

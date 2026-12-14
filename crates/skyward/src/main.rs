@@ -1269,6 +1269,14 @@ fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_co
                 skyward_sys::kmsg(&format!("devices not brought up: {e:#}"))?;
             }
             skyward_sys::kmsg(&format!("brought up in {:.2} s", started.elapsed().as_secs_f64()))?;
+            // 端口在开机时被 init 配过一次，电脑有时接不住；等页面起来了再重新配一次，
+            // 让 Windows 重新枚举（2026-12-14：刷完镜像要手动关一下 adb 才会连上）。
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Err(e) = skyward_sys::usb::ensure(std::time::Duration::from_secs(5)) {
+                    let _ = skyward_sys::kmsg(&format!("the port was not taken back: {e:#}"));
+                }
+            });
             Ok(programs)
         }
         Err(e) => {

@@ -4,6 +4,14 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V9 · 开机后自动把端口重配一次（2026-12-14）
+
+- `skyward-sys/src/usb.rs`：新增 `ensure(timeout)` —— 端口该有 adb 时，`set("none")`
+  再 `set(resting())`，逼电脑重新枚举；三行日志说明重配前后 `sys.usb.state` 与 `init.svc.adbd`。
+- `skyward/src/main.rs`：`brought up in … s` 之后起一个线程，等 1.5 s 调一次 `ensure`。
+- 依据：真机反馈「刷入新镜像后要关一下 ADB 再打开才会连上；以前刷完会自动连」。
+- 版本 `9.0.0`。
+
 ## V8 · adb 回不来与 MTP 断线（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：`set()` 在配置含 `adb` 时确认 `init.svc.adbd` 为 `running`，
