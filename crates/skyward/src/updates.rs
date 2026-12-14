@@ -71,6 +71,8 @@ pub enum Event {
     /// 这一轮下载走的是哪个源，只写主机名（`ghfast.top`、`github.com`）：
     /// 页面把它跟在速度后面，慢的时候一眼看出在直连还是走镜像。
     From(String),
+    /// 断网了：true = 开始等网络回来后从断点续传，false = 网络回来接着下了（2026-12-14）。
+    Waiting(bool),
     /// Skyward's build is written into the recovery partitions and read
     /// back: bytes so far, of all.
     Writing { done: u64, total: u64 },
@@ -346,6 +348,8 @@ fn fetch(
     let mut samples: Vec<(Instant, u64)> = Vec::new();
     let mut told = Instant::now() - PROGRESS_EVERY;
     let mut sources_tried = 0usize;
+    // 正在等网络回来（断网时不计失败、不换源，每两秒从同一个 .part 接着下）。
+    let mut waiting = false;
     loop {
         if stop.load(Ordering::Relaxed) {
             return End::Stopped;
@@ -390,7 +394,7 @@ fn fetch(
             }
             last = Some((p, rate));
         };
-        let result = download::fetch(&a, &urls[url], path, sum, stop, &slow, &mut progress);
+        let result = download::fetch(&a, &urls[url], path, sum, None, stop, &slow, &mut progress);
         // How far it came shows in the end, whatever stopped it.
         if let Some((p, rate)) = last {
             tell(Event::Progress(p, rate));
@@ -414,6 +418,31 @@ fn fetch(
             host(&urls[url]),
             if too_slow { " (too slow, the next source is taken)" } else { "" }
         ));
+        // 断网（连不上服务器 / 服务器答得不像话）：不算失败、不换源，.part 留着，
+        // 隔两秒从断点接着下，等网络回来（2026-12-14，对齐上游 0.6.0 的续传）。
+        let unreached = !too_slow && (e.is::<download::Unreached>() || e.is::<download::Misdescribed>());
+        if unreached {
+            if !waiting {
+                waiting = true;
+                tell(Event::Waiting(true));
+                let _ = skyward_sys::kmsg(&format!(
+                    "downloading {name} from {}: the network is unreachable, waiting to go on from what is downloaded: {e:#}",
+                    host(&urls[url])
+                ));
+            }
+            let until = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < until {
+                if stop.load(Ordering::Relaxed) {
+                    return End::Stopped;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            continue;
+        }
+        if waiting && gained {
+            waiting = false;
+            tell(Event::Waiting(false));
+        }
         if e.is::<Refused>() {
             match refused(&a) {
                 Again::From(fresh) => {

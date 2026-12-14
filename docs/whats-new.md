@@ -1,3 +1,18 @@
+# V13 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **队列第 4 项：断网等待并续传**（对齐上游 0.6.0 的 `3d4d10d`）。
+- `skyward-net/src/download.rs`：`fetch` 多一个 `length: Option<u64>`（已知包长度时核对，
+  不符算 `Misdescribed::Length`）；新增 `Unreached`（连不上 / 中途断）、`Misdescribed`
+  （服务器答得不像话）、`on_the_way()`、`Tries / Next::{Wait, Retry, GiveUp}`。
+  本仓库原来的 `TooSlow` / `slow`（源太慢就换源）保留，两者并存。
+- `skyward/src/updates.rs`：下载失败若是 `Unreached` / `Misdescribed`，**不计失败、不换源**，
+  `.part` 留着，每 2 秒从同一个断点接着下，等网络回来；`Event::Waiting(true/false)` 通知界面。
+- `skyward/src/ui.rs`：系统更新与 Skyward 更新两处都接 `Waiting`，提示「断网了，等网络回来
+  从断点继续下载…」/「网络回来了，继续下载」。
+- 版本 `Cargo.toml` `13.0.0`，产物 `skyward-V13-XiaoMi17ProMax.img`。
+
+---
+
 # V12 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - 真机两项都试过：ADB 调试与文件传输是**同一个总开关** —— 打开就连上，关掉就整条 USB 掉线

@@ -4371,6 +4371,14 @@ impl Pages<'_> {
             match ev {
                 updates::Event::Progress(progress, rate) => self.app.download_progress(progress, rate),
                 updates::Event::From(from) => self.app.download_from(from),
+                updates::Event::Waiting(on) => {
+                    let l = self.app.state.lang;
+                    let text = l.pick(match on {
+                        true => ["断网了，等网络回来从断点继续下载…", "斷網了，等網路回來從斷點繼續下載…", "No network: waiting for it to come back, then going on from where it stopped"],
+                        false => ["网络回来了，继续下载", "網路回來了，繼續下載", "The network is back: going on with the download"],
+                    });
+                    self.app.report(text, now);
+                }
                 updates::Event::Ended(end) => {
                     let release = self.app.state.newest().context("a download is of the newest system")?.clone();
                     let end = match end {
@@ -4417,6 +4425,14 @@ impl Pages<'_> {
             match ev {
                 updates::Event::Progress(progress, rate) => self.app.skyward_progress(SkywardStage::Download(progress), rate),
                 updates::Event::From(from) => self.app.skyward_from(from),
+                updates::Event::Waiting(on) => {
+                    let l = self.app.state.lang;
+                    let text = l.pick(match on {
+                        true => ["断网了，等网络回来从断点继续下载…", "斷網了，等網路回來從斷點繼續下載…", "No network: waiting for it to come back, then going on from where it stopped"],
+                        false => ["网络回来了，继续下载", "網路回來了，繼續下載", "The network is back: going on with the download"],
+                    });
+                    self.app.report(text, now);
+                }
                 updates::Event::Writing { done, total } => self.app.skyward_progress(SkywardStage::Write { done, total }, 0),
                 updates::Event::Ended(end) => {
                     let end = match end {

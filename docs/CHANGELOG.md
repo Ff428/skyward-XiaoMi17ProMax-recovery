@@ -4,6 +4,17 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V13 · 断网等待并续传（队列第 4 项，2026-12-14）
+
+- `skyward-net/src/download.rs`：合入上游 `Unreached` / `Misdescribed` / `on_the_way` /
+  `Tries` / `Next` 与 `fetch(…, length, stop, slow, …)` 双参数版本；`head`/`get`/读 body
+  的失败分别包成 `Unreached(...)`。
+- `skyward/src/updates.rs`：`Event::Waiting(bool)` 新增；失败为 `Unreached|Misdescribed`
+  时 `waiting=true` 并 2 秒一轮重试（`.part` 保留 → 从断点续传），成功拿到新字节后
+  `Waiting(false)`；`download::fetch(..., None, stop, &slow, ...)`。
+- `skyward/src/ui.rs`：两处 `updates::Event` 处理加 `Waiting` 提示。
+- 版本 `13.0.0`。
+
 ## V12 · 两个开关合并成一个 USB 总开关（2026-12-14）
 
 - `skyward-ui/src/pages.rs`：设置页去掉 `ADB 调试` 行；文件传输页副标题与脚注改成「USB 总开关」的说法。
