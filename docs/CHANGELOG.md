@@ -4,6 +4,37 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V3 · 日志导出补齐（2026-12-14）
+
+对齐上游 0.6.0 那条「导出 logcat、上次启动内核留的记录、这台机已知的信息」。
+
+**日志**
+
+- `skyward-info`：新增 `REPORTED_PROPS`（31 条，不含序列号一类能区分同型号不同台机的属性）、
+  `reported_props()`（再并上 `init.svc.*` 服务状态）、`DeviceInfo::report()`、
+  `PSTORE` 与 `kept_records()`。
+- `skyward/src/ui.rs`：`export_logs` 现在多写 `device.txt`，把 `pstore/` 里内核跨上次重启留的
+  记录原样带走（只读挂载，挂不上就跳过并写内核日志），并把 `live/logcat.log` 一起放进导出目录。
+- `skyward/src/live.rs`：zip 那条导出同样多一份 `device.txt`。
+
+**版本**
+
+- `Cargo.toml` `3.0.0`，产物 `skyward-V3-XiaoMi17ProMax.img`。
+
+**还没进这一版**（按上游 0.6.0/0.6.1 的提交逐条对照）
+
+| 待做 | 上游提交 | 落点 |
+|---|---|---|
+| 备份起名与备注、读不出来跳过、Media 分块、恢复跨槽提示 | `9110ad6` `588922b` `39a92f7` | `skyward-backup`（FORMAT 2/3、`Part::Media`、`Manifest.android/unread`）+ `skyward/src/backup.rs` + 备份页 |
+| 安装电量门槛、分区剩余空间、无文件名选分区、拒绝别机型镜像 | `d4a5929` `89a1b09` `e11a570` `1e0a989` | `skyward-install`（`LowCharge` / `low_charge_now`）+ `skyward/src/ui.rs` + `skyward-ui/src/app/install.rs` |
+| 恢复出厂重做（两种模式 + 占用预览） | `ea3d5c7` `b4fcf7a` | 新增 `skyward/src/reset.rs` + `wipe.rs` + 清除页 |
+| 断网等待并续传 | `3d4d10d` | `skyward-net/src/download.rs` + `updates.rs` |
+| 安全硬件降级说明与等待计数 | `548b607` | `skyward/src/decrypt.rs` + `skyward-ui/src/app/decrypt.rs` |
+| 多指输入、光标落点、编辑器（撤销/选区/查找替换/行号）、宽屏分栏、亮度刻度 | `1e21eca` `5ff1679` `6d339d4` `baeec0e` | `skyward-ui`：`app/typing.rs`、`app/editing.rs`、`editor/`、`line.rs`、`slots.rs`、`app/split.rs`、`app/brightness.rs` |
+
+这一批都要动 `crates/skyward-ui` 的页面层，而本仓库的 UI 是从另一条线演进过来的
+（`pages.rs` 8790 行 vs 上游 3528 行），不是逐字 diff 能合的，得一项一项搬。
+
 ## V2 · 版本号走到 2.0.0（2026-12-14）
 
 按 `main` 这一套源码重出一版，功能与 V1 相同，改的是版本号与产物名。

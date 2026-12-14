@@ -166,8 +166,9 @@ mod tests {
 }
 
 /// 把这一套现场打成一个 zip，交到 `to`（`/sdcard`），回写出的路径
-/// （2026-12-12，日志导出）。
-pub fn export(to: &Path) -> anyhow::Result<PathBuf> {
+/// （2026-12-12，日志导出）。`device` 是这台机叫什么、怎么起的，作为
+/// `device.txt` 一起进去（2026-12-14）。
+pub fn export(to: &Path, device: &str) -> anyhow::Result<PathBuf> {
     use std::io::Write;
     let live = Path::new(LIVE);
     let stamp = std::time::SystemTime::now()
@@ -178,6 +179,8 @@ pub fn export(to: &Path) -> anyhow::Result<PathBuf> {
     let file = fs::File::create(&out)?;
     let mut zip = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("device.txt", opts)?;
+    zip.write_all(device.as_bytes())?;
     for name in ["recovery.log", "kernel.log", "logcat.log"] {
         if let Ok(data) = fs::read(live.join(name)) {
             zip.start_file(name, opts)?;

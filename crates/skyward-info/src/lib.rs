@@ -7,7 +7,7 @@ use std::ffi::CStr;
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Mutex;
 
@@ -656,4 +656,120 @@ mod tests {
         assert!(!said_online(Err(Error::from(ErrorKind::NotFound))).unwrap(), "a supply without the file");
         assert!(said_online(Err(Error::from(ErrorKind::PermissionDenied))).is_err(), "anything else is an error");
     }
+}
+
+
+/// 导出日志时一起带走的那批属性：这台机怎么起的、是什么、装了什么。
+/// 能区分同一型号不同台机的（序列号一类）一项也不收。
+pub const REPORTED_PROPS: [&str; 31] = [
+    "ro.board.platform",
+    "ro.boot.bootdevice",
+    "ro.boot.bootreason",
+    "ro.boot.dynamic_partitions",
+    "ro.boot.flash.locked",
+    "ro.boot.hardware.sku",
+    "ro.boot.hwc",
+    "ro.boot.hwlevel",
+    "ro.boot.hwversion",
+    "ro.boot.product.hardware.sku",
+    "ro.boot.secureboot",
+    "ro.boot.slot_suffix",
+    "ro.boot.vbmeta.device_state",
+    "ro.boot.verifiedbootstate",
+    "ro.boot.veritymode",
+    "ro.bootloader",
+    "ro.bootmode",
+    "ro.build.ab_update",
+    "ro.build.fingerprint",
+    "ro.build.type",
+    "ro.build.version.incremental",
+    "ro.build.version.release",
+    "ro.build.version.sdk",
+    "ro.build.version.security_patch",
+    "ro.hardware",
+    "ro.product.device",
+    "ro.product.mod_device",
+    "ro.product.model",
+    "ro.product.name",
+    "sys.usb.config",
+    "sys.usb.state",
+];
+
+/// init 给每个它拉起的服务记的状态，这些前缀下的属性一并导出。
+const SERVICES: &str = "init.svc.";
+
+/// 导出用的属性，按名字排好：上面那批 + init 的服务状态。
+pub fn reported_props() -> Vec<(String, String)> {
+    let mut set: Vec<(String, String)> = REPORTED_PROPS.iter().filter_map(|name| Some((name.to_string(), prop(name)?))).collect();
+    set.extend(skyward_sys::props(SERVICES));
+    set.sort();
+    set
+}
+
+impl DeviceInfo {
+    /// 一份给排障看的报告：Skyward 的版本、这台机已知的信息一行一条，
+    /// 随后是 `props` 里的属性（按 `getprop` 的形状排）。
+    pub fn report(&self, props: &[(String, String)]) -> String {
+        let cpu = match self.cpu.max_khz {
+            Some(khz) => format!("{} cores, up to {khz} kHz", self.cpu.cores),
+            None => format!("{} cores", self.cpu.cores),
+        };
+        let storage = match self.storage.free {
+            Some(free) => format!("{} bytes, {free} free", self.storage.total),
+            None => format!("{} bytes", self.storage.total),
+        };
+        let facts: [(&str, Option<String>); 16] = [
+            ("model", Some(self.model.clone())),
+            ("codename", Some(self.codename.clone())),
+            ("soc", self.soc.as_ref().map(|soc| soc.en.clone())),
+            ("cpu", Some(cpu)),
+            ("ram", Some(format!("{} KiB", self.ram_kib))),
+            ("panel", self.panel.map(|(w, h)| format!("{w}x{h}"))),
+            ("system", self.os_version.clone()),
+            ("android", self.android.clone()),
+            ("security patch", self.security_patch.map(|p| format!("{:04}-{:02}-{:02}", p.year, p.month, p.day))),
+            ("kernel", Some(self.kernel.clone())),
+            ("storage", Some(storage)),
+            ("battery", self.battery.as_ref().map(|b| format!("{}%, {:?}", b.level, b.charge))),
+            ("slot", self.slot.map(|slot| slot.letter().to_string())),
+            ("update", Some(format!("{:?}", self.snapshot))),
+            ("bootloader", self.boot.unlocked.map(|unlocked| if unlocked { "unlocked" } else { "locked" }.to_string())),
+            ("verified boot", self.boot.verified.clone()),
+        ];
+        let mut text = format!("Skyward {RUNNING}\n");
+        for (name, value) in facts {
+            if let Some(value) = value {
+                text.push_str(&format!("{name}: {value}\n"));
+            }
+        }
+        if !props.is_empty() {
+            text.push('\n');
+        }
+        for (name, value) in props {
+            text.push_str(&format!("[{name}]: [{value}]\n"));
+        }
+        text
+    }
+}
+
+/// 内核跨上次重启把现场留在内存里的地方（pstore），挂上就能读。
+pub const PSTORE: &str = "/sys/fs/pstore";
+
+/// `folder` 里的那批记录，按名字排；内核一条没留时为空。
+pub fn kept_records(folder: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e).with_context(|| format!("list {}", folder.display())),
+    };
+    let mut records = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("list {}", folder.display()))?;
+        let kind = entry.file_type().with_context(|| format!("look at {}", entry.path().display()))?;
+        if kind.is_file() {
+            records.push(entry.path());
+        }
+    }
+    records.sort();
+    Ok(records)
 }

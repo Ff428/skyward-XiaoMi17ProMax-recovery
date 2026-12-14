@@ -1,3 +1,25 @@
+# V3 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- 日志导出补齐（对齐上游 0.6.0 的日志那一版）：导出里现在多一份 `device.txt`
+  （Skyward 版本 + 这台机已知的信息 + 31 条属性 + `init.svc.*` 服务状态），
+  多一份 `pstore/`（内核跨上次重启留的记录，只读挂载后原样带走），
+  并把 logd 已抄下的 `logcat.log` 一并放进导出目录。
+- zip 那条导出（首页「导出日志」）同样多一份 `device.txt`。
+- 版本 `Cargo.toml` `3.0.0`，产物 `skyward-V3-XiaoMi17ProMax.img`。
+- 其余 0.6.x 功能（备份命名/未读、安装电量门槛、清除重做、编辑器/分屏/多指/亮度）
+  还没进这一版，见 `docs/CHANGELOG.md` 的 V3 一节里那张表。
+
+## 刷入
+
+```sh
+adb reboot bootloader
+fastboot flash recovery_a skyward-V3-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V3-XiaoMi17ProMax.img
+fastboot reboot recovery
+```
+
+---
+
 # V2 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - 出包版本号走到 `2.0.0`：产物 `skyward-V2-XiaoMi17ProMax.img`，100 MiB 裸分区，

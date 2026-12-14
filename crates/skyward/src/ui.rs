@@ -506,19 +506,25 @@ fn read_layouts(into: &Path) -> Result<Vec<skyward_ui::layout::File>> {
     Ok(out)
 }
 
-fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: &TimeZone) -> Result<PathBuf> {
+/// 导出日志时顺手带走的那些现场：内核跨上次重启留在内存里的记录（pstore），
+/// 以及 logd 已经抄下来的那份 logcat。找不到就空着，不让整次导出失败。
+const KEPT_RECORDS: &str = "pstore";
+
+fn export_logs(recovery: bool, kernel: bool, device: &str, into: &Path, zone: &TimeZone) -> Result<PathBuf> {
     let there = into.ancestors().find(|p| p.exists()).context("the root is always there")?;
     let ownership = ownership(there)?;
     let folder = into.join(skyward_ui::fmt::stamp(unix_now()?, zone));
     skyward_files::make_folders(&folder, ownership)?;
-    let save = |name: &str, contents: &[u8]| -> Result<()> {
+    let save = |name: &Path, contents: &[u8]| -> Result<()> {
         let path = folder.join(name);
         let mut file = skyward_files::make_file(&path, ownership)?;
         file.write_all(contents).with_context(|| format!("write {}", path.display()))?;
         file.sync_all().with_context(|| format!("write {}", path.display()))
     };
+    // 这台机是什么、怎么起的：排障时先看这一份（2026-12-14）。
+    save(Path::new("device.txt"), device.as_bytes())?;
     if recovery {
-        save("recovery.log", &fs::read(skyward_sys::LOG).with_context(|| format!("read {}", skyward_sys::LOG))?)?;
+        save(Path::new("recovery.log"), &fs::read(skyward_sys::LOG).with_context(|| format!("read {}", skyward_sys::LOG))?)?;
         // What update_engine wrote is kept in the recovery's own folder
         // while it runs, and on the partition that outlives the restart
         // once it ends: an export taken after the phone has started the
@@ -527,18 +533,53 @@ fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: &TimeZone) -> Re
             .iter()
             .find_map(|path| fs::read(path).ok().map(|log| (*path, log))) {
             let _ = skyward_sys::kmsg(&format!("the logs are taken from {path}"));
-            save("update_engine.log", &log)?;
+            save(Path::new("update_engine.log"), &log)?;
         }
         match fs::read(skyward_install::SCRIPT_LOG) {
-            Ok(log) => save("install-script.log", &log)?,
+            Ok(log) => save(Path::new("install-script.log"), &log)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("read {}", skyward_install::SCRIPT_LOG)),
         }
     }
     if kernel {
-        save("kernel.log", skyward_sys::kernel_log()?.as_bytes())?;
+        save(Path::new("kernel.log"), skyward_sys::kernel_log()?.as_bytes())?;
+    }
+    // logd 活着时 logcat 那份已经由 live 抄下来了，直接带走。
+    if let Ok(log) = fs::read(Path::new(crate::live::LIVE).join("logcat.log")) {
+        save(Path::new("logcat.log"), &log)?;
+    }
+    // 上次启动内核留的记录：pstore 挂上就能读，只读挂载，读不动就跳过。
+    let records = kept_records();
+    if !records.is_empty() {
+        skyward_files::make_folders(&folder.join(KEPT_RECORDS), ownership)?;
+    }
+    for record in records {
+        let Some(name) = record.file_name() else { continue };
+        match fs::read(&record) {
+            Ok(kept) => save(&Path::new(KEPT_RECORDS).join(name), &kept)?,
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("{} is left out of the export: {e:#}", record.display()));
+            }
+        }
     }
     Ok(folder)
+}
+
+/// 内核跨上次重启留在内存里的那批记录：pstore 没挂就只读挂一次——挂上之后
+/// 那些记录要等内核自己清，动一下就少一条。内核不留记录时为空。
+fn kept_records() -> Vec<PathBuf> {
+    let at = Path::new(skyward_info::PSTORE);
+    if !at.is_dir() {
+        return Vec::new();
+    }
+    if !matches!(mount::is_mount_point(at), Ok(true)) {
+        let options = ["ro", "nodev", "noexec", "nosuid"].map(String::from);
+        if let Err(e) = mount::mount(Path::new("pstore"), at, "pstore", &options) {
+            let _ = skyward_sys::kmsg(&format!("pstore is not mounted, so last start's records are left out: {e:#}"));
+            return Vec::new();
+        }
+    }
+    skyward_info::kept_records(at).unwrap_or_default()
 }
 
 /// Save `frame`, what the panel shows, as a picture named for when it was
@@ -5033,7 +5074,7 @@ impl Pages<'_> {
                     false => PathBuf::from(TMP_LOGS),
                 };
                 let done = std::fs::create_dir_all(&into).map_err(|e| format!("{e:#}")).and_then(|()| {
-                    crate::live::export(&into).map_err(|e| format!("{e:#}"))
+                    crate::live::export(&into, &self.info.report(&skyward_info::reported_props())).map_err(|e| format!("{e:#}"))
                 });
                 match done {
                     Ok(path) => self.app.report(&skyward_ui::fmt::exported(self.app.state.lang, &path.display().to_string()), now),
@@ -5874,7 +5915,7 @@ impl Pages<'_> {
                     true => Path::new(skyward_crypto::data::SDCARD).join(STORAGE_LOGS),
                     false => PathBuf::from(TMP_LOGS),
                 };
-                match export_logs(recovery, kernel, &into, self.app.state.zone()) {
+                match export_logs(recovery, kernel, &self.info.report(&skyward_info::reported_props()), &into, self.app.state.zone()) {
                     Ok(folder) => self.app.report(&skyward_ui::fmt::exported(self.app.state.lang, &folder.display().to_string()), now),
                     Err(e) => self.app.report(&skyward_ui::fmt::export_failed(self.app.state.lang, &format!("{e:#}")), now),
                 }
