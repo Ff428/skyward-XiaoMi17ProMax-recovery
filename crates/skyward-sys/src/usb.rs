@@ -27,12 +27,30 @@ pub fn gadget_state(controllers: &std::path::Path, controller: Option<&str>) -> 
 
 /// What the port offers while nothing else has it.
 pub fn resting() -> &'static str {
+    // 「adb 关、文件传输开」时仍然用 mtp,adb：这台机的 init 不认单独的 "mtp"
+    // 配置，切过去 sys.usb.state 会停在 none，电脑什么也看不到（2026-12-14 真机：
+    // `the port did not take mtp (adb off): sys.usb.state is Some("none") after 5000 ms`）。
+    // adb 那一半改成停掉 adbd 来关，端口不动，也不用重新枚举。
     match (ADB.load(Ordering::Relaxed), MTP.load(Ordering::Relaxed)) {
-        (true, true) => "mtp,adb",
+        (_, true) => "mtp,adb",
         (true, false) => "adb",
-        (false, true) => "mtp",
         (false, false) => "none",
     }
+}
+
+/// 停掉或拉起 adbd（端口配置不变）：关 adb 时让 adb 那一半真的不干活。
+fn adbd(on: bool, timeout: Duration) -> Result<()> {
+    let want = if on { "running" } else { "stopped" };
+    if matches!(prop("init.svc.adbd").as_deref(), Some(s) if s == want) {
+        return Ok(());
+    }
+    set_prop(if on { "ctl.start" } else { "ctl.stop" }, "adbd")?;
+    let start = Instant::now();
+    while !matches!(prop("init.svc.adbd").as_deref(), Some(s) if s == want) {
+        ensure!(start.elapsed() < timeout, "adbd did not become {want} within {} ms", timeout.as_millis());
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
 }
 
 /// adb 是否打开：关掉后端口只留文件传输（2026-12-12）。
@@ -69,6 +87,11 @@ pub fn set_adb(on: bool) -> Result<()> {
         ADB.store(was, Ordering::Relaxed);
         return Err(e);
     }
+    // 端口上 adb 的那一半：只停/起 adbd，不换 USB 配置（关 adb 也不动文件传输）。
+    if let Err(e) = adbd(on, Duration::from_secs(3)) {
+        let _ = kmsg(&format!("adbd was not {}: {e:#}", if on { "started" } else { "stopped" }));
+        return Err(e);
+    }
     Ok(())
 }
 
@@ -87,7 +110,7 @@ pub fn set_mtp(on: bool) {
 pub fn set(config: &str, timeout: Duration) -> Result<()> {
     set_prop("sys.usb.config", config)?;
     wait_prop("sys.usb.state", config, timeout)?;
-    if config.contains("adb") && !matches!(prop("init.svc.adbd").as_deref(), Some("running")) {
+    if config.contains("adb") && ADB.load(Ordering::Relaxed) && !matches!(prop("init.svc.adbd").as_deref(), Some("running")) {
         set_prop("ctl.start", "adbd")?;
         let start = Instant::now();
         while !matches!(prop("init.svc.adbd").as_deref(), Some("running")) {

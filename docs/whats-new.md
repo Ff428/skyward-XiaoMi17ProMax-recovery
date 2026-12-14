@@ -1,3 +1,14 @@
+# V11 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **关掉 ADB 之后电脑什么都不认了**：真机日志 `the port did not take mtp (adb off):
+  sys.usb.state is Some("none") after 5000 ms, not "mtp"` —— 这台机的 init 不认单独的
+  `mtp` 配置，切过去端口停在 `none`，文件传输也跟着没了。
+- 改法：端口一直用 `mtp,adb`；关 ADB 不再换 USB 配置，只 `ctl.stop adbd`、开就 `ctl.start adbd`。
+  所以关 ADB 时文件传输照常、电脑不用重新枚举；`resting()` 也不再产出裸 `mtp`。
+- 版本 `Cargo.toml` `11.0.0`，产物 `skyward-V11-XiaoMi17ProMax.img`。
+
+---
+
 # V10 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - **ADB 调试 / 文件传输两个开关按下去要愣好几秒**：切换端口要走一遍 `none`（等 adbd 退干净）

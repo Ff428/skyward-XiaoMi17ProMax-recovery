@@ -4,6 +4,14 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V11 · 关 ADB 保留文件传输（2026-12-14）
+
+- `skyward-sys/src/usb.rs`：`resting()` 在文件传输开着时始终返回 `mtp,adb`（不再给裸 `mtp`）；
+  新增 `adbd(on, timeout)`，`set_adb()` 写盘后只用 `ctl.start/stop adbd` 开关 adb 那一半；
+  `set()` 里「带 adb 就拉起 adbd」只在 ADB 开关开着时生效。
+- 依据：真机日志 `the port did not take mtp (adb off): sys.usb.state is Some("none") after 5000 ms`。
+- 版本 `11.0.0`。
+
 ## V10 · 两个开关异步切换（2026-12-14）
 
 - `skyward/src/ui.rs`：新增 `switch_port(config, why)`（后台线程 + `Mutex` 串行）；
