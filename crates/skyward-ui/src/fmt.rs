@@ -428,6 +428,12 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
                 "The data partition was made anew after the backup, as a factory reset does, so the backup's data partition can't be restored.",
             ])
             .into(),
+        BackupRefusal::OlderAndroid { was, now } => tr!(
+            l,
+            "该备份的 data 分区来自 Android {was}，而本机运行 Android {now}，无法直接恢复。",
+            "這份備份的 data 分割區來自 Android {was}，而本機運行 Android {now}，無法直接還原。",
+            "The backup's data partition was made on Android {was}, and this phone runs Android {now}, which would not read it."
+        ),
     }
 }
 

@@ -103,6 +103,9 @@ pub enum BackupRefusal {
     /// The battery holds too little charge to restore on: the level, and
     /// whether a charger is in.
     LowCharge { level: u8, charging: bool },
+    /// The backup's data partition was made on a newer Android than the
+    /// phone's system runs, which would not read its files (0.6.1).
+    OlderAndroid { was: String, now: String },
 }
 
 impl App {

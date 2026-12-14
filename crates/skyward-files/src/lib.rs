@@ -178,6 +178,32 @@ fn measure(paths: &[PathBuf], one_filesystem: bool) -> Result<(u64, u64)> {
     Ok(sum)
 }
 
+/// The bytes the files of `paths` hold, folders whole, for telling how much
+/// room they take: a path that is not there holds none. Stopped once
+/// `cancel` is set, the walk ends as [`Cancelled`].
+pub fn size(paths: &[PathBuf], cancel: &AtomicBool) -> Result<u64> {
+    fn walk(path: &Path, cancel: &AtomicBool, sum: &mut u64) -> Result<()> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Cancelled.into());
+        }
+        let Some(meta) = looked_at(path)? else { return Ok(()) };
+        if meta.is_file() {
+            *sum += meta.len();
+        } else if meta.is_dir() {
+            for entry in fs::read_dir(path).with_context(|| format!("read {}", path.display()))? {
+                let entry = entry.with_context(|| format!("read {}", path.display()))?;
+                walk(&entry.path(), cancel, sum)?;
+            }
+        }
+        Ok(())
+    }
+    let mut sum = 0;
+    for path in paths {
+        walk(path, cancel, &mut sum)?;
+    }
+    Ok(sum)
+}
+
 /// The names that are taken: where entries of `sources` would go in the
 /// folder `into` and an entry of that name is already there.
 pub fn clashes(sources: &[PathBuf], into: &Path) -> Result<Vec<PathBuf>> {
@@ -434,6 +460,47 @@ pub fn make_folders(path: &Path, ownership: Ownership) -> Result<()> {
     given(path, &give, true)
 }
 
+/// Make a folder named `name` in the folder `into`, given what `ownership`
+/// says as a copy into `into` would be, and say where it is. A name that
+/// is another entry's there already is [`Taken`], as the folder compares
+/// names: one that takes names in any case counts one that differs only
+/// in case.
+pub fn make_folder(into: &Path, name: &str, ownership: Ownership) -> Result<PathBuf> {
+    nameable(name)?;
+    let path = into.join(name);
+    let give = give(into, ownership)?;
+    match fs::create_dir(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(Taken(path).into()),
+        Err(e) => return Err(e).with_context(|| format!("make {}", path.display())),
+    }
+    given(&path, &give, true)?;
+    Ok(path)
+}
+
+/// Make an empty file named `name` in the folder `into`, given what
+/// `ownership` says as a copy into `into` would be, and say where it is. A
+/// name that is another entry's there already is [`Taken`], as the folder
+/// compares names.
+pub fn new_file(into: &Path, name: &str, ownership: Ownership) -> Result<PathBuf> {
+    nameable(name)?;
+    let path = into.join(name);
+    let give = give(into, ownership)?;
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(Taken(path).into()),
+        Err(e) => return Err(e).with_context(|| format!("make {}", path.display())),
+    }
+    given(&path, &give, false)?;
+    Ok(path)
+}
+
+/// Whether `failed` says the filesystem it wrote to is shown read only, as
+/// a partition mounted to be read is.
+pub fn read_only(failed: &anyhow::Error) -> bool {
+    failed.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>()).any(|io| io.kind() == ErrorKind::ReadOnlyFilesystem)
+}
+
 /// Make the file `path`, which is not there yet, given what `ownership`
 /// says as a copy into its folder would be, and open it to be written.
 pub fn make_file(path: &Path, ownership: Ownership) -> Result<File> {
@@ -666,6 +733,29 @@ fn walk_labeled(
         walk_labeled(&entry.path(), &rel.join(entry.file_name()), dev, cancel, visit)?;
     }
     Ok(())
+}
+
+/// What `folder` holds, each entry by its full path, but for the folder at
+/// `kept` from it and the folders on the way there, of which what else
+/// they hold is given in their place: what deleting all of `folder` but
+/// `kept` deletes. All it holds where no folder is at `kept`.
+pub fn all_but(folder: &Path, kept: &Path) -> Result<Vec<PathBuf>> {
+    let mut names = kept.components();
+    let first = names.next().context("the folder kept has no name")?;
+    if !looked_at(&folder.join(kept))?.is_some_and(|meta| meta.is_dir()) {
+        return held(folder);
+    }
+    let on_the_way = folder.join(first);
+    let rest = names.as_path();
+    let mut out = Vec::new();
+    for entry in held(folder)? {
+        match (entry == on_the_way, rest.as_os_str().is_empty()) {
+            (true, true) => {}
+            (true, false) => out.extend(all_but(&entry, rest)?),
+            (false, _) => out.push(entry),
+        }
+    }
+    Ok(out)
 }
 
 /// Delete each of `paths`, folders with all they hold. A folder that has a
@@ -925,6 +1015,36 @@ fn set_label(_to: &Path, _label: &[u8]) -> Result<()> {
     unreachable!("only the phone labels entries")
 }
 
+/// What is at `path`, a link itself, if anything is.
+fn looked_at(path: &Path) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("look at {}", path.display())),
+    }
+}
+
+/// What the folder at `folder` holds, in the order of the names.
+fn held(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(folder)
+        .with_context(|| format!("read {}", folder.display()))?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::io::Result<_>>()
+        .with_context(|| format!("read {}", folder.display()))?;
+    entries.sort();
+    Ok(entries)
+}
+
+/// Whether `name` can be the name of an entry: one path component, which
+/// is neither the folder itself nor the one above it.
+fn nameable(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0']),
+        "{name:?} cannot be the name of a file or folder"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1019,6 +1139,32 @@ mod tests {
     }
 
     #[test]
+    fn all_but_a_folder_kept_is_what_is_beside_it_and_beside_the_folders_on_the_way() {
+        let at = scratch("all-but");
+        let kept = Path::new("Skyward/backups");
+        fs::create_dir_all(at.join("DCIM/Camera")).unwrap();
+        fs::write(at.join("DCIM/Camera/IMG_0001.jpg"), b"a photo").unwrap();
+        fs::write(at.join("notes.txt"), b"a note").unwrap();
+        assert_eq!(all_but(&at, kept).unwrap(), [at.join("DCIM"), at.join("notes.txt")], "with no folder kept, all of it");
+        // A file where the folder would be is not one to keep.
+        fs::create_dir_all(at.join("Skyward")).unwrap();
+        fs::write(at.join("Skyward/backups"), b"not a folder").unwrap();
+        assert_eq!(all_but(&at, kept).unwrap(), [at.join("DCIM"), at.join("Skyward"), at.join("notes.txt")]);
+        fs::remove_file(at.join("Skyward/backups")).unwrap();
+        fs::create_dir_all(at.join("Skyward/backups/20261021-200110")).unwrap();
+        fs::write(at.join("Skyward/backups/20261021-200110/backup.toml"), b"format = 2").unwrap();
+        fs::create_dir_all(at.join("Skyward/screenshots")).unwrap();
+        fs::write(at.join("Skyward/screenshots/1.png"), b"png").unwrap();
+        let rest = all_but(&at, kept).unwrap();
+        assert_eq!(rest, [at.join("DCIM"), at.join("Skyward/screenshots"), at.join("notes.txt")]);
+        delete(&rest, &AtomicBool::new(false), &mut quiet()).unwrap();
+        assert_eq!(names_in(&at), ["Skyward"]);
+        assert_eq!(names_in(&at.join("Skyward")), ["backups"]);
+        assert_eq!(fs::read(at.join("Skyward/backups/20261021-200110/backup.toml")).unwrap(), b"format = 2", "the backups stay whole");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
     fn a_copy_into_its_own_folder_is_a_second_one() {
         let at = scratch("duplicate");
         fs::write(at.join(".profile"), b"x").unwrap();
@@ -1044,6 +1190,105 @@ mod tests {
         log.write_all(b"x").unwrap();
         assert_eq!(fs::read(deep.join("kernel.log")).unwrap(), b"x");
         assert!(make_file(&deep.join("kernel.log"), Ownership::Kept).is_err(), "a file there already is not made over");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_new_folder_takes_a_name_that_can_be_and_is_not_taken() {
+        let at = scratch("new-folder");
+        fs::write(at.join("notes"), b"x").unwrap();
+        assert_eq!(make_folder(&at, "Photos 2026", Ownership::Kept).unwrap(), at.join("Photos 2026"));
+        assert!(at.join("Photos 2026").is_dir());
+        assert_eq!(fs::read_dir(at.join("Photos 2026")).unwrap().count(), 0, "it starts empty");
+        let again = make_folder(&at, "Photos 2026", Ownership::Kept).unwrap_err();
+        assert_eq!(again.downcast_ref::<Taken>().map(|taken| taken.0.clone()), Some(at.join("Photos 2026")), "a folder's name is taken");
+        assert!(make_folder(&at, "notes", Ownership::Kept).unwrap_err().is::<Taken>(), "and so is a file's");
+        assert_eq!(fs::read(at.join("notes")).unwrap(), b"x", "which stays as it was");
+        for bad in ["", ".", "..", "x/y", "/x"] {
+            let refused = make_folder(&at, bad, Ownership::Kept).unwrap_err();
+            assert!(!refused.is::<Taken>(), "{bad:?} is no name, taken or not");
+        }
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 2, "nothing else was made");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_new_file_starts_empty_under_a_name_that_is_not_taken() {
+        let at = scratch("new-file");
+        fs::create_dir(at.join("scripts")).unwrap();
+        assert_eq!(new_file(&at, "run.sh", Ownership::Kept).unwrap(), at.join("run.sh"));
+        assert_eq!(fs::read(at.join("run.sh")).unwrap(), b"", "it starts empty");
+        fs::write(at.join("run.sh"), b"echo hi\n").unwrap();
+        let again = new_file(&at, "run.sh", Ownership::Kept).unwrap_err();
+        assert_eq!(again.downcast_ref::<Taken>().map(|taken| taken.0.clone()), Some(at.join("run.sh")), "a file's name is taken");
+        assert_eq!(fs::read(at.join("run.sh")).unwrap(), b"echo hi\n", "and the file stays as it was");
+        assert!(new_file(&at, "scripts", Ownership::Kept).unwrap_err().is::<Taken>(), "and so is a folder's");
+        for bad in ["", ".", "..", "x/y", "/x"] {
+            let refused = new_file(&at, bad, Ownership::Kept).unwrap_err();
+            assert!(!refused.is::<Taken>(), "{bad:?} is no name, taken or not");
+        }
+        assert_eq!(fs::read_dir(&at).unwrap().count(), 2, "nothing else was made");
+        let nowhere = new_file(&at.join("gone"), "x", Ownership::Kept).unwrap_err();
+        assert!(!nowhere.is::<Taken>() && !read_only(&nowhere), "a folder that is not there takes no file: {nowhere:#}");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_new_folder_is_made_only_in_a_folder_that_is_there() {
+        let at = scratch("new-folder-nowhere");
+        let failed = make_folder(&at.join("gone"), "x", Ownership::Kept).unwrap_err();
+        assert!(!failed.is::<Taken>());
+        let kind = failed.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>()).map(std::io::Error::kind);
+        assert_eq!(kind, Some(ErrorKind::NotFound), "the system's own reason comes with the failure: {failed:#}");
+        assert!(!at.join("gone").exists(), "the folders on the way are not made");
+        assert!(!read_only(&failed), "and it is not a filesystem shown read only");
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_failure_on_a_filesystem_shown_read_only_is_told_from_any_other() {
+        let said = |errno: i32| anyhow::Error::from(std::io::Error::from_raw_os_error(errno)).context("make /mnt/usb/Backups");
+        assert!(read_only(&said(libc::EROFS)), "under what was being done when it failed");
+        assert!(!read_only(&said(libc::ENOSPC)) && !read_only(&said(libc::EACCES)));
+        assert!(!read_only(&Taken(PathBuf::from("/mnt/usb/Backups")).into()));
+    }
+
+    #[test]
+    fn a_new_folder_in_a_folder_that_gives_its_own_takes_its_owner_and_permissions() {
+        let at = scratch("new-folder-given");
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o750)).unwrap();
+        let here = fs::metadata(&at).unwrap();
+        let made = make_folder(&at, "shared", Ownership::Shared).unwrap();
+        let shared = fs::metadata(&made).unwrap();
+        assert_eq!((shared.uid(), shared.gid()), (here.uid(), here.gid()));
+        assert_eq!(shared.mode() & 0o7777, 0o750, "shared storage gives its folders its permissions");
+        let made = make_folder(&at, "owned", Ownership::Folder).unwrap();
+        let owned = fs::metadata(&made).unwrap();
+        assert_eq!((owned.uid(), owned.gid()), (here.uid(), here.gid()));
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    /// On the phone, as root: a folder made where folders give their own
+    /// takes the owner, group and label of the folder it is made in.
+    #[cfg(target_os = "android")]
+    #[test]
+    fn on_the_phone_a_new_folder_takes_its_folders_owner_group_and_label() {
+        use std::os::unix::ffi::OsStrExt;
+        let at = scratch("phone-new-folder");
+        let (p, n, v) = (std::ffi::CString::new(at.as_os_str().as_bytes()).unwrap(), c"security.selinux", b"u:object_r:system_file:s0\0");
+        assert_eq!(unsafe { libc::lsetxattr(p.as_ptr(), n.as_ptr(), v.as_ptr().cast(), v.len(), 0) }, 0, "{}", std::io::Error::last_os_error());
+        std::os::unix::fs::lchown(&at, Some(1023), Some(9997)).unwrap();
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o2770)).unwrap();
+        let made = make_folder(&at, "DCIM", Ownership::Folder).unwrap();
+        let folder = fs::metadata(&made).unwrap();
+        assert_eq!((folder.uid(), folder.gid()), (1023, 9997));
+        assert_eq!(label(&made), "u:object_r:system_file:s0");
+        let made = make_folder(&at, "Pictures", Ownership::Shared).unwrap();
+        let folder = fs::metadata(&made).unwrap();
+        assert_eq!((folder.uid(), folder.gid(), folder.mode() & 0o7777), (1023, 9997, 0o2770), "in shared storage, its permissions too");
+        assert_eq!(label(&made), "u:object_r:system_file:s0");
+        let kept = make_folder(&at, "kept", Ownership::Kept).unwrap();
+        assert_eq!(fs::metadata(&kept).unwrap().uid(), 0, "elsewhere a folder is the one who made it's");
         fs::remove_dir_all(&at).unwrap();
     }
 

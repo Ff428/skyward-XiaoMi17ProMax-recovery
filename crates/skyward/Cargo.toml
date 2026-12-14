@@ -29,6 +29,8 @@ sha2 = "0.10.9"
 aes-gcm = "0.10.3"
 
 [dev-dependencies]
+skyward-backup = { path = "../skyward-backup" }
+skyward-files = { path = "../skyward-files" }
 tempfile = "3.27.0"
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zstd = { version = "0.14.3", default-features = false }

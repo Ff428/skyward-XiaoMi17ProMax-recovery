@@ -25,6 +25,7 @@ use skyward_block::fsck::Fixed;
 use skyward_block::{fstab, mount, probe};
 use skyward_config::{DeviceConfig, Service};
 use skyward_crypto::data::{Closed, Opened};
+use skyward_crypto::refused::Refused;
 use skyward_install::asked::{self, Needs};
 use skyward_install::{Detach, Installer, Options};
 use skyward_sys::bcb::{self, Work, REFORMATS};
@@ -788,7 +789,13 @@ fn held(m: &skyward_backup::Manifest) -> Held {
     Held {
         made: m.made,
         size: m.size(),
-        parts: m.parts(),
+        // 0.6.1 的清单把「data 分区」与「用户自己的文件（Media）」分成
+        // 两格，这台的备份页仍是四格：两格有任一选中，data 那一格就亮
+        // （2026-12-14）。
+        parts: {
+            let parts = m.parts();
+            [parts[0], parts[1], parts[2] || parts[3], parts[4]]
+        },
         device: m.device.clone(),
         system: m.system.clone(),
         slot: skyward_vab::Slot::from_suffix(&m.slot),
@@ -829,7 +836,12 @@ fn delete_backup(place: Place, folder: &Path) -> Result<()> {
 /// How backing up or restoring ended, as its page tells it.
 fn backup_end(end: backup::End) -> BackupEnd {
     match end {
-        backup::End::Saved(folder) => {
+        backup::End::Saved { folder, unread } => {
+            // 没读到的文件不进备份；把件数写进内核日志，页面上仍按老样子
+            // 报「备份已完成」（2026-12-14，0.6.1 的 unread 清单）。
+            if !unread.is_empty() {
+                let _ = skyward_sys::kmsg(&format!("the backup left out {} files it could not read", unread.len()));
+            }
             BackupEnd::Saved(folder.file_name().expect("a backup's folder has a name").to_string_lossy().into_owned())
         }
         backup::End::Restored { unmade } => BackupEnd::Restored { unmade: unmade.iter().map(|p| p.display().to_string()).collect() },
@@ -839,11 +851,33 @@ fn backup_end(end: backup::End) -> BackupEnd {
             backup::Refusal::Update(state) => BackupRefusal::Update(state),
             backup::Refusal::OtherPhone(device) => BackupRefusal::OtherPhone(device),
             backup::Refusal::Resized(name) => BackupRefusal::Resized(name),
-            backup::Refusal::DataReset => BackupRefusal::DataReset,
+            backup::Refusal::OlderAndroid { was, now } => BackupRefusal::OlderAndroid { was, now },
             backup::Refusal::LowCharge(low) => BackupRefusal::LowCharge { level: low.level, charging: low.charging },
         }),
         backup::End::Failed(why) => BackupEnd::Failed(why),
     }
+}
+
+/// What the secure hardware answered when a screen lock was turned down,
+/// in the page's words; a wait it gave is kept for a recovery started
+/// again to find (2026-12-14, 0.6.1's refused reason).
+fn not_opened(why: decrypt::NotOpened, user: u32) -> Result<String> {
+    Ok(match why {
+        decrypt::NotOpened::Failed(why) => why,
+        decrypt::NotOpened::Refused { how, at } => {
+            if let Refused::HoldingOff(Some(wait)) = how {
+                let until = at + wait.as_millis() as u64;
+                // 等待写不进去只记一笔，不把解密页的处理带成失败：
+                // 那一层一失败就会把整个 recovery 重新拉起来。
+                if let Err(e) = decrypt::hold_off(user, until) {
+                    let _ = skyward_sys::kmsg(&format!("the wait was not kept: {e:#}"));
+                } else {
+                    let _ = skyward_sys::kmsg(&format!("the secure hardware holds off user {user}'s tries until {until} ms of boot time"));
+                }
+            }
+            how.to_string()
+        }
+    })
 }
 
 /// Now, in Unix seconds.
@@ -964,6 +998,9 @@ fn part(step: Step) -> Part {
         Step::Art => Part::Art,
         Step::Logs => Part::Logs,
         Step::Updates => Part::Updates,
+        // 恢复出厂设置（保留用户文件）那条路上才有的几步，这台的擦除页
+        // 没有各自的格子：都归到 data 那一格，进度照走（2026-12-14）。
+        Step::Modules | Step::Systems | Step::Apps | Step::Settings | Step::Storage => Part::Data,
     }
 }
 
@@ -1028,7 +1065,7 @@ fn rescue_wipe(app: &mut App) -> Result<Eraser> {
 /// where the system asked for that filesystem; `logs` are the phone's own
 /// log folders. `asked` when the system asked for it.
 fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, reformat: Option<String>) -> Result<Eraser> {
-    match wipe::parts(steps, logs, reformat) {
+    match wipe::parts(steps, logs, reformat, false) {
         Ok(parts) => {
             app.erase_started(false, asked, parts.steps().into_iter().map(part).collect());
             Eraser::start(move |tell| parts.carry_out(tell))
@@ -1985,7 +2022,8 @@ impl<'a> Pages<'a> {
             | Work::Rescue
             | Work::UnshareBlocks
             | Work::SwitchSystem { .. }
-            | Work::SystemStopped => start,
+            | Work::SystemStopped
+            | Work::Reset { .. } => start,
         };
         // 屏幕起来的时候分区表已经读得到：那些分区比显示驱动先挂好（真机
         // 上 vendor 在 3.09 s、显示驱动 4.42 s），所以加密与否第一帧就能判。
@@ -2253,6 +2291,23 @@ impl<'a> Pages<'a> {
             }
             Work::WipeCache { reformat } => {
                 self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &cfg.wipe.logs, true, reformat.clone())?);
+                self.erase_leaves = true;
+            }
+            // 恢复出厂设置（保留用户文件 / 只留备份），上一次被中断后
+            // misc 把它带回来接着做：先按这次的配置把要擦的几步算出来，
+            // 再在后台线程上一步步走，页面跟着进度（2026-12-14）。
+            Work::Reset { keeps, systems } => {
+                let (keeps, systems) = (*keeps, *systems);
+                match wipe::reset(keeps, systems) {
+                    Ok(plan) => {
+                        self.app.erase_started(false, true, plan.steps().into_iter().map(part).collect());
+                        self.eraser = Some(Eraser::start(move |tell| plan.carry_out(tell))?);
+                    }
+                    Err(stop) => {
+                        self.app.erase_started(false, true, Vec::new());
+                        self.eraser = Some(Eraser::stopped(stop)?);
+                    }
+                }
                 self.erase_leaves = true;
             }
             Work::Sideload { .. } => {
@@ -3602,6 +3657,11 @@ impl Pages<'_> {
                 wipe::Event::At(_) | wipe::Event::Progress(..) if self.rescue_erasing => {}
                 wipe::Event::At(step) => self.app.erase_at(part(step)),
                 wipe::Event::Progress(done, total) => self.app.erase_progress(done, total),
+                // 0.6.1 的擦除还会报这一步总共多少字节；这台的擦除页按
+                // 条目数画进度，字节数只记进内核日志（2026-12-14）。
+                wipe::Event::Size(bytes) => {
+                    let _ = skyward_sys::kmsg(&format!("erasing: {bytes} bytes in this part"));
+                }
                 // Rescue stays on: its request stays in misc, and the
                 // computer hears how erasing went.
                 wipe::Event::Ended(outcome) if self.rescue_erasing => {
@@ -4601,7 +4661,7 @@ impl Pages<'_> {
                     self.app.show_decrypt();
                 }
             }
-            decrypt::Ended::Unlocked(Ok(still)) => {
+            decrypt::Ended::Unlocked { still: Ok(still), .. } => {
                 self.closed = still;
                 show_closed(&mut self.app, &self.closed)?;
                 // The screen lock that opened them is kept for the starts that
@@ -4641,7 +4701,10 @@ impl Pages<'_> {
                     self.inputs.poke()?;
                 }
             }
-            decrypt::Ended::Unlocked(Err(why)) => {
+            decrypt::Ended::Unlocked { user, still: Err(why) } => {
+                // 0.6.1 把安全硬件的拒绝单独拎出来：它给的等待要按硬件
+                // 自己的钟记下来，页面也按它说人话（2026-12-14）。
+                let why = not_opened(why, user)?;
                 skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
                 if self.attempt_was_remembered {
                     self.remembered = None;
@@ -6301,8 +6364,13 @@ impl Pages<'_> {
             None => skyward_ui::fmt::stamp(made, self.app.state.zone()),
         };
         let task = backup::BackupTask {
-            parts,
+            // 0.6.1 把「data 分区」与「用户自己的文件」分成两格，这台的
+            // 备份页仍是一格：选了就两项都备（2026-12-14）。
+            parts: [parts[0], parts[1], parts[2], parts[2], parts[3]],
             stamp,
+            name,
+            // 这台的页面还没有注释输入框，先留空：清单里已经带得上。
+            note: None,
             into,
             ownership,
             compress,
@@ -6311,8 +6379,9 @@ impl Pages<'_> {
             made,
             device: self.cfg.device.codename.clone(),
             system: self.info.os_version.clone(),
+            android: self.info.android.clone(),
             efs: self.cfg.backup.efs.clone(),
-            skipped: backup::data_skipped(&self.cfg.backup.data_skipped),
+            skipped: self.cfg.backup.data_skipped.clone(),
         };
         self.backuper = Some(backup::Worker::start(backup::Task::Backup(task))?);
         self.app.backup_started(false, place, verify);
@@ -6329,9 +6398,10 @@ impl Pages<'_> {
         }
         let task = backup::RestoreTask {
             folder: backups_in(place).join(name),
-            parts,
+            parts: [parts[0], parts[1], parts[2], parts[2], parts[3]],
             device: self.cfg.device.codename.clone(),
-            skipped: backup::data_skipped(&self.cfg.backup.data_skipped),
+            android: self.info.android.clone(),
+            skipped: self.cfg.backup.data_skipped.clone(),
             detach: detach(),
         };
         self.backuper = Some(backup::Worker::start(backup::Task::Restore(task))?);

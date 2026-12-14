@@ -4,6 +4,25 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V17 · 合并版刷入后的加固（2026-12-14）
+
+- skyward/src/ui.rs：not_opened() 里 decrypt::hold_off 的失败只写 kmsg，不再向 decrypt_told 传播。
+- V16 真机日志：16.0.0 recovery up → data 分区解开 → 主页稳定，无 panic / 无 effect 失败 / 无 USB 掉线。
+- 版本 17.0.0。
+
+## V16 · 批 5 / 3 / 1 / 6 合并版（2026-12-14）
+
+- 以 up-052 为基线、把 0.6.1 的功能三方合并到本机源码；ui.rs / input.rs 保留本机已验证的
+  触摸、USB、日志与解密修复，其余文件合入 0.6.1 的实现并逐处适配本机 skyward-ui 的 API。
+- skyward/src/ui.rs：备份 4↔5 格映射、End::Saved { folder, unread }、解密 Unlocked { user, still }、
+  Work::Reset 接线 wipe::reset()、Event::Size 与新增 Step 变体的页面映射、
+  not_opened() 把安全硬件的等待写进 decrypt::hold_off。
+- skyward/src/backup.rs：V14 的 Refusal::LowCharge 与恢复前电量检查接回 0.6.1 的 restore()。
+- skyward-ui/src/app/backup.rs、fmt.rs：新增 BackupRefusal::OlderAndroid 及三语文案。
+- skyward/src/decrypt.rs、wipe.rs：两处 open_without_credential 走 with_key_service（本机已验证路径）。
+- skyward-files/src/lib.rs：补回 0.6.1 用到的 looked_at / held / nameable。
+- 版本 16.0.0。
+
 ## V15 · 续传与换源合起来（2026-12-14）
 
 - `skyward/src/updates.rs`：
