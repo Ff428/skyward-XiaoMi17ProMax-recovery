@@ -4,6 +4,20 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V15 · 续传与换源合起来（2026-12-14）
+
+- `skyward/src/updates.rs`：
+  - `Task::Download` / `Task::UpdateSkyward` 多带 `probe`；`fetch()` 多带 `probe` 与 `length`，并新增
+    `reaches()`（按 probe 判 `Reach::Online / Login / Offline`，独立线程 + 可被 stop 打断）。
+  - 失败分支改用 `download::Tries::failed(gained, offline)`：
+    - offline → `Next::Wait`：`Event::Waiting(true)`、不计失败、清零本轮 `sources_tried`；
+    - 在线 → `Next::Retry` 计数（每源最多 2 次 + 5 次连续失败）、`Next::GiveUp` 认输；
+    - offline 不再调用 `refused()`（门户替服务器答的不算拒绝）；一直等网的同一句日志只写一次。
+  - 所有失败（含等网）都 `url = (url + 1) % urls.len()` 换下一个源；`TooSlow` 仍立刻换、不等 `BETWEEN`。
+- `skyward/src/ui.rs`：两处启动任务带入 `cfg.wlan.probe`。
+- 修正 V13 遗留：本地 `TRIES` 常量删掉，统一用 `download::Tries`（`download::TRIES = 5`）。
+- 版本 `15.0.0`。
+
 ## V14 · 批 2：电量门槛与拒绝别机型镜像（2026-12-14）
 
 - `skyward-install/src/lib.rs`：`LowCharge`、`low_charge()`、`low_charge_now()`。

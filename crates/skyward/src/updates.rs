@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use skyward_install::upgrade;
-use skyward_net::download::{self, Damaged, Failure, NoRoom, Progress, Refused, Sum};
+use skyward_net::download::{self, Damaged, Failure, Next, NoRoom, Progress, Refused, Sum, Tries};
 use skyward_net::github::{self, Build, Newest};
 use skyward_net::http::{self, Servers};
 use skyward_net::reach::{self, Reach};
@@ -16,6 +16,7 @@ use std::io::Read;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -37,10 +38,13 @@ const SLOW_OVER: Duration = Duration::from_secs(3);
 /// tried at most twice (a source gone slow, then another go at it).
 const SOURCE_TRIES_PER: usize = 2;
 
-/// How many tries in a row may fail with nothing more downloaded before
-/// the download gives up, and how long it waits between them.
-const TRIES: u32 = 5;
+/// How long a download waits between tries that failed while the network
+/// reaches the internet. How many such tries in a row it takes before it
+/// gives up is the one `download::Tries` counts.
 const BETWEEN: Duration = Duration::from_secs(3);
+/// How often a download waiting for the network, or for the answer that
+/// says how far the network reaches, looks whether it was told to stop.
+const STOP_POLL: Duration = Duration::from_millis(100);
 
 pub enum Task {
     /// Ask `server` for the newest system for `installed`. Where that
@@ -49,7 +53,7 @@ pub enum Task {
     Check { server: String, probe: String, installed: Installed },
     /// Download `release`'s full package to `path`; `server` is asked again
     /// for where it is when the addresses it gave have run out.
-    Download { server: String, installed: Installed, release: Release, path: PathBuf },
+    Download { server: String, probe: String, installed: Installed, release: Release, path: PathBuf },
     /// Ask GitHub for Skyward's newest release and its zip for the phone
     /// `codename` names; where that fails, `probe` says whether the network
     /// is why.
@@ -58,7 +62,7 @@ pub enum Task {
     /// phone `codename` names, and write the image into the recovery
     /// partitions of the slot that starts next and of any other slot that
     /// holds Skyward.
-    UpdateSkyward { build: Build, codename: String, path: PathBuf },
+    UpdateSkyward { build: Build, probe: String, codename: String, path: PathBuf },
 }
 
 pub enum Event {
@@ -135,7 +139,7 @@ impl Worker {
                 // A signed address runs out a day after the server gave
                 // it: once one is turned down, the server is asked again
                 // for where the package is.
-                Task::Download { server, installed, release, path } => {
+                Task::Download { server, probe, installed, release, path } => {
                     let mut asked_again = false;
                     let mut refused = |a: &ureq::Agent| {
                         if asked_again {
@@ -152,7 +156,7 @@ impl Worker {
                         }
                     };
                     let sum = Sum::Md5(release.md5.clone());
-                    let end = fetch(&servers, release.urls.clone(), &sum, &release.name, &path, &stopping, &using, &tell, &mut refused);
+                    let end = fetch(&servers, &probe, release.urls.clone(), &sum, &release.name, &path, release.length, &stopping, &using, &tell, &mut refused);
                     tell(Event::Ended(end));
                 }
                 Task::CheckSkyward { probe, codename } => {
@@ -165,7 +169,7 @@ impl Worker {
                 // of the file itself, which it gives again once one has
                 // run out and is turned down; the release's link on
                 // github.com is tried after it.
-                Task::UpdateSkyward { build, codename, path } => {
+                Task::UpdateSkyward { build, probe, codename, path } => {
                     // A build that would not be written is not downloaded.
                     if let Some(end) = short_of_charge() {
                         tell(Event::Ended(end));
@@ -193,7 +197,7 @@ impl Worker {
                         }
                     };
                     let sum = Sum::Sha256(build.sha256.clone());
-                    let end = match fetch(&servers, build.sources(located), &sum, &build.name, &path, &stopping, &using, &tell, &mut refused) {
+                    let end = match fetch(&servers, &probe, build.sources(located), &sum, &build.name, &path, None, &stopping, &using, &tell, &mut refused) {
                         // Stopping asked for as the last of it came is
                         // stopping still: nothing is written.
                         End::Downloaded if stopping.load(Ordering::Relaxed) => End::Stopped,
@@ -340,10 +344,12 @@ pub(crate) fn by_speed(servers: &Servers, urls: Vec<String>) -> Vec<String> {
 #[allow(clippy::too_many_arguments)]
 fn fetch(
     servers: &Servers,
+    probe: &str,
     urls: Vec<String>,
     sum: &Sum,
     name: &str,
     path: &Path,
+    length: Option<u64>,
     stop: &AtomicBool,
     using: &Mutex<Option<ureq::Agent>>,
     tell: &dyn Fn(Event),
@@ -352,11 +358,13 @@ fn fetch(
     // The fastest mirror first, measured before a byte is taken from it.
     let mut urls = by_speed(servers, urls);
     let mut url = 0;
-    let mut failed = 0;
+    // 连续失败次数：断网不计，联网失败才计，满 `TRIES` 认输（上游 0.6.0 的 Tries）。
+    let mut tries = Tries::default();
     let mut samples: Vec<(Instant, u64)> = Vec::new();
     let mut told = Instant::now() - PROGRESS_EVERY;
     let mut sources_tried = 0usize;
-    // 正在等网络回来（断网时不计失败、不换源，每两秒从同一个 .part 接着下）。
+    // 正在等网络回来（断网不计失败、不放弃；每轮仍然换下一个源去试，等网回来时
+    // 哪个源头通就先用哪个）。
     let mut waiting = false;
     loop {
         if stop.load(Ordering::Relaxed) {
@@ -402,13 +410,18 @@ fn fetch(
             }
             last = Some((p, rate));
         };
-        let result = download::fetch(&a, &urls[url], path, sum, None, stop, &slow, &mut progress);
+        let result = download::fetch(&a, &urls[url], path, sum, length, stop, &slow, &mut progress);
         // How far it came shows in the end, whatever stopped it.
         if let Some((p, rate)) = last {
             tell(Event::Progress(p, rate));
         }
         let e = match result {
-            Ok(()) => return End::Downloaded,
+            Ok(()) => {
+                if waiting {
+                    tell(Event::Waiting(false));
+                }
+                return End::Downloaded;
+            }
             Err(e) => e,
         };
         if e.is::<skyward_net::Stopped>() || stop.load(Ordering::Relaxed) {
@@ -421,37 +434,27 @@ fn fetch(
             return End::Failed(Failure::Damaged);
         }
         let too_slow = e.is::<download::TooSlow>();
-        let _ = skyward_sys::kmsg(&format!(
-            "downloading {name} from {}{}: {e:#}",
-            host(&urls[url]),
-            if too_slow { " (too slow, the next source is taken)" } else { "" }
-        ));
-        // 断网（连不上服务器 / 服务器答得不像话）：不算失败、不换源，.part 留着，
-        // 隔两秒从断点接着下，等网络回来（2026-12-14，对齐上游 0.6.0 的续传）。
-        let unreached = !too_slow && (e.is::<download::Unreached>() || e.is::<download::Misdescribed>());
-        if unreached {
-            if !waiting {
-                waiting = true;
-                tell(Event::Waiting(true));
-                let _ = skyward_sys::kmsg(&format!(
-                    "downloading {name} from {}: the network is unreachable, waiting to go on from what is downloaded: {e:#}",
-                    host(&urls[url])
-                ));
-            }
-            let until = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < until {
-                if stop.load(Ordering::Relaxed) {
-                    return End::Stopped;
-                }
-                thread::sleep(Duration::from_millis(100));
-            }
-            continue;
+        // 连不上 / 服务器答得不像话 / 被拒：都可能是路的问题；用 probe 问一句
+        // 这条网通不通，通就是源的事（换源、计数），不通就等网（不算失败）。
+        let reach = match !too_slow && download::on_the_way(&e) {
+            true => match reaches(probe, servers, stop) {
+                Some(reach) => Some(reach),
+                None => return End::Stopped,
+            },
+            false => None,
+        };
+        let offline = matches!(reach, Some(Reach::Login(_) | Reach::Offline(_)));
+        // 一直等网的同一句只写一次。
+        if !(offline && waiting) {
+            let network = reach.as_ref().map(|reach| format!("; the network joined {reach}")).unwrap_or_default();
+            let _ = skyward_sys::kmsg(&format!(
+                "downloading {name} from {}{}: {e:#}{network}",
+                host(&urls[url]),
+                if too_slow { " (too slow, the next source is taken)" } else { "" }
+            ));
         }
-        if waiting && gained {
-            waiting = false;
-            tell(Event::Waiting(false));
-        }
-        if e.is::<Refused>() {
+        // 路都不通时，网关/门户替服务器答的话不算服务器拒绝，不去重问地址。
+        if !offline && e.is::<Refused>() {
             match refused(&a) {
                 Again::From(fresh) => {
                     urls = fresh;
@@ -462,18 +465,32 @@ fn fetch(
                 Again::Retry => {}
             }
         }
-        // 一个源最多试两次（慢一次、再给一次机会）；试遍了还不行才认输。
-        sources_tried += 1;
-        if sources_tried >= urls.len().max(1) * SOURCE_TRIES_PER {
-            return End::Failed(Failure::Other(format!("{e:#}")));
+        match tries.failed(gained, offline) {
+            Next::Wait => {
+                // 断网：不计失败、不放弃，.part 留着，等网回来从断点接着下。
+                if !waiting {
+                    waiting = true;
+                    tell(Event::Waiting(true));
+                }
+                sources_tried = 0;
+            }
+            Next::Retry => {
+                if waiting {
+                    waiting = false;
+                    tell(Event::Waiting(false));
+                }
+                // 一个源最多试两次（慢一次、再给一次机会）；试遍了还不行才认输。
+                sources_tried += 1;
+                if sources_tried >= urls.len().max(1) * SOURCE_TRIES_PER {
+                    return End::Failed(Failure::Other(format!("{e:#}")));
+                }
+            }
+            Next::GiveUp => return End::Failed(Failure::Other(format!("{e:#}"))),
         }
-        failed = if gained { 1 } else { failed + 1 };
-        if failed >= TRIES {
-            return End::Failed(Failure::Other(format!("{e:#}")));
-        }
+        // 每轮都换下一个源：源太慢立刻换（不等那三秒）；等网的时候也轮着换，
+        // 网络回来时哪个源通就用哪个（2026-12-14，用户反馈：要像上一版一样支持换源）。
         url = (url + 1) % urls.len();
         if too_slow {
-            // 慢不等于坏：不等那三秒，立刻换下一个源。
             continue;
         }
         let until = Instant::now() + BETWEEN;
@@ -481,7 +498,29 @@ fn fetch(
             if stop.load(Ordering::Relaxed) {
                 return End::Stopped;
             }
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(STOP_POLL);
+        }
+    }
+}
+
+/// How far the network joined reaches, as `probe` shows it: asked on a
+/// thread of its own, so that being told to stop meanwhile is heeded at
+/// once, and gives none.
+fn reaches(probe: &str, servers: &Servers, stop: &AtomicBool) -> Option<Reach> {
+    let dns = servers.lock().expect("the DNS servers are not held by a thread that panicked").clone();
+    let page = probe.to_string();
+    let (found, finding) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = found.send(reach::probe(&page, &dns));
+    });
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        match finding.recv_timeout(STOP_POLL) {
+            Ok(reach) => return Some(reach),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => panic!("the thread asking {probe} ended without telling what it found"),
         }
     }
 }

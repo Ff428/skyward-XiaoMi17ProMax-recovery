@@ -5959,7 +5959,8 @@ impl Pages<'_> {
                 ensure!(self.installer.is_none(), "an installer is running already");
                 skyward_sys::kmsg(&format!("updating Skyward to {}", build.name))?;
                 let path = Path::new(skyward_sys::RUN).join(&build.name);
-                let task = updates::Task::UpdateSkyward { build, codename: cfg.device.codename.clone(), path };
+                let probe = cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
+                let task = updates::Task::UpdateSkyward { build, probe, codename: cfg.device.codename.clone(), path };
                 self.skyward_updater = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Effect::StopSkywardUpdate => self.skyward_updater.as_ref().context("Skyward is not being updated")?.stop(),
@@ -6357,10 +6358,11 @@ impl Pages<'_> {
     fn download(&mut self, release: Release, now: u64) -> Result<()> {
         ensure!(self.downloader.is_none(), "the full package is being downloaded already");
         let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
+        let probe = self.cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
         let path = downloaded(&release);
         match installed(self.cfg, &self.info) {
             Ok(installed) => {
-                let task = updates::Task::Download { server, installed, release, path };
+                let task = updates::Task::Download { server, probe, installed, release, path };
                 self.downloader = Some(updates::Worker::start(task, self.servers.clone())?);
             }
             Err(e) => {
