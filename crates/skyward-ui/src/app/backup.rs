@@ -35,6 +35,9 @@ pub struct Held {
     pub device: String,
     pub system: Option<String>,
     pub slot: Option<Slot>,
+    /// What its user called it, and what they noted of it (0.6.1).
+    pub label: Option<String>,
+    pub note: Option<String>,
 }
 
 /// Backing up or restoring, as its page shows it.
@@ -70,8 +73,9 @@ pub struct BackupAt {
 /// How backing up or restoring ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackupEnd {
-    /// A backup made, in the folder of this name.
-    Saved(String),
+    /// A backup made, in the folder of this name, and what of the phone's
+    /// files did not read and so is not in it (0.6.1).
+    Saved { name: String, left_out: Vec<String> },
     /// A backup restored, but for what it held in the folders of users gone
     /// since, which only the system makes: where those were.
     Restored { unmade: Vec<String> },
@@ -201,7 +205,7 @@ mod tests {
         assert_eq!(app.deadline(0), Some(TOAST_MS), "and says so");
         // The owner's files open first; another user's still wait.
         app.data_waiting(Some((10, Keys::Digits)));
-        let first = Effect::Backup { parts: [true, true, false, true], place: Place::Storage, compress: false, verify: true, name: None };
+        let first = Effect::Backup { parts: [true, true, false, true], place: Place::Storage, compress: false, verify: true, name: None, note: None };
         assert_eq!(swipe(&mut app, &f, &i, Confirm::Backup), vec![first]);
         tap(&mut app, &f, &i, Action::BackupPart(2));
         assert!(swipe(&mut app, &f, &i, Confirm::Backup).is_empty(), "the data partition is backed up only with every user's files open");
@@ -213,7 +217,7 @@ mod tests {
         tap(&mut app, &f, &i, Action::Toggle(Switch::Verify));
         assert!(swipe(&mut app, &f, &i, Confirm::Backup).is_empty(), "no drive is plugged in");
         app.set_usb_drive(Some(UsbDrive::Shown));
-        let second = Effect::Backup { parts: [false, true, true, true], place: Place::UsbDrive, compress: true, verify: false, name: None };
+        let second = Effect::Backup { parts: [false, true, true, true], place: Place::UsbDrive, compress: true, verify: false, name: None, note: None };
         assert_eq!(swipe(&mut app, &f, &i, Confirm::Backup), vec![second]);
         for k in 1..4 {
             tap(&mut app, &f, &i, Action::BackupPart(k));
@@ -230,6 +234,8 @@ mod tests {
             device: "ishtar".into(),
             system: Some("OS3.0.305.0.WMACNXM".into()),
             slot: Some(Slot::B),
+            label: None,
+            note: None,
         };
         BackupEntry { place, name: fmt::stamp(made, zone(0)), held: Ok(held) }
     }

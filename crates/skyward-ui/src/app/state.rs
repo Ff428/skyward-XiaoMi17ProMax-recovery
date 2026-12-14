@@ -364,6 +364,16 @@ pub struct State {
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
+    /// What each part of the wipe page takes, as measured on the data
+    /// partition, beside the part's name (0.6.1).
+    pub wipe_sizes: [Option<u64>; WIPES.len()],
+    /// What a factory reset that keeps the users' files leaves of internal
+    /// storage (0.6.1).
+    pub wipe_keep: Keep,
+    /// A reset that keeps the users' files keeps the second system too.
+    pub keep_systems: bool,
+    /// Erasing internal storage on its own leaves the backups in it.
+    pub keep_backups: bool,
     /// The phone has a cache partition, which the wipe page then offers.
     pub cache_partition: bool,
     /// How many folders of its own the phone keeps logs in on the data
@@ -435,6 +445,8 @@ pub struct State {
     pub backup_to: Place,
     /// 这一次备份叫什么：空着就按开备份的时间起名（2026-12-12）。
     pub backup_name: String,
+    /// 这一次备份的注释：留空就不带（0.6.1）。
+    pub backup_note: String,
     pub compress: bool,
     pub verify: bool,
     /// The backups found, newest first, those that cannot be read last.
@@ -529,6 +541,11 @@ pub struct State {
     /// Where the data partition stands, and what is typed at the screen
     /// lock its users' own files wait on.
     pub data: Data,
+    /// Until when the secure hardware holds off further tries at the screen
+    /// lock, on the runtime's own clock in milliseconds, and how many
+    /// seconds of that wait are left to show (0.6.1).
+    pub hold_off: Option<u64>,
+    pub hold_off_left: u64,
     /// How far the ring about the decrypt page's sign has turned, 0 to 1.
     pub data_phase: f32,
     /// How far opening the data partition has come, 0 to 1, as the work last
@@ -856,6 +873,10 @@ impl Default for State {
             file_transfer: true,
             reboot: 0,
             wipe: [false; WIPES.len()],
+            wipe_sizes: [None; WIPES.len()],
+            wipe_keep: Keep::Nothing,
+            keep_systems: false,
+            keep_backups: false,
             cache_partition: false,
             phone_logs: 0,
             pattern: Vec::new(),
@@ -885,6 +906,7 @@ impl Default for State {
             backup: [true, true, false, true],
             backup_to: Place::Storage,
             backup_name: String::new(),
+            backup_note: String::new(),
             compress: false,
             verify: true,
             backups: Vec::new(),
@@ -924,6 +946,8 @@ impl Default for State {
             systems_work: None,
             system_notice: None,
             data: Data::Closed,
+            hold_off: None,
+            hold_off_left: 0,
             data_phase: 0.0,
             data_reported: 0.0,
             data_progress: 0.0,

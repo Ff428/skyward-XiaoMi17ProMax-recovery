@@ -4,6 +4,18 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V18 · 接上第 9–13 项（2026-12-14）
+
+- skyward-ui：`Keep`（Nothing/Storage/Backups）、`Effect::FactoryReset { keep, systems, asked }`、
+  `Effect::Wipe { chosen, keep_backups }`、`Effect::MeasureWipe`、`Effect::Backup { .., note }`；
+  `Held` 增 `label`/`note`，`BackupEnd::Saved { name, left_out }`；`Data` 等待倒计时字段
+  `hold_off`/`hold_off_left` 与 `unlock_held`/`set_hold_off`；擦除页保留选项与占用大小；
+  备份页注释输入框（Naming::Note）；恢复页显示名字/注释；完成页列出未读文件。
+- skyward/src/ui.rs：`reset()` 支持保留（keeping_reset → wipe::reset）、`wipe()` 传 keep_backups、
+  `measure_wipe`/`measurer_told`/`stop_measuring`（Measurer 进 poll 集合）、`not_opened()` 返回等待毫秒并本地化文案、
+  `show_closed()` 读回已保存的等待、`back_up()` 写 note、`held()` 读 label/note、`backup_end()` 带 left_out。
+- 版本 18.0.0。
+
 ## V17 · 合并版刷入后的加固（2026-12-14）
 
 - skyward/src/ui.rs：not_opened() 里 decrypt::hold_off 的失败只写 kmsg，不再向 decrypt_told 传播。

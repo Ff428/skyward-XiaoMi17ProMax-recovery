@@ -44,7 +44,7 @@ use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ChargeMode, ChargeNow, ClashChoice, Data, DownloadEnd, Effect, EraseStop,
     FileKind, FileOp,
     FileRow, FileTask, FsAction, FsRow, Have, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place,
-    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
+    RenameRefused, Screen, Shot, SkywardEnd, SkywardStage, Target, UsbDrive, UsbLink, Wipe, Keep, DATA_OPENING, DATA_PARTITION, DOWNLOADS,
     INSTALL_UNFINISHED, OPEN_LOST, REMEMBER_SLOW, USB_DRIVE,
 };
 use skyward_ui::settings::Keeper;
@@ -799,6 +799,9 @@ fn held(m: &skyward_backup::Manifest) -> Held {
         device: m.device.clone(),
         system: m.system.clone(),
         slot: skyward_vab::Slot::from_suffix(&m.slot),
+        // 0.6.1 的清单带名字与注释，恢复页照它显示（2026-12-14）。
+        label: m.name.clone(),
+        note: m.note.clone(),
     }
 }
 
@@ -837,12 +840,14 @@ fn delete_backup(place: Place, folder: &Path) -> Result<()> {
 fn backup_end(end: backup::End) -> BackupEnd {
     match end {
         backup::End::Saved { folder, unread } => {
-            // 没读到的文件不进备份；把件数写进内核日志，页面上仍按老样子
-            // 报「备份已完成」（2026-12-14，0.6.1 的 unread 清单）。
+            // 没读到的文件不进备份：交给页面列出来（0.6.1）。
             if !unread.is_empty() {
                 let _ = skyward_sys::kmsg(&format!("the backup left out {} files it could not read", unread.len()));
             }
-            BackupEnd::Saved(folder.file_name().expect("a backup's folder has a name").to_string_lossy().into_owned())
+            BackupEnd::Saved {
+                name: folder.file_name().expect("a backup's folder has a name").to_string_lossy().into_owned(),
+                left_out: unread.iter().map(|u| u.path.clone()).collect(),
+            }
         }
         backup::End::Restored { unmade } => BackupEnd::Restored { unmade: unmade.iter().map(|p| p.display().to_string()).collect() },
         backup::End::Stopped => BackupEnd::Stopped,
@@ -859,12 +864,13 @@ fn backup_end(end: backup::End) -> BackupEnd {
 }
 
 /// What the secure hardware answered when a screen lock was turned down,
-/// in the page's words; a wait it gave is kept for a recovery started
-/// again to find (2026-12-14, 0.6.1's refused reason).
-fn not_opened(why: decrypt::NotOpened, user: u32) -> Result<String> {
+/// in the page's words, and how long of a wait it still holds off; a wait
+/// it gave is kept for a recovery started again to find (0.6.1).
+fn not_opened(why: decrypt::NotOpened, user: u32, lang: Lang) -> Result<(String, Option<u64>)> {
     Ok(match why {
-        decrypt::NotOpened::Failed(why) => why,
+        decrypt::NotOpened::Failed(why) => (why, None),
         decrypt::NotOpened::Refused { how, at } => {
+            let mut wait_ms = None;
             if let Refused::HoldingOff(Some(wait)) = how {
                 let until = at + wait.as_millis() as u64;
                 // 等待写不进去只记一笔，不把解密页的处理带成失败：
@@ -874,8 +880,35 @@ fn not_opened(why: decrypt::NotOpened, user: u32) -> Result<String> {
                 } else {
                     let _ = skyward_sys::kmsg(&format!("the secure hardware holds off user {user}'s tries until {until} ms of boot time"));
                 }
+                wait_ms = Some(until.saturating_sub(decrypt::boottime_ms()));
             }
-            how.to_string()
+            // 页面上说人话（中文界面不再直接显示英文的 Display）。
+            let words = match how {
+                Refused::Wrong => lang
+                    .pick([
+                        "安全硬件不认识这个密码，请重试",
+                        "安全硬體不認識這個密碼，請重試",
+                        "The secure hardware does not recognise that credential",
+                    ])
+                    .to_string(),
+                Refused::HoldingOff(None) => lang
+                    .pick([
+                        "安全硬件暂时不接受尝试，请稍后再试",
+                        "安全硬體暫時不接受嘗試，請稍後再試",
+                        "The secure hardware is holding off further tries. Try again shortly",
+                    ])
+                    .to_string(),
+                Refused::HoldingOff(Some(wait)) => {
+                    let n = wait.as_millis().div_ceil(1000);
+                    let text = lang.pick([
+                        "安全硬件已拒绝，请 {n} 秒后再试",
+                        "安全硬體已拒絕，請 {n} 秒後再試",
+                        "The secure hardware refused it. Try again in {n} seconds",
+                    ]);
+                    text.replace("{n}", &n.to_string())
+                }
+            };
+            (words, wait_ms)
         }
     })
 }
@@ -1036,6 +1069,52 @@ fn erase_stop(stop: wipe::Stop) -> EraseStop {
 /// start ends it at once, on the same page. `asked` when the system asked
 /// for it; `reformat` the filesystem every part is made afresh as, where
 /// one was asked for.
+/// What a reset that keeps the users' files leaves, as the boot control
+/// takes it; `None` for a reset that erases everything.
+fn keeps_of(keep: Keep) -> Option<bcb::Keeps> {
+    match keep {
+        Keep::Nothing => None,
+        Keep::Storage => Some(bcb::Keeps::Storage),
+        Keep::Backups => Some(bcb::Keeps::Backups),
+    }
+}
+
+/// Start a factory reset that keeps what `keep` says of the owner's
+/// internal storage, and the second system with `systems`: the page shows
+/// the parts `wipe::reset` found, told as they go (0.6.1).
+fn keeping_reset(app: &mut App, keep: Keep, systems: bool, asked: bool) -> Result<Eraser> {
+    let Some(keeps) = keeps_of(keep) else {
+        return factory_reset(app, false, asked, None);
+    };
+    match wipe::reset(keeps, systems) {
+        Ok(plan) => {
+            app.erase_started_keeping(true, asked, plan.steps().into_iter().map(part).collect(), keep);
+            Eraser::start(move |tell| plan.carry_out(tell))
+        }
+        Err(stop) => {
+            app.erase_started_keeping(true, asked, Vec::new(), keep);
+            Eraser::stopped(stop)
+        }
+    }
+}
+
+/// A `Wipe` step, as the wipe page names it, for the sizes the measuring
+/// thread reports (0.6.1).
+fn wipe_of(step: Step) -> Option<Wipe> {
+    Some(match step {
+        Step::Data => Wipe::All,
+        Step::AppData => Wipe::AppData,
+        Step::Media => Wipe::Media,
+        Step::AppCaches => Wipe::AppCaches,
+        Step::SystemCaches => Wipe::SystemCaches,
+        Step::Art => Wipe::Art,
+        Step::Cache => Wipe::Cache,
+        Step::Logs => Wipe::Logs,
+        Step::Updates => Wipe::Updates,
+        _ => return None,
+    })
+}
+
 fn factory_reset(app: &mut App, keep_memtag_mode: bool, asked: bool, reformat: Option<String>) -> Result<Eraser> {
     match wipe::factory_reset(reformat) {
         Ok(plan) => {
@@ -1064,8 +1143,8 @@ fn rescue_wipe(app: &mut App) -> Result<Eraser> {
 /// data partition, and the cache partition, made afresh as `reformat`
 /// where the system asked for that filesystem; `logs` are the phone's own
 /// log folders. `asked` when the system asked for it.
-fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, reformat: Option<String>) -> Result<Eraser> {
-    match wipe::parts(steps, logs, reformat, false) {
+fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, reformat: Option<String>, keep_backups: bool) -> Result<Eraser> {
+    match wipe::parts(steps, logs, reformat, keep_backups) {
         Ok(parts) => {
             app.erase_started(false, asked, parts.steps().into_iter().map(part).collect());
             Eraser::start(move |tell| parts.carry_out(tell))
@@ -1276,7 +1355,7 @@ fn log_mounted(mounted: &Opened) -> Result<()> {
 /// that lock is answered with, or nothing. Users whose credential the phone
 /// made up open behind the owner and are never asked; one that did not
 /// open goes to the kernel log with why.
-fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
+fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<()> {
     use skyward_crypto::user::Lock;
     skyward_sys::kmsg(&format!("the users whose own files are still closed: {:?}", closed.iter().map(|c| c.user).collect::<Vec<_>>()))?;
     for c in closed {
@@ -1295,6 +1374,19 @@ fn show_closed(app: &mut App, closed: &[Closed]) -> Result<()> {
         (c.user, keys)
     });
     app.data_waiting(waiting);
+    // 安全硬件上一次留下的等待还在走：页面照它倒数（0.6.1）。
+    if let Some(c) = closed.iter().find(|c| !c.made_up) {
+        match decrypt::held_off(c.user) {
+            Ok(Some(until)) => {
+                let left = until.saturating_sub(decrypt::boottime_ms());
+                app.set_hold_off((left > 0).then_some(left), now);
+            }
+            Ok(None) => app.set_hold_off(None, now),
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("the wait kept was not read: {e:#}"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1836,6 +1928,9 @@ struct Pages<'a> {
     relabeler: Option<filework::Worker>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
+    /// Measuring what each part of the wipe page takes, while that page is
+    /// up (0.6.1).
+    measurer: Option<wipe::Measurer>,
     /// An update's merge followed: one the recovery found under way, which
     /// the kernel took up again as the snapshots were mapped, or one started
     /// on the update page.
@@ -2223,6 +2318,7 @@ impl<'a> Pages<'a> {
             worker: None,
             relabeler: None,
             backuper: None,
+            measurer: None,
             merger: None,
             merge_done: false,
             root_slot: None,
@@ -2290,7 +2386,7 @@ impl<'a> Pages<'a> {
                 self.erase_leaves = true;
             }
             Work::WipeCache { reformat } => {
-                self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &cfg.wipe.logs, true, reformat.clone())?);
+                self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &cfg.wipe.logs, true, reformat.clone(), false)?);
                 self.erase_leaves = true;
             }
             // 恢复出厂设置（保留用户文件 / 只留备份），上一次被中断后
@@ -2591,6 +2687,7 @@ impl<'a> Pages<'a> {
             }
             self.installer_told(now)?;
             self.eraser_told(now)?;
+            self.measurer_told()?;
             self.files_told(now)?;
             self.relabel_told(now);
             self.parts_told(now)?;
@@ -3081,6 +3178,9 @@ impl<'a> Pages<'a> {
             fds.push(b.fd());
         }
         if let Some(m) = &self.merger {
+            fds.push(m.fd());
+        }
+        if let Some(m) = &self.measurer {
             fds.push(m.fd());
         }
         if let Some(r) = &self.rooting {
@@ -3619,7 +3719,7 @@ impl Pages<'_> {
                     self.erase_leaves = leaves;
                 } else if cache_after && self.app.state.cache_partition {
                     ensure!(self.eraser.is_none(), "erasing is under way already");
-                    self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None)?);
+                    self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None, false)?);
                     self.erase_leaves = leaves;
                 } else if leaves {
                     // A merge that is still going needs the phone to stay:
@@ -3680,7 +3780,7 @@ impl Pages<'_> {
                         log_mounted(mounted)?;
                     }
                     self.closed = opening.closed;
-                    show_closed(&mut self.app, &self.closed)?;
+                    show_closed(&mut self.app, &self.closed, now)?;
                 }
                 wipe::Event::Ended(outcome) => {
                     let said = outcome.as_ref().map_or_else(wipe::said, |_| "done".to_string());
@@ -4582,7 +4682,7 @@ impl Pages<'_> {
                     log_mounted(mounted)?;
                 }
                 self.closed = opening.closed;
-                show_closed(&mut self.app, &self.closed)?;
+                show_closed(&mut self.app, &self.closed, now)?;
                 // What was typed opened the partition itself: keep it too, so
                 // that the next start needs nothing typed. A password that
                 // opens them here is as good as one kept from before.
@@ -4663,7 +4763,7 @@ impl Pages<'_> {
             }
             decrypt::Ended::Unlocked { still: Ok(still), .. } => {
                 self.closed = still;
-                show_closed(&mut self.app, &self.closed)?;
+                show_closed(&mut self.app, &self.closed, now)?;
                 // The screen lock that opened them is kept for the starts that
                 // follow, so that the next start needs nothing typed.
                 if self.app.state.remember
@@ -4704,7 +4804,7 @@ impl Pages<'_> {
             decrypt::Ended::Unlocked { user, still: Err(why) } => {
                 // 0.6.1 把安全硬件的拒绝单独拎出来：它给的等待要按硬件
                 // 自己的钟记下来，页面也按它说人话（2026-12-14）。
-                let why = not_opened(why, user)?;
+                let (why, wait) = not_opened(why, user, self.app.state.lang)?;
                 skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
                 if self.attempt_was_remembered {
                     self.remembered = None;
@@ -4714,7 +4814,10 @@ impl Pages<'_> {
                 self.attempt_was_remembered = false;
                 self.last_credential = None;
                 crate::remember::done_trying();
-                self.app.unlock_failed(why, now);
+                match wait {
+                    Some(ms) => self.app.unlock_held(why, ms, now),
+                    None => self.app.unlock_failed(why, now),
+                }
             }
         }
         // Screenshots taken while internal storage was closed go into
@@ -4978,8 +5081,9 @@ impl Pages<'_> {
                 outcome?
             }
             Effect::Dismiss => self.done_with_request()?,
-            Effect::FactoryReset => self.reset_asked(now)?,
-            Effect::Wipe(chosen) => self.wipe(chosen, now)?,
+            Effect::FactoryReset { keep, systems, asked } => self.reset(keep, systems, asked, now)?,
+            Effect::Wipe { chosen, keep_backups } => self.wipe(chosen, keep_backups, now)?,
+            Effect::MeasureWipe => self.measure_wipe()?,
             Effect::Install => self.installer.as_ref().context("no installer holds an update")?.install(),
             Effect::StartShell(folder) => self.start_shell(&folder, now)?,
             // A shell that will not take keys is the page's to report; the
@@ -5574,7 +5678,7 @@ impl Pages<'_> {
             // Partitions that cannot be read are the page's to say.
             Effect::ReadFilesystems => self.app.set_filesystems(read_filesystems().map_err(|e| format!("{e:#}"))),
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
-            Effect::Backup { parts, place, compress, verify, name } => self.back_up(parts, place, compress, verify, name, now)?,
+            Effect::Backup { parts, place, compress, verify, name, note } => self.back_up(parts, place, compress, verify, name, note, now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,
             Effect::FindBackups { storage, usb } => find_backups(&mut self.app, storage, usb, now),
             Effect::DeleteBackup { place, name } => {
@@ -6115,20 +6219,7 @@ impl Pages<'_> {
     }
 
     /// Erase all user data, as the page the system's request showed asks.
-    fn reset_asked(&mut self, now: u64) -> Result<()> {
-        ensure!(self.eraser.is_none(), "erasing is under way already");
-        if !withhold(&mut self.transfer, &mut self.app, now)? {
-            return Ok(());
-        }
-        self.eraser = Some(factory_reset(&mut self.app, self.request.keep_memtag_mode, true, None)?);
-        self.erase_leaves = true;
-        Ok(())
-    }
-
-    /// Erase what the wipe page chose. Opening the data partition and
-    /// erasing it are not to cross; the page says to wait for the one under
-    /// way.
-    fn wipe(&mut self, chosen: Vec<Wipe>, now: u64) -> Result<()> {
+    fn reset(&mut self, keep: Keep, systems: bool, asked: bool, now: u64) -> Result<()> {
         ensure!(self.eraser.is_none(), "erasing is under way already");
         if self.decryptor.is_some() {
             self.app.report(self.app.state.lang.pick(DATA_OPENING), now);
@@ -6137,6 +6228,74 @@ impl Pages<'_> {
         if !withhold(&mut self.transfer, &mut self.app, now)? {
             return Ok(());
         }
+        self.stop_measuring();
+        self.erase_leaves = asked;
+        self.eraser = Some(match keep {
+            Keep::Nothing => factory_reset(&mut self.app, self.request.keep_memtag_mode && asked, asked, None)?,
+            _ => keeping_reset(&mut self.app, keep, systems, asked)?,
+        });
+        Ok(())
+    }
+
+    /// Measure what each part of the wipe page takes, on a thread of its
+    /// own: the page shows it beside each part as it comes in (0.6.1).
+    fn measure_wipe(&mut self) -> Result<()> {
+        self.stop_measuring();
+        self.app.wipe_forget_sizes();
+        if self.eraser.is_some() || self.decryptor.is_some() || !matches!(self.app.state.data, skyward_ui::app::Data::Open) {
+            return Ok(());
+        }
+        match wipe::Measurer::start(&self.cfg.wipe.logs) {
+            Ok(measurer) => self.measurer = Some(measurer),
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("the data partition was not measured: {e:#}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Stop measuring what the wipe page shows, waiting for the thread to
+    /// let go of the data partition.
+    fn stop_measuring(&mut self) {
+        if let Some(measurer) = self.measurer.take() {
+            measurer.stop();
+        }
+    }
+
+    /// What the measuring thread found since the last turn, shown on the
+    /// wipe page (0.6.1).
+    fn measurer_told(&mut self) -> Result<()> {
+        let Some(measurer) = &self.measurer else { return Ok(()) };
+        let mut ended = false;
+        for found in measurer.events() {
+            if let wipe::Found::Size(step, bytes) = found
+                && let Some(w) = wipe_of(step)
+            {
+                self.app.wipe_measured(w, bytes);
+            }
+        }
+        if measurer.ended() {
+            ended = true;
+        }
+        if ended {
+            self.measurer = None;
+        }
+        Ok(())
+    }
+
+    /// Erase what the wipe page chose. Opening the data partition and
+    /// erasing it are not to cross; the page says to wait for the one under
+    /// way.
+    fn wipe(&mut self, chosen: Vec<Wipe>, keep_backups: bool, now: u64) -> Result<()> {
+        ensure!(self.eraser.is_none(), "erasing is under way already");
+        if self.decryptor.is_some() {
+            self.app.report(self.app.state.lang.pick(DATA_OPENING), now);
+            return Ok(());
+        }
+        if !withhold(&mut self.transfer, &mut self.app, now)? {
+            return Ok(());
+        }
+        self.stop_measuring();
         self.erase_leaves = false;
         if chosen.contains(&Wipe::All) {
             self.eraser = Some(factory_reset(&mut self.app, false, false, None)?);
@@ -6145,7 +6304,7 @@ impl Pages<'_> {
             self.app.erase_ended(Err(EraseStop::Erased), now);
         } else {
             let steps = chosen.into_iter().map(step).collect();
-            self.eraser = Some(parts_wipe(&mut self.app, steps, &self.cfg.wipe.logs, false, None)?);
+            self.eraser = Some(parts_wipe(&mut self.app, steps, &self.cfg.wipe.logs, false, None, keep_backups)?);
         }
         Ok(())
     }
@@ -6333,7 +6492,16 @@ impl Pages<'_> {
 
     /// Back the parts chosen up into `place`. An install still stopping may
     /// yet write; a backup waits for it.
-    fn back_up(&mut self, parts: [bool; 4], place: Place, compress: bool, verify: bool, name: Option<String>, now: u64) -> Result<()> {
+    fn back_up(
+        &mut self,
+        parts: [bool; 4],
+        place: Place,
+        compress: bool,
+        verify: bool,
+        name: Option<String>,
+        note: Option<String>,
+        now: u64,
+    ) -> Result<()> {
         ensure!(self.backuper.is_none(), "a backup or restore is under way already");
         if self.installer.is_some() {
             self.app.report(self.app.state.lang.pick(INSTALL_UNFINISHED), now);
@@ -6369,8 +6537,8 @@ impl Pages<'_> {
             parts: [parts[0], parts[1], parts[2], parts[2], parts[3]],
             stamp,
             name,
-            // 这台的页面还没有注释输入框，先留空：清单里已经带得上。
-            note: None,
+            // 页面上的注释，写进清单、恢复页显示（0.6.1）。
+            note,
             into,
             ownership,
             compress,

@@ -73,8 +73,14 @@ impl App {
             Action::NameDone => {
                 let name = match self.state.naming {
                     Naming::Folder => self.state.folder_name.trim().to_string(),
+                    Naming::Note => self.state.backup_note.trim().to_string(),
                     _ => self.state.new_name.trim().to_string(),
                 };
+                // 注释可以留空（留空就是没有注释），也不受文件名那些限制。
+                if self.state.naming == Naming::Note {
+                    self.state.backup_note = name;
+                    return self.back(now);
+                }
                 if name.is_empty() {
                     self.say(self.state.lang.pick(["请输入名称", "請輸入名稱", "Enter a name"]), now);
                     return Vec::new();
@@ -94,12 +100,32 @@ impl App {
                         self.state.backup_name = name;
                         return self.back(now);
                     }
+                    Naming::Note => unreachable!("a note is stored before the checks"),
                     Naming::Entry => {}
                 }
             }
             // 备份名字改回自动：按开备份的时间起。
             Action::NameAuto => {
                 self.state.backup_name.clear();
+                self.refresh();
+            }
+            // 备份注释清空。
+            Action::NoteAuto => {
+                self.state.backup_note.clear();
+                self.refresh();
+            }
+            // 备份页：给这一次备份写一句注释，可以留空（0.6.1）。
+            Action::NoteBackup => {
+                self.state.naming = Naming::Note;
+                self.state.new_name = self.state.backup_note.clone();
+                self.state.pinyin.on = true;
+                self.state.pinyin.composing.clear();
+                self.state.layer = Layer::Shifted;
+                self.open(Screen::Rename);
+            }
+            // 擦除页：恢复出厂设置保留什么，或只擦内部存储时留不留备份。
+            Action::WipeKeep(keep) => {
+                self.state.wipe_keep = keep;
                 self.refresh();
             }
             // 备份页：给这一次备份起名字，空着就按开始的时间。
@@ -455,6 +481,8 @@ impl App {
                     Switch::WlanKeep => &mut self.state.wlan_keep,
                     Switch::ThermalGuard => &mut self.state.thermal_guard,
                     Switch::Adb => &mut self.state.adb,
+                    Switch::KeepSystems => &mut self.state.keep_systems,
+                    Switch::KeepBackups => &mut self.state.keep_backups,
                     Switch::Wlan => unreachable!("the WLAN switch is turned above"),
                     Switch::ChargeStep(_) => unreachable!("a charge step is chosen above"),
                     Switch::SystemTimeZone => unreachable!("the switch is turned above"),
@@ -1953,6 +1981,7 @@ impl App {
             Screen::Rename => match self.state.naming {
                 Naming::Folder => &mut self.state.folder_name,
                 Naming::Backup => &mut self.state.backup_name,
+                Naming::Note => &mut self.state.backup_note,
                 Naming::Entry => &mut self.state.new_name,
             },
             Screen::WlanPassword => &mut self.state.password,
@@ -2319,7 +2348,11 @@ impl App {
                 let chosen: Vec<Wipe> = WIPES.iter().zip(self.state.wipe).filter(|(_, on)| *on).map(|(&w, _)| w).collect();
                 match chosen.is_empty() {
                     true => self.say(l.pick(["请选择要清除的内容", "請選擇要清除的內容", "Choose what to wipe"]), now),
-                    false => fx.push(Effect::Wipe(chosen)),
+                    // 全部数据走恢复出厂设置那一条：保留什么由页面上的选择定（0.6.1）。
+                    false if chosen.contains(&Wipe::All) => {
+                        fx.push(Effect::FactoryReset { keep: self.state.wipe_keep, systems: self.state.keep_systems, asked: false })
+                    }
+                    false => fx.push(Effect::Wipe { chosen, keep_backups: self.state.keep_backups }),
                 }
             }
             Confirm::Install | Confirm::InstallWipe => {
@@ -2365,12 +2398,14 @@ impl App {
                     })
                 };
                 let named = s.backup_name.trim().to_string();
+                let noted = s.backup_note.trim().to_string();
                 let backup = Effect::Backup {
                     parts: s.backup,
                     place: s.backup_to,
                     compress: s.compress,
                     verify: s.verify,
                     name: (!named.is_empty()).then_some(named),
+                    note: (!noted.is_empty()).then_some(noted),
                 };
                 match refused {
                     Some(why) => self.say(l.pick(why), now),
@@ -2406,7 +2441,7 @@ impl App {
                 }
                 _ => self.say(l.pick(["无法读取启动槽位", "無法讀取啟動槽位", "Couldn't read the boot slots"]), now),
             },
-            Confirm::FactoryReset => fx.push(Effect::FactoryReset),
+            Confirm::FactoryReset => fx.push(Effect::FactoryReset { keep: Keep::Nothing, systems: false, asked: true }),
             Confirm::Merge => {
                 if matches!(self.state.update, Standing::Waiting | Standing::Failed(_)) {
                     self.state.update = Standing::Merging(0.0);

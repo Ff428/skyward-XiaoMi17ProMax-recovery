@@ -74,6 +74,8 @@ pub enum Naming {
     Folder,
     /// 给这一次备份起名。
     Backup,
+    /// 给这一次备份写一句注释（0.6.1）。
+    Note,
 }
 
 /// Work on files as its page shows it.

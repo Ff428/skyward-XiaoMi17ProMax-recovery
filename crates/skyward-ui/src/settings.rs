@@ -582,7 +582,7 @@ mod tests {
             backup_to: Place::UsbDrive,
             compress: true,
             verify: false,
-            logs: [false, true],
+            logs: [false, true, true, false],
             logs_to: 1,
             ..State::default()
         };
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!((state.screen_off, state.time_zone, state.backup_to, state.logs_to), (start.screen_off, start.time_zone, start.backup_to, start.logs_to));
         assert!(!state.language_chosen);
         assert_eq!(state.backup, [true, false, false, false], "a part this version has not is left out");
-        assert_eq!(state.logs, [false, true]);
+        assert_eq!(state.logs, [false, true, false, false]);
     }
 
     #[test]

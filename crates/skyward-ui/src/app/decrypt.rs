@@ -98,6 +98,8 @@ impl App {
                 self.state.data = Data::Locked { user, keys, checking: false };
             }
             None => {
+                self.state.hold_off = None;
+                self.state.hold_off_left = 0;
                 // The bar runs its last length before the page says the
                 // partition is open: a bar frozen part way while the page
                 // already says it is done reads as two different jobs.
@@ -170,6 +172,8 @@ impl App {
         self.data_finish_at = None;
         self.data_back = None;
         self.state.data = Data::Open;
+        self.state.hold_off = None;
+        self.state.hold_off_left = 0;
         self.leave(true);
         while self.stack.len() > 1 {
             self.stack.pop();
@@ -254,6 +258,32 @@ impl App {
         if matches!(self.state.data, Data::Closed | Data::Opening) {
             self.data_failed(why);
         }
+    }
+
+    /// What the user entered did not open their own files, and the secure
+    /// hardware holds off further tries for `wait_ms`: the page counts the
+    /// rest of the wait down and takes nothing until it is over (0.6.1).
+    pub fn unlock_held(&mut self, why: String, wait_ms: u64, now: u64) {
+        self.unlock_failed(why, now);
+        self.state.hold_off = Some(now + wait_ms.max(1));
+        self.state.hold_off_left = wait_ms.div_ceil(1000).max(1);
+        self.refresh();
+    }
+
+    /// How long the secure hardware still holds off tries, where a wait
+    /// was kept from an earlier try or an earlier start (0.6.1).
+    pub fn set_hold_off(&mut self, wait_ms: Option<u64>, now: u64) {
+        match wait_ms {
+            Some(ms) if ms > 0 => {
+                self.state.hold_off = Some(now + ms);
+                self.state.hold_off_left = ms.div_ceil(1000);
+            }
+            _ => {
+                self.state.hold_off = None;
+                self.state.hold_off_left = 0;
+            }
+        }
+        self.refresh();
     }
 
     /// What the user entered did not open their own files: the page asks

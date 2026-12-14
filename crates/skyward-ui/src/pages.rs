@@ -1,7 +1,7 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Naming, Pick, Place, Rows, Screen, SearchScope,
-    Fetch, RecordSetting, Serving, SkywardCheck, SortKey, SkywardEnd, SkywardJob, SkywardStage, Slider, ImageAction, ImageCopy, Region, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
+    Fetch, RecordSetting, Serving, SkywardCheck, SortKey, SkywardEnd, SkywardJob, SkywardStage, Slider, ImageAction, ImageCopy, Region, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe, Keep,
     ChargeMode,
     ADDABLE,
     BACKUP_PARTS, DATA_ERASED, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, THERMAL_LIMIT_LEAST, THERMAL_LIMIT_MOST, TIME_ZONES, UTC, USB_DRIVE_UNREADABLE,
@@ -2072,15 +2072,28 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
         (false, 0) => l.pick(["输入锁屏密码", "輸入螢幕鎖定密碼", "Enter the screen lock"]).to_string(),
         (false, user) => tr!(l, "输入用户 {user} 的锁屏密码", "輸入使用者 {user} 的螢幕鎖定密碼", "Enter user {user}'s screen lock"),
     };
-    let note = l.pick(if checking { ["正在验证", "正在驗證", "Checking"] } else { ["解密后可查看本机文件", "解密後可查看本機檔案", "Decrypt to see the phone's files"] });
+    // 安全硬件拒绝后给出一段等待：这段时间里页面上倒数，键盘先不收字
+    // （0.6.1）。
+    let holding = s.hold_off_left;
+    let n = holding;
+    let note = match (checking, holding > 0) {
+        (_, true) => tr!(
+            l,
+            "安全硬件已拒绝，请 {n} 秒后再试",
+            "安全硬體已拒絕，請 {n} 秒後再試",
+            "The secure hardware refused it. Try again in {n} seconds"
+        ).to_string(),
+        (true, false) => l.pick(["正在验证", "正在驗證", "Checking"]).to_string(),
+        (false, false) => l.pick(["解密后可查看本机文件", "解密後可查看本機檔案", "Decrypt to see the phone's files"]).to_string(),
+    };
     c.text_center(&f.heading, &title, x, m.dp(130.0), m.dp(24.0), t.pal.text);
-    c.text_center(&f.body, note, x, m.dp(166.0), m.sub_px, t.pal.subtitle);
+    c.text_center(&f.body, &note, x, m.dp(166.0), m.sub_px, t.pal.subtitle);
     let mut pattern = None;
     let bottom = match keys {
         Keys::Letters => {
             let top = m.h as f32 - widgets::keyboard_height(t);
             let caps = widgets::keyboard(&mut c, t, f, top, s.layer, s.key_held(), l.pick(DECRYPT), None, false);
-            if !checking {
+            if !checking && holding == 0 {
                 out.extend(caps.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }));
             }
             top
@@ -2089,7 +2102,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
             let span = m.dp(300.0);
             let cy = m.dp(300.0) + span / 2.0;
             widgets::pattern_lock(&mut c, t, x, cy, span, &s.pattern);
-            if !checking {
+            if !checking && holding == 0 {
                 out.push(Hit { rect: Rect::new(x - span, cy - span, span * 2.0, span * 2.0), action: Action::Pattern });
                 pattern = Some((x, cy, span));
             }
@@ -2098,7 +2111,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
         Keys::Digits => {
             let top = m.h as f32 - widgets::keypad_height(t);
             let caps = widgets::keypad(&mut c, t, f, l, top, s.key_held());
-            if !checking {
+            if !checking && holding == 0 {
                 out.extend(caps.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }));
             }
             top
@@ -2111,7 +2124,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     }
     // 锁屏降级：图案或数字键盘解不开（本来就是混合密码、或者图案画不准）时，
     // 改用密码输入，不必重启回系统去改锁屏（2026-12-12）。
-    if keys != Keys::Letters && !checking {
+    if keys != Keys::Letters && !checking && holding == 0 {
         let word = l.pick(["改用密码输入", "改用密碼輸入", "Type a password instead"]);
         let cy = bottom - m.dp(84.0);
         c.text_center(&f.heading, word, x, cy, m.row_title_px, t.pal.accent);
@@ -2122,7 +2135,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     out.push(Hit { rect: Rect::new(x - m.dp(80.0), skip_cy - m.dp(24.0), m.dp(160.0), m.dp(48.0)), action: Action::Skip });
     // Once something has been typed, it can be kept for the starts that
     // follow: the risk of keeping it is put before it when it is.
-    if !s.code.is_empty() && !checking {
+    if !s.code.is_empty() && !checking && holding == 0 {
         // Under the dots, clear of the pattern where that is what answers.
         let row_y = match keys {
             Keys::Pattern => m.dp(636.0),
@@ -3416,9 +3429,26 @@ fn wipe_row(w: Wipe, s: &State) -> (&'static str, String) {
     (l.pick(title), what)
 }
 
+/// What part `w` takes, as the measuring thread found it (0.6.1).
+fn wipe_size(s: &State, w: Wipe) -> Option<u64> {
+    let k = WIPES.iter().position(|&x| x == w)?;
+    s.wipe_sizes[k]
+}
+
+/// A part's description with what it takes beside it, where that is known.
+fn with_size(s: &State, w: Wipe, mut sub: String) -> String {
+    if let Some(bytes) = wipe_size(s, w) {
+        sub.push_str(" · ");
+        sub.push_str(&fmt::bytes(bytes));
+    }
+    sub
+}
+
 /// What to erase: everything, as a factory reset does, or parts of it on
 /// their own, the cache partition among them where the phone has one; then
-/// a swipe erases what is chosen.
+/// a swipe erases what is chosen. A factory reset can keep internal
+/// storage or only the backups, and erasing internal storage on its own can
+/// keep the backups in it (0.6.1).
 pub fn wipe(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let chosen = |w: Wipe| s.wipe[WIPES.iter().position(|&x| x == w).expect("every choice is one of WIPES")];
@@ -3427,6 +3457,7 @@ pub fn wipe(cx: &Ctx) -> Frame {
     let top = t.m.content_top;
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["恢复出厂设置", "恢復原廠設定", "Factory reset"]));
     let (name, sub) = wipe_row(Wipe::All, s);
+    let sub = with_size(s, Wipe::All, sub);
     let all = widgets::list(&mut c, t, f, y, &[Row::new(name).subtitle(&sub).trail(Trail::Check(chosen(Wipe::All)))]);
     out.extend(hits(&all.rows, &[Action::WipeItem(Wipe::All)]));
     let note = l.pick([
@@ -3447,25 +3478,88 @@ pub fn wipe(cx: &Ctx) -> Frame {
         );
         y = widgets::footnote(&mut c, t, f, y, &line);
     }
+    // 恢复出厂设置保留什么：全部清除 / 保留内部存储 / 只保留备份；选保留时
+    // 第二个系统也能留着（0.6.1）。
+    if chosen(Wipe::All) {
+        let below = widgets::section(&mut c, t, f, y, l.pick(["恢复出厂设置时保留", "恢復原廠設定時保留", "Keep during a factory reset"]));
+        let keeps: [(Keep, Text, Text); 3] = [
+            (
+                Keep::Nothing,
+                ["全部清除", "全部清除", "Nothing"],
+                ["应用、设置和内部存储都清空", "應用程式、設定和內部儲存空間都清空", "Apps, settings and internal storage all go"],
+            ),
+            (
+                Keep::Storage,
+                ["保留内部存储", "保留內部儲存空間", "Keep internal storage"],
+                ["照片、视频和文件留在原处，应用和设置照清", "相片、影片和檔案留在原處，應用程式和設定照清", "Photos, videos and files stay; apps and settings go"],
+            ),
+            (
+                Keep::Backups,
+                ["只保留备份", "只保留備份", "Keep only backups"],
+                ["只留 Skyward/backups 里的备份，其余都清", "只留 Skyward/backups 裡的備份，其餘都清", "Only the backups in Skyward/backups stay"],
+            ),
+        ];
+        let rows: Vec<Row> = keeps
+            .iter()
+            .map(|(k, title, sub)| Row::new(l.pick(*title)).subtitle(l.pick(*sub)).trail(Trail::Check(s.wipe_keep == *k)))
+            .collect();
+        let list = widgets::list(&mut c, t, f, below, &rows);
+        out.extend(hits(&list.rows, &keeps.iter().map(|(k, ..)| Action::WipeKeep(*k)).collect::<Vec<_>>()));
+        y = list.bottom;
+        if s.wipe_keep != Keep::Nothing {
+            let rows = [Row::new(l.pick(["保留第二个系统", "保留第二個系統", "Keep the second system"]))
+                .trail(Trail::Switch(s.keep_systems))];
+            let list = widgets::list(&mut c, t, f, y + t.m.card_gap, &rows);
+            out.extend(hits(&list.rows, &[Action::Toggle(Switch::KeepSystems)]));
+            y = list.bottom;
+        }
+        let note = match s.wipe_keep {
+            Keep::Nothing => l.pick([
+                "全部清除会一并删掉各用户保存在 Skyward/backups 里的备份，以及第二个系统。",
+                "全部清除會一併刪掉各使用者儲存在 Skyward/backups 裡的備份，以及第二個系統。",
+                "Nothing kept also deletes the backups users keep in Skyward/backups and the second system.",
+            ]),
+            Keep::Storage => l.pick([
+                "应用、账户、设置和第二个系统会清除，内部存储里的照片、视频和文件保留。",
+                "應用程式、帳戶、設定和第二個系統會清除，內部儲存空間裡的相片、影片和檔案保留。",
+                "Apps, accounts, settings and the second system go; the photos, videos and files in internal storage stay.",
+            ]),
+            Keep::Backups => l.pick([
+                "只保留 Skyward/backups 里的备份，其余内部存储、应用和设置都会清除。",
+                "只保留 Skyward/backups 裡的備份，其餘內部儲存空間、應用程式和設定都會清除。",
+                "Only the backups in Skyward/backups stay; the rest of internal storage, apps and settings go.",
+            ]),
+        };
+        y = widgets::footnote(&mut c, t, f, y, note);
+    }
     for (title, items) in WIPE_GROUPS {
         let shown: Vec<Wipe> = items.iter().copied().filter(|&w| w != Wipe::Cache || s.cache_partition).collect();
         if shown.is_empty() {
             continue;
         }
         let below = widgets::section(&mut c, t, f, y, l.pick(title));
-        let texts: Vec<(&str, String)> = shown.iter().map(|&w| wipe_row(w, s)).collect();
+        let texts: Vec<(&str, String)> = shown.iter().map(|&w| (wipe_row(w, s).0, with_size(s, w, wipe_row(w, s).1))).collect();
         let rows: Vec<Row> =
             shown.iter().zip(&texts).map(|(&w, (name, sub))| Row::new(name).subtitle(sub).trail(Trail::Check(chosen(w)))).collect();
         let list = widgets::list(&mut c, t, f, below, &rows);
         out.extend(hits(&list.rows, &shown.iter().map(|&w| Action::WipeItem(w)).collect::<Vec<_>>()));
         y = list.bottom;
     }
-    let note = l.pick([
-        "清除应用数据和应用缓存前，需先完成「解密」。清除后无法恢复。",
-        "清除應用程式資料和應用程式快取前，需先完成「解密」。清除後無法復原。",
-        "Wiping app data or app caches needs the data partition decrypted first. What is wiped can't be brought back.",
+    // 内部存储单独擦时：Skyward/backups 里的备份默认一起清，可以留着（0.6.1）。
+    if chosen(Wipe::Media) && !chosen(Wipe::All) {
+        let rows = [Row::new(l.pick(["保留备份", "保留備份", "Keep backups"]))
+            .subtitle(l.pick(["Skyward/backups 里的备份不被清除", "Skyward/backups 裡的備份不被清除", "The backups in Skyward/backups are left"]))
+            .trail(Trail::Switch(s.keep_backups))];
+        let list = widgets::list(&mut c, t, f, y, &rows);
+        out.extend(hits(&list.rows, &[Action::Toggle(Switch::KeepBackups)]));
+        y = list.bottom;
+    }
+    let more = l.pick([
+        "清除应用数据、应用缓存或内部存储前，需先完成「解密」。清除内部存储会删掉其中的 Skyward/backups 备份；清除后无法恢复。",
+        "清除應用程式資料、應用程式快取或內部儲存空間前，需先完成「解密」。清除內部儲存空間會刪掉其中的 Skyward/backups 備份；清除後無法復原。",
+        "Wiping app data, app caches or internal storage needs the data partition decrypted first. Wiping internal storage deletes the Skyward/backups backups in it. What is wiped can't be brought back.",
     ]);
-    let y = widgets::footnote(&mut c, t, f, y, note);
+    let y = widgets::footnote(&mut c, t, f, y, more);
     let (label, danger) = confirm_label(Confirm::Wipe, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Wipe) });
@@ -3746,12 +3840,19 @@ pub fn backup(cx: &Ctx) -> Frame {
         false => named.to_string(),
     };
     let boxed = Row::new(l.pick(["备份名称", "備份名稱", "Backup name"])).trail(Trail::Value(&shown));
-    let naming = widgets::list(&mut c, t, f, options.bottom + t.m.card_gap, &[boxed]);
-    out.extend(hits(&naming.rows, &[Action::NameBackup]));
+    // 备份注释：可以留空，写进清单、在恢复页显示（0.6.1）。
+    let noted = s.backup_note.trim();
+    let note_shown = match noted.is_empty() {
+        true => l.pick(["不写注释", "不寫註釋", "No note"]).to_string(),
+        false => noted.to_string(),
+    };
+    let noted_row = Row::new(l.pick(["备份注释", "備份註釋", "Backup note"])).trail(Trail::Value(&note_shown));
+    let naming = widgets::list(&mut c, t, f, options.bottom + t.m.card_gap, &[boxed, noted_row]);
+    out.extend(hits(&naming.rows, &[Action::NameBackup, Action::NoteBackup]));
     let note = l.pick([
-        "备份将保存在 Skyward/backups 文件夹中，以开始备份的时间命名。",
-        "備份將儲存在 Skyward/backups 資料夾中，以開始備份的時間命名。",
-        "Backups go in the Skyward/backups folder, named by when they began.",
+        "备份将保存在 Skyward/backups 文件夹中，以开始备份的时间命名；名称和注释会记进备份、在恢复页显示。",
+        "備份將儲存在 Skyward/backups 資料夾中，以開始備份的時間命名；名稱和註釋會記進備份、在還原頁顯示。",
+        "Backups go in the Skyward/backups folder, named by when they began; the name and note are kept in the backup and shown on its restore page.",
     ]);
     let y = widgets::footnote(&mut c, t, f, naming.bottom, note);
     let (label, danger) = confirm_label(Confirm::Backup, cx.state);
@@ -3775,7 +3876,15 @@ pub fn restore(cx: &Ctx) -> Frame {
             .backups
             .iter()
             .map(|b| match &b.held {
-                Ok(h) => (fmt::datetime(l, h.made, s.zone()), format!("{} · {} · {}", fmt::parts(l, &h.parts), fmt::bytes(h.size), place_name(l, b.place))),
+                Ok(h) => {
+                    let when = fmt::datetime(l, h.made, s.zone());
+                    let title = h.label.clone().unwrap_or_else(|| when.clone());
+                    let sub = match h.label {
+                        Some(_) => format!("{when} · {} · {} · {}", fmt::parts(l, &h.parts), fmt::bytes(h.size), place_name(l, b.place)),
+                        None => format!("{} · {} · {}", fmt::parts(l, &h.parts), fmt::bytes(h.size), place_name(l, b.place)),
+                    };
+                    (title, sub)
+                }
                 Err(_) => (b.name.clone(), format!("{} · {}", l.pick(UNREADABLE), place_name(l, b.place))),
             })
             .collect();
@@ -3826,6 +3935,12 @@ pub fn restore_backup(cx: &Ctx) -> Frame {
             }
             if let Some(slot) = held.slot {
                 facts.push((l.pick(["槽位", "槽位", "Slot"]), slot.letter().to_string()));
+            }
+            if let Some(label) = &held.label {
+                facts.push((l.pick(["名称", "名稱", "Name"]), label.clone()));
+            }
+            if let Some(note) = &held.note {
+                facts.push((l.pick(["注释", "註釋", "Note"]), note.clone()));
             }
             let y = widgets::info_card(&mut c, t, f, top, &facts);
             if held.device != i.codename {
@@ -3931,7 +4046,7 @@ fn part_state(l: Lang, job: &BackupJob, k: usize) -> String {
     let (did, doing) = job_words(job.restore);
     let ended = job.outcome.is_some();
     let a = match (&job.outcome, job.at) {
-        (Some(BackupEnd::Saved(_)), _) => return l.pick(if job.checks { VERIFIED } else { did }).to_string(),
+        (Some(BackupEnd::Saved { .. }), _) => return l.pick(if job.checks { VERIFIED } else { did }).to_string(),
         (Some(BackupEnd::Restored { .. }), _) => return l.pick(did).to_string(),
         (_, None) => return l.pick(if ended { ["未开始", "未開始", "Not started"] } else { WAITING_TURN }).to_string(),
         (_, Some(a)) => a,
@@ -3990,7 +4105,7 @@ pub fn backup_job(cx: &Ctx) -> Frame {
             let gone = l.pick(if job.restore { ["未写入任何内容。", "未寫入任何內容。", "Nothing was written."] } else { ["未保存任何备份。", "未儲存任何備份。", "No backup was saved."] });
             let failed = l.pick(if job.restore { RESTORE_FAILED } else { ["备份失败", "備份失敗", "Backup failed"] });
             let (title, color, detail) = match end {
-                BackupEnd::Saved(name) => {
+                BackupEnd::Saved { name, .. } => {
                     let saved = match job.place {
                         Place::Storage => tr!(l, "已保存到内部存储的 Skyward/backups/{name}", "已儲存到內部儲存空間的 Skyward/backups/{name}", "Saved to Skyward/backups/{name} in internal storage"),
                         Place::UsbDrive => tr!(l, "已保存到 U 盘的 Skyward/backups/{name}", "已儲存到 USB 隨身碟的 Skyward/backups/{name}", "Saved to Skyward/backups/{name} on the USB drive"),
@@ -4053,6 +4168,26 @@ pub fn backup_job(cx: &Ctx) -> Frame {
                     y = widgets::footnote(&mut c, t, f, y, &note);
                 }
                 BackupEnd::Failed(why) => y = widgets::footnote(&mut c, t, f, y, why),
+                // 没读到的文件没有进备份：列出来，最多五条，其余报个数（0.6.1）。
+                BackupEnd::Saved { left_out, .. } if !left_out.is_empty() => {
+                    let more = left_out.len().saturating_sub(5);
+                    let list = left_out.iter().take(5).map(|p| p.as_str()).collect::<Vec<_>>().join(l.pick(["、", "、", ", "]));
+                    let note = match more {
+                        0 => tr!(
+                            l,
+                            "这些文件没读到，没有进备份：{list}",
+                            "這些檔案沒讀到，沒有進備份：{list}",
+                            "These files could not be read and are not in the backup: {list}"
+                        ),
+                        n => tr!(
+                            l,
+                            "这些文件没读到，没有进备份：{list} 等 {n} 个",
+                            "這些檔案沒讀到，沒有進備份：{list} 等 {n} 個",
+                            "These files could not be read and are not in the backup: {list}, and {n} more"
+                        ),
+                    };
+                    y = widgets::footnote(&mut c, t, f, y, &note);
+                }
                 _ => {}
             }
             let (rows, acts): (Vec<Row>, Vec<Action>) = match end {
@@ -4078,7 +4213,7 @@ pub fn backup_job(cx: &Ctx) -> Frame {
     }
     let title = l.pick(match (&job.outcome, job.restore) {
         (None, restore) => job_words(restore).1,
-        (Some(BackupEnd::Saved(_)), _) => BACKUP_COMPLETE,
+        (Some(BackupEnd::Saved { .. }), _) => BACKUP_COMPLETE,
         (Some(BackupEnd::Restored { .. }), _) => RESTORE_COMPLETE,
         (Some(_), false) => ["备份未完成", "備份未完成", "Backup incomplete"],
         (Some(_), true) => ["恢复未完成", "還原未完成", "Restore incomplete"],
@@ -7848,11 +7983,17 @@ pub fn rename(cx: &Ctx) -> Frame {
     let typed = match s.naming {
         Naming::Folder => &s.folder_name,
         Naming::Backup => &s.backup_name,
+        Naming::Note => &s.backup_note,
         Naming::Entry => &s.new_name,
     };
     let typing = with_preview(s, typed);
     let (y, caret) = widgets::text_field(&mut c, t, f, top, &typing);
     let note = match s.naming {
+        Naming::Note => l.pick([
+            "写一句注释，可以留空；会记进备份，在恢复页显示。",
+            "寫一句註釋，可以留空；會記進備份，在還原頁顯示。",
+            "A note for this backup; it can be left empty and is shown on its restore page.",
+        ]),
         Naming::Backup => l.pick([
             "留空表示按开始备份的时间自动命名。名称不能包含\"/\"。",
             "留空表示依開始備份的時間自動命名。名稱不能包含「/」。",
@@ -8638,6 +8779,22 @@ pub fn erase(cx: &Ctx) -> Frame {
     for note in &notes {
         y = widgets::footnote(&mut c, t, f, y, note);
     }
+    if e.reset && e.kept != Keep::Nothing {
+        let kept = match e.kept {
+            Keep::Storage => l.pick([
+                "内部存储里的照片、视频和文件保留。",
+                "內部儲存空間裡的相片、影片和檔案保留。",
+                "The photos, videos and files in internal storage stay.",
+            ]),
+            Keep::Backups => l.pick([
+                "只保留 Skyward/backups 里的备份，其余内部存储已清除。",
+                "只保留 Skyward/backups 裡的備份，其餘內部儲存空間已清除。",
+                "Only the backups in Skyward/backups stay; the rest of internal storage is wiped.",
+            ]),
+            Keep::Nothing => "",
+        };
+        y = widgets::footnote(&mut c, t, f, y, kept);
+    }
     if let (true, Some(reason)) = (e.asked, &s.asked.reason) {
         y = widgets::info_card(&mut c, t, f, y + t.m.dp(12.0), &[(l.pick(REASON), reason.clone())]);
     }
@@ -8757,7 +8914,7 @@ mod tests {
         assert_eq!(states(&b), ["正在校验 25%", "已备份"]);
         b.outcome = Some(BackupEnd::Failed("the backup does not hold what was stored".into()));
         assert_eq!(states(&b), ["未完成", "未校验"]);
-        b.outcome = Some(BackupEnd::Saved("20261021-141639".into()));
+        b.outcome = Some(BackupEnd::Saved { name: "20261021-141639".into(), left_out: Vec::new() });
         assert_eq!(states(&b), ["已校验", "已校验"]);
         let mut r = job(true, true);
         r.at = Some(at(1, 0, 800, true));

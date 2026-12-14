@@ -747,6 +747,12 @@ pub enum Action {
     NameBackup,
     /// 备份页：名字改回按时间自动起。
     NameAuto,
+    /// 备份页：给这一次备份写一句注释（0.6.1）。
+    NoteBackup,
+    /// 备份页：注释清空。
+    NoteAuto,
+    /// 擦除页：恢复出厂设置保留什么，或只擦内部存储时留不留备份（0.6.1）。
+    WipeKeep(Keep),
     /// A control whose work is not wired up yet; touching it says so.
     Unavailable(&'static str),
 }
@@ -933,13 +939,18 @@ pub enum Effect {
     /// recovery runs from the slot's partitions, then show its pages with
     /// [`App::enter_recovery`].
     EnterRecovery,
-    /// Erase all user data, as a factory reset does, telling how it goes
-    /// with [`App::erase_at`] and [`App::erase_ended`].
-    FactoryReset,
-    /// Erase what the wipe page has chosen, [`Wipe::All`] as a factory
-    /// reset does, telling how it goes with [`App::erase_at`],
-    /// [`App::erase_progress`] and [`App::erase_ended`].
-    Wipe(Vec<Wipe>),
+    /// Erase user data as a factory reset does, `keep` saying what of the
+    /// owner's internal storage stays and `systems` whether the second
+    /// system does, telling how it goes with [`App::erase_at`] and
+    /// [`App::erase_ended`].
+    FactoryReset { keep: Keep, systems: bool, asked: bool },
+    /// Erase what the wipe page has chosen, telling how it goes with
+    /// [`App::erase_at`], [`App::erase_progress`] and [`App::erase_ended`];
+    /// `keep_backups` leaves the backups in internal storage when it goes.
+    Wipe { chosen: Vec<Wipe>, keep_backups: bool },
+    /// Measure what each part of the data partition takes for the wipe
+    /// page, telling it with [`App::wipe_measured`] (0.6.1).
+    MeasureWipe,
     /// Install the update held for the user to agree to.
     Install,
     /// Forget what the system asked of the recovery, so that the next start
@@ -1011,7 +1022,7 @@ pub enum Effect {
     /// a folder of their own in `place`, telling how it goes with
     /// [`App::backup_started`], [`App::backup_plan`], [`App::backup_at`]
     /// and [`App::backup_ended`].
-    Backup { parts: [bool; 4], place: Place, compress: bool, verify: bool, name: Option<String> },
+    Backup { parts: [bool; 4], place: Place, compress: bool, verify: bool, name: Option<String>, note: Option<String> },
     /// Restore the parts ticked of the backup in the folder `name` of
     /// `place`, telling how it goes as a backup does.
     Restore { place: Place, name: String, parts: [bool; 4] },
@@ -2377,7 +2388,10 @@ impl App {
         };
         let blink = self.blink_at(now).filter(|_| self.display_on).map(|(_, next)| next);
         let chord = self.chord.map(|(_, at)| at + CHORD_MS);
-        [self.toast.as_ref().map(|t| t.1), easing, self.idle_due(), held, repeat, blink, darkens, chord].into_iter().flatten().min()
+        // A wait the secure hardware keeps counts down a second at a time
+        // (0.6.1).
+        let holding = self.state.hold_off.map(|until| (now + 1000).min(until.max(now + 1)));
+        [self.toast.as_ref().map(|t| t.1), easing, self.idle_due(), held, repeat, blink, darkens, chord, holding].into_iter().flatten().min()
     }
 
     /// Whether the ring about the sign on the decrypt page is turning, which
@@ -2526,6 +2540,20 @@ impl App {
     /// deadline goes away.
     pub fn tick(&mut self, now: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
+        // How much of the secure hardware's wait is left, once a second:
+        // the decrypt page shows it and takes nothing until it is over
+        // (0.6.1).
+        if let Some(until) = self.state.hold_off {
+            let left = until.saturating_sub(now).div_ceil(1000);
+            if left == 0 {
+                self.state.hold_off = None;
+                self.state.hold_off_left = 0;
+                self.dirty = true;
+            } else if left != self.state.hold_off_left {
+                self.state.hold_off_left = left;
+                self.dirty = true;
+            }
+        }
         // 电源键按住够久：呼出重启菜单，屏幕也因此亮着。
         if let Some((_, Press::PowerHold { at })) = self.button
             && now.saturating_sub(at) >= POWER_HOLD_MS

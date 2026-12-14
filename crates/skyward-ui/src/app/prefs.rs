@@ -77,6 +77,10 @@ pub enum Switch {
     HomeOpen,
     /// adb 调试开着没有：关掉后 USB 端口只留文件传输（2026-12-12）。
     Adb,
+    /// 保留用户文件的恢复出厂设置：第二个系统也留着（0.6.1）。
+    KeepSystems,
+    /// 只擦内部存储时，Skyward/backups 里的备份留着（0.6.1）。
+    KeepBackups,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in
