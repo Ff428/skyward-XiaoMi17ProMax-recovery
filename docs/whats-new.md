@@ -1,3 +1,16 @@
+# V10 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **ADB 调试 / 文件传输两个开关按下去要愣好几秒**：切换端口要走一遍 `none`（等 adbd 退干净）
+  再等新配置到位，前后几秒；原先这两处都在界面线程上同步做。现在都交给一个后台线程
+  （`switch_port`，同一把锁串行化），开关按下去界面立刻回，切好之后日志里写一行
+  `the port is … (adb on / adb off / file transfer on / file transfer off)`。
+- 这不表示两者冲突：ADB 与 MTP 是同一套 USB 组合设备里的两个功能（`mtp,adb`），
+  可以同时留着，只是每次切换都要让电脑重新枚举一次。
+- 顺带修正：关文件传输时端口不再硬切回 `adb`，而是按 `resting()`（adb 关了就是 `none`）。
+- 版本 `Cargo.toml` `10.0.0`，产物 `skyward-V10-XiaoMi17ProMax.img`。
+
+---
+
 # V9 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - **刷完镜像要手动关一下 ADB 再打开才连得上**：`skyward-sys::usb::ensure()` 在页面起来后

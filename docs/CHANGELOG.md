@@ -4,6 +4,14 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V10 · 两个开关异步切换（2026-12-14）
+
+- `skyward/src/ui.rs`：新增 `switch_port(config, why)`（后台线程 + `Mutex` 串行）；
+  `Effect::SetAdb`、`file_transfer(true/false)`、启动时那次 `take_file_transfer` 都改走它，
+  不再阻塞界面线程。
+- `Transfer::stop()` 切回 `resting()` 而不是写死的 `adb`。
+- 版本 `10.0.0`。
+
 ## V9 · 开机后自动把端口重配一次（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：新增 `ensure(timeout)` —— 端口该有 adb 时，`set("none")`

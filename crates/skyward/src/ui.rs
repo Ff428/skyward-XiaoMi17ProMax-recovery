@@ -311,10 +311,11 @@ impl Transfer {
         Ok(())
     }
 
-    /// Stop serving: a port at rest goes back to adb alone first.
+    /// Stop serving: a port at rest goes back to what it rests as (adb alone, or
+    /// none where adb is off) first.
     fn stop(self, rests: bool) -> Result<()> {
         skyward_sys::usb::set_mtp(false);
-        let switched = if rests { skyward_sys::usb::switch("adb", USB_TIMEOUT) } else { Ok(()) };
+        let switched = if rests { skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) } else { Ok(()) };
         let stopped = self.service.stop();
         switched.and(stopped)
     }
@@ -341,6 +342,28 @@ fn withhold(transfer: &mut Option<Transfer>, app: &mut App, now: u64) -> Result<
 /// neither. The page says that in its own words, and the whole of why -- with
 /// what the port's properties hold -- goes to the log, where it belongs: it
 /// stood under the bar of the decrypt page in English until now (2026-11-19).
+
+/// 把端口切到 `config`，在一个专门的线程里做，界面不等它。
+///
+/// 切一次要走 "none"：等 adbd 退干净、再等新配置到位，前后好几秒；原先在界面
+/// 线程上同步做，开关按下去要愣好几秒才变（2026-12-14 真机）。串行化在同一个
+/// 锁上，连着按两次也不会打架。
+fn switch_port(config: &'static str, why: &'static str) {
+    use std::sync::Mutex;
+    static PORT: Mutex<()> = Mutex::new(());
+    std::thread::spawn(move || {
+        let _held = PORT.lock().unwrap_or_else(|e| e.into_inner());
+        match skyward_sys::usb::switch(config, USB_TIMEOUT) {
+            Ok(()) => {
+                let _ = skyward_sys::kmsg(&format!("the port is {config} ({why})"));
+            }
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("the port did not take {config} ({why}): {e:#}"));
+            }
+        }
+    });
+}
+
 fn take_file_transfer(app: &mut App, now: u64) -> Result<()> {
     let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) else { return Ok(()) };
     skyward_sys::kmsg(&format!(
@@ -2312,7 +2335,7 @@ impl<'a> Pages<'a> {
         // The port came up with adb alone; at rest it offers file transfer
         // beside it.
         if self.transfer.is_some() && !self.fastboot && !self.sideloading {
-            take_file_transfer(&mut self.app, monotonic_ms())?;
+            switch_port(skyward_sys::usb::resting(), "file transfer at rest");
         }
         // Where an update stands is kept in /metadata, which is not mounted
         // when the pages are built: it is mounted here for the update's
@@ -5060,10 +5083,8 @@ impl Pages<'_> {
                     Ok(()) => {
                         let rests = !self.fastboot && !self.sideloading;
                         if rests {
-                            if let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) {
-                                skyward_sys::kmsg(&format!("the port did not take adb {on}: {e:#}"))?;
-                                self.app.report(&skyward_ui::fmt::transfer_port_kept(l), now);
-                            }
+                            // 界面不等端口切换：切好之后日志里会有一行 "the port is …"。
+                            switch_port(skyward_sys::usb::resting(), if on { "adb on" } else { "adb off" });
                         }
                         self.app.state.adb = on;
                         self.app.refresh();
@@ -6357,8 +6378,9 @@ impl Pages<'_> {
             (true, None) => match Transfer::start(self.cfg, &self.info, self.app.state.zone()) {
                 Ok(t) => {
                     self.transfer = Some(t);
+                    // 端口在后台切到 resting()；界面立刻回（2026-12-14）。
                     if rests {
-                        take_file_transfer(&mut self.app, now)?;
+                        switch_port(skyward_sys::usb::resting(), "file transfer on");
                     }
                 }
                 Err(e) => {
@@ -6367,10 +6389,13 @@ impl Pages<'_> {
                 }
             },
             (false, Some(t)) => {
-                if let Err(e) = t.stop(rests) {
-                    skyward_sys::kmsg(&format!("file transfer did not stop cleanly: {e:#}"))?;
-                    self.app.report(&skyward_ui::fmt::transfer_left_on(self.app.state.lang, &format!("{e:#}")), now);
-                }
+                // 停服务要把等电脑松手、切回 adb 都做完，好几秒；放到后台线程，
+                // 界面立刻回（2026-12-14）。
+                std::thread::spawn(move || {
+                    if let Err(e) = t.stop(rests) {
+                        let _ = skyward_sys::kmsg(&format!("file transfer did not stop cleanly: {e:#}"));
+                    }
+                });
             }
             // 页面上的开关与实际跑着的服务对不上：以实际为准纠偏，不让整个
             // 恢复界面因为一次不同步的点击停掉（2026-11-28）。
