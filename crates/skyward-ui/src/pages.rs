@@ -1429,9 +1429,9 @@ pub fn file_transfer(cx: &Ctx) -> Frame {
 
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["开关", "開關", "Switch"]));
     let rows = [Row::new(l.pick(["文件传输", "檔案傳輸", "File transfer"])).icon(BLUE, Icon::Usb).subtitle(l.pick([
-        "打开后内部存储交给电脑；数据线插上，电脑上就能看到手机。",
-        "開啟後內部儲存交給電腦；資料線插上，電腦上就能看到手機。",
-        "Turn it on and internal storage goes to the computer: plug the cable in and the phone shows up there.",
+        "USB 总开关：开着时电脑连着手机（adb 调试 + 文件传输），关掉即断开。",
+        "USB 總開關：開著時電腦連著手機（adb 偵錯 + 檔案傳輸），關掉即斷開。",
+        "The USB switch: on, the computer is connected to the phone (adb and file transfer); off, it is not.",
     ])).trail(Trail::Switch(on))];
     let list = widgets::list(&mut c, t, f, y, &rows);
     out.push(Hit { rect: list.rows[0], action: Action::Toggle(Switch::FileTransfer) });
@@ -1453,9 +1453,9 @@ pub fn file_transfer(cx: &Ctx) -> Frame {
     y = list.bottom;
 
     let note = l.pick([
-        "开关只决定 recovery 里那套 MTP 服务跑不跑；电脑上看不看得见，还要数据线插在电脑上、电脑认这个设备。数据分区没解锁时不会把盘交出去，先解密再来。",
-        "開關只決定 recovery 裡那套 MTP 服務跑不跑；電腦上看不看得見，還要資料線插在電腦上、電腦認這個裝置。資料分區沒解鎖時不會把盤交出去，先解密再來。",
-        "The switch settles whether the recovery's own MTP service runs: whether the computer sees the phone still needs the cable in it and the device recognised there. Nothing is offered while the data partition is locked, so unlock it first.",
+        "adb 调试与文件传输走的是同一条 USB 连接：关掉这个开关，电脑上两样都会断；要单独关 adb 在这台机上做不到（adbd 一停，整条 USB 就掉）。数据分区没解锁时不会把盘交出去，先解密再来。",
+        "adb 偵錯與檔案傳輸走的是同一條 USB 連線：關掉這個開關，電腦上兩樣都會斷；要單獨關 adb 在這台機上做不到（adbd 一停，整條 USB 就掉）。資料分區沒解鎖時不會把盤交出去，先解密再來。",
+        "adb and file transfer share one USB connection: turn this off and both go away on the computer. Turning adb off alone is not possible on this phone: stopping adbd takes the whole port down. Nothing is offered while the data partition is locked, so unlock it first.",
     ]);
     let y = widgets::footnote(&mut c, t, f, y + t.m.dp(10.0), note);
 
@@ -1530,17 +1530,12 @@ pub fn settings(cx: &Ctx) -> Frame {
         Row::new(l.pick(TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
     ]);
     out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
-    // 调试与日志：adb 开关（关掉后 USB 只留文件传输），以及一键把三份现场
-    // 打成一个 zip 交到内部存储（2026-12-12）。
+    // 调试与日志：一键把三份现场打成一个 zip 交到内部存储（2026-12-12）。
+    // ADB 的开关不在这里：这台机上 adbd 一停，整个 USB 组合设备就掉线，文件传输
+    // 跟着没，它和「文件传输」其实是同一个总开关（2026-12-14 真机，两项都试过）。
+    // 所以只留文件传输页那一个开关：开着 = 电脑连着（adb + 文件传输），关掉 = 断开。
     let y = widgets::section(&mut c, t, f, general.bottom, l.pick(["调试与日志", "偵錯與日誌", "Debugging and logs"]));
     let debug = widgets::list(&mut c, t, f, y, &[
-        Row::new(l.pick(["ADB 调试", "ADB 偵錯", "ADB debugging"]))
-            .subtitle(l.pick([
-                "关闭后 USB 只保留文件传输，重启后保持",
-                "關閉後 USB 只保留檔案傳輸，重新啟動後保持",
-                "Off leaves file transfer alone on the port, and stays off after a restart",
-            ]))
-            .trail(Trail::Switch(s.adb)),
         Row::new(l.pick(["导出日志", "匯出日誌", "Export logs"]))
             .subtitle(l.pick([
                 "recovery、内核与 logcat 打成 zip 存到内部存储",
@@ -1549,7 +1544,7 @@ pub fn settings(cx: &Ctx) -> Frame {
             ]))
             .trail(Trail::Arrow),
     ]);
-    out.extend(hits(&debug.rows, &[Action::Toggle(Switch::Adb), Action::ExportLive]));
+    out.extend(hits(&debug.rows, &[Action::ExportLive]));
     let bottom = debug.bottom;
     // 终端不在这里：同一个东西开两个入口反而添乱（2026-11-17）。关于与更新
     // 也一样，更新在首页底部单独一栏。

@@ -1113,8 +1113,9 @@ fn recovery() -> Result<()> {
                 .filter(|p| p.exists());
             DeviceConfig::load(named.unwrap_or_else(|| Path::new("/").join(ramdisk::CONFIG)))?
         };
-        // adb 的开关照上次存下的来（2026-12-12）。
-        let _ = skyward_sys::usb::set_adb(skyward_sys::usb::kept_adb());
+        // adb 不再单独关：这台机上 adbd 一停整条 USB 就掉线，它和文件传输是同一个
+        // 总开关（2026-12-14）。开机一律把 adb 那一半打开，老设置里存过 0 的也拉回来。
+        let _ = skyward_sys::usb::set_adb(true);
         // Whether the weaver's own slots are used is read here, before any page
         // asks for the data partition to be opened.
         let weaver_first = cfg.data.as_ref().is_some_and(|d| d.weaver_first);
