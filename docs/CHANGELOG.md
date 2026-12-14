@@ -4,6 +4,23 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V2 · 版本号走到 2.0.0（2026-12-14）
+
+按 `main` 这一套源码重出一版，功能与 V1 相同，改的是版本号与产物名。
+
+**版本**
+
+- `Cargo.toml` `1.0.0` → `2.0.0`，`Cargo.lock` 各 workspace 成员跟着走。
+- 产物 `skyward-V2-XiaoMi17ProMax.img`，CI 的 `NAME` 同步。
+- 底座、HAL 补丁层、设备配置、`docs/使用.md` 一字未动。
+
+**未并入**
+
+- 上游 v0.6.1 的移植还在 `port-upstream-0.6.1` 分支上，当前 86 处编译不过
+  （`crates/skyward/src` 的 `ui.rs` / `input.rs` / `backup.rs` / `updates.rs` 等仍按旧
+  crate API 调用移植后的 `skyward-ui` / `skyward-backup` / `skyward-install`）。
+  收干净之后作为 V3。
+
 ## V1 · 整理后的第一版（2026-12-12）
 
 仓库重做：只留这一台机的源码、配置、HAL 层与底座，构建与发布各一条路。

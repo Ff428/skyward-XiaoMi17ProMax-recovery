@@ -1,3 +1,36 @@
+# V2 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- 出包版本号走到 `2.0.0`：产物 `skyward-V2-XiaoMi17ProMax.img`，100 MiB 裸分区，
+  写 `recovery_a` / `recovery_b`。
+- 源码基线是 `main`（V1 那一套）；功能、底座、HAL 补丁层与本仓库的定制点都没动。
+- 底座仍是官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区，摘要
+  `c02015cb9e45e0b17de3c70ff7c5040c8d6d3769845bc2ca3643fe5bb0583560` 强校验。
+- 上游 v0.6.1 的移植（分支 `port-upstream-0.6.1`）还没并进来：那一支现在有 86 处
+  编译不过（`crates/skyward/src` 里 `ui.rs` / `input.rs` / `backup.rs` / `updates.rs`
+  仍按旧的 crate API 调用），等它收干净再作为 V3。
+
+## 这一版改了什么
+
+| 项 | 值 |
+|---|---|
+| 版本 | `Cargo.toml` `2.0.0`（V1 是 `1.0.0`） |
+| 产物名 | `skyward-V2-XiaoMi17ProMax.img` |
+| CI | `NAME` 跟着改，打 `V*` 标签才出包发 Release |
+| 功能 | 与 V1 一致：双系统、安装、备份恢复、分区 / 模块 / 应用、解密 data、触控震动、录屏、文件与传输、输入法 |
+
+## 刷入
+
+```sh
+adb reboot bootloader
+fastboot flash recovery_a skyward-V2-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V2-XiaoMi17ProMax.img
+fastboot reboot recovery
+```
+
+需要已解锁 BL；只动 `recovery_<slot>`。出问题刷回原厂 recovery 即可恢复。
+
+---
+
 # V1 · 小米 17 Pro Max 的 Skyward（2026-12-12）
 
 - 仓库整理后的第一版：只做小米 17 Pro Max（`popsicle`）一台机，只出一份镜像。
