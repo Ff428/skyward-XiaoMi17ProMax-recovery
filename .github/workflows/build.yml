@@ -23,7 +23,7 @@ env:
   CARGO_TERM_COLOR: always
   DEVICE: popsicle
   # 产物名：对外版本号跟着 tag 走。出新版改这里与 Cargo.toml 的 version。
-  NAME: skyward-V4-XiaoMi17ProMax
+  NAME: skyward-V8-XiaoMi17ProMax
 
 jobs:
   tools:

@@ -161,6 +161,8 @@ enum Ended {
 /// The thread: wait for the computer, answer it while it stays, and do what
 /// the phone asks in between, until it asks the thread to stop.
 fn serve(port: &mut Port, mut r: Responder, mut mail: Mailbox) -> Result<()> {
+    // 连续几次都是「电脑把功能放掉」而没有一次成功的会话时，最多接三次就停手。
+    let mut released = 0u32;
     loop {
         if !port.enabled() && !port.wait_enabled()? {
             mail.collect();
@@ -175,7 +177,20 @@ fn serve(port: &mut Port, mut r: Responder, mut mail: Mailbox) -> Result<()> {
         port.disconnected().context("give up what was under way")?;
         match ended? {
             Ended::Stop => return Ok(()),
-            Ended::Disconnected => kmsg("mtp: the computer let the function go")?,
+            Ended::Disconnected => {
+                kmsg("mtp: the computer let the function go")?;
+                // 电脑把功能放掉之后，端口该有的还在的话就自己接回来：以前只回到
+                // wait_enabled()，而 init 常常不会自己再配一次，于是要拔插一次才恢复
+                // （2026-12-14 真机：传一半断掉，之后文件传输一直在等）。
+                released += 1;
+                let wanted = skyward_sys::usb::resting();
+                if released <= 3 && wanted.contains("mtp") && skyward_sys::prop("sys.usb.state").as_deref() != Some(wanted) {
+                    match skyward_sys::usb::switch(wanted, PORT_SWITCH) {
+                        Ok(()) => kmsg(&format!("mtp: the port is taken back to {wanted}, try {released}"))?,
+                        Err(e) => kmsg(&format!("mtp: the port was not taken back: {e:#}"))?,
+                    }
+                }
+            }
         }
     }
 }

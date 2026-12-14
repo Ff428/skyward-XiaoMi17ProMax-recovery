@@ -38,6 +38,7 @@ pub fn resting() -> &'static str {
 /// adb 是否打开：关掉后端口只留文件传输（2026-12-12）。
 static ADB: AtomicBool = AtomicBool::new(true);
 /// adb 开关存在这里，重启后照旧。
+const METADATA: &str = "/metadata";
 const KEPT: &str = "/metadata/skyward/adb";
 
 /// 上次存下的 adb 开关（没有就当开着）。
@@ -46,12 +47,28 @@ pub fn kept_adb() -> bool {
 }
 
 /// 打开或关掉 adb，并存下来，重启后照旧。
+///
+/// /metadata 平时是只读挂着的，写这一份之前要把它挂成可写，写完立刻挂回去 ——
+/// 不等它的话，写会以 `Read-only file system (os error 30)` 失败（2026-12-14 真机）。
+/// 写失败时内存里的开关退回原值，免得页面说关着、内部按开着去切端口。
 pub fn set_adb(on: bool) -> Result<()> {
-    ADB.store(on, Ordering::Relaxed);
-    if let Some(dir) = std::path::Path::new(KEPT).parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+    let was = ADB.swap(on, Ordering::Relaxed);
+    let wrote = (|| -> Result<()> {
+        skyward_block::mount::remount_writable(std::path::Path::new(METADATA), true).context("make /metadata writable")?;
+        let write = (|| -> Result<()> {
+            if let Some(dir) = std::path::Path::new(KEPT).parent() {
+                std::fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+            }
+            std::fs::write(KEPT, if on { "1\n" } else { "0\n" }).with_context(|| format!("write {KEPT}"))
+        })();
+        let back = skyward_block::mount::remount_writable(std::path::Path::new(METADATA), false);
+        write?;
+        back
+    })();
+    if let Err(e) = wrote {
+        ADB.store(was, Ordering::Relaxed);
+        return Err(e);
     }
-    std::fs::write(KEPT, if on { "1\n" } else { "0\n" }).with_context(|| format!("write {KEPT}"))?;
     Ok(())
 }
 
@@ -63,9 +80,21 @@ pub fn set_mtp(on: bool) {
 
 /// Ask init for `config` and wait until it is in place. Going to "none"
 /// also waits for adbd to be gone, so its function is free.
+///
+/// 带 adb 的配置到位之后还要确认 adbd 真在跑：关掉再打开 adb 时，init 会把
+/// `sys.usb.state` 设成 `mtp,adb` 却没把 adbd 拉起来，电脑端就一直等不到设备
+/// （2026-12-14 真机：开关能按，关掉后打不回来）。
 pub fn set(config: &str, timeout: Duration) -> Result<()> {
     set_prop("sys.usb.config", config)?;
     wait_prop("sys.usb.state", config, timeout)?;
+    if config.contains("adb") && !matches!(prop("init.svc.adbd").as_deref(), Some("running")) {
+        set_prop("ctl.start", "adbd")?;
+        let start = Instant::now();
+        while !matches!(prop("init.svc.adbd").as_deref(), Some("running")) {
+            ensure!(start.elapsed() < timeout, "adbd did not start within {} ms after the port took {config}", timeout.as_millis());
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
     if config == "none" {
         let start = Instant::now();
         while !matches!(prop("init.svc.adbd").as_deref(), None | Some("stopped")) {
@@ -80,6 +109,12 @@ pub fn set(config: &str, timeout: Duration) -> Result<()> {
 /// serving it and takes every function off; init then sets the port up
 /// once the programs behind the new configuration are ready.
 pub fn switch(config: &str, timeout: Duration) -> Result<()> {
+    // 已经就是这个配置时不再走一遍 "none"：那会让电脑把设备当成拔掉又插上，
+    // Windows 有时接不回新的配置，设备就整个消失（2026-12-14 的日志：
+    // 35.5 s 的 "the computer let the function go" 之后再没有 "configured"）。
+    if prop("sys.usb.state").as_deref() == Some(config) {
+        return Ok(());
+    }
     set("none", timeout)?;
     set(config, timeout)
 }

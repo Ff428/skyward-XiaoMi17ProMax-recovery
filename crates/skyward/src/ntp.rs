@@ -12,15 +12,40 @@ const PORT: u16 = 123;
 const EPOCH: u64 = 2_208_988_800;
 
 /// 依次问这几台，第一台答上的就设进时钟；全都失败返回最后一个错。
-pub fn sync(servers: &[&str]) -> Result<u64> {
+///
+/// 名字先用 `dns` 里网络自己给的服务器解析成地址，再按地址去问：recovery 里
+/// 系统的解析器没有名字服务器，`getaddrinfo` 一律失败（2026-12-14 真机日志：
+/// 网络已通，`pool.ntp.org` 却报 No address associated with hostname）。
+/// `dns` 空着时才退回按名字问。
+pub fn sync(servers: &[&str], dns: &[std::net::Ipv4Addr]) -> Result<u64> {
     let mut last = None;
     for server in servers {
-        match ask(server) {
-            Ok(ms) => {
-                skyward_sys::clock::set_realtime(ms)?;
-                return Ok(ms);
+        let addresses: Vec<std::net::Ipv4Addr> = match dns.is_empty() {
+            true => Vec::new(),
+            false => match skyward_net::dns::lookup(server, dns) {
+                Ok(found) if !found.is_empty() => found,
+                Ok(_) => {
+                    last = Some(anyhow::anyhow!("{server} 没有地址"));
+                    continue;
+                }
+                Err(e) => {
+                    last = Some(e.context(format!("look {server} up")));
+                    continue;
+                }
+            },
+        };
+        let targets: Vec<String> = match addresses.is_empty() {
+            true => vec![(*server).to_string()],
+            false => addresses.iter().map(ToString::to_string).collect(),
+        };
+        for target in targets {
+            match ask(&target) {
+                Ok(ms) => {
+                    skyward_sys::clock::set_realtime(ms)?;
+                    return Ok(ms);
+                }
+                Err(e) => last = Some(e),
             }
-            Err(e) => last = Some(e),
         }
     }
     Err(last.unwrap_or_else(|| anyhow::anyhow!("没有时间服务器应答")))

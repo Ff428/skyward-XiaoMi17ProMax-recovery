@@ -504,23 +504,41 @@ impl Station {
         if let Some(j) = &mut self.state.joined {
             j.stage = Stage::Connected(link);
         }
-        Self::sync_clock_once();
+        // 时间服务器要等网络确认能到互联网之后再问：拿到地址的这一刻 DNS 常常
+        // 还没通，之前就在这里问，失败一次就再没问过（2026-12-14 的日志）。
         if let Some(dns) = look {
             self.probe(dns);
-        }
-        self.poll_link();
+        }        self.poll_link();
     }
 
-/// 网络刚连上时问一次时间服务器，把系统时钟校准；只做一次（2026-12-12）。
-fn sync_clock_once() {
+/// 网络确认能到互联网之后问一次时间服务器，把系统时钟校准；只做一次（2026-12-12）。
+/// 一次问不上就再来，最多三次、每次隔 4 秒：DNS 刚通的那几秒解析还会失败
+/// （2026-12-14 的日志里，第一次问 `pool.ntp.org` 就是 No address associated
+/// with hostname，而下一秒网络已经通）。
+fn sync_clock_once(dns: Vec<std::net::Ipv4Addr>) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static ASKED: AtomicBool = AtomicBool::new(false);
     if ASKED.swap(true, Ordering::Relaxed) {
         return;
     }
-    thread::spawn(|| {
+    thread::spawn(move || {
         let servers = ["ntp.aliyun.com", "time.android.com", "pool.ntp.org"];
-        if let Err(e) = crate::ntp::sync(&servers) {
+        let mut last = None;
+        for attempt in 1..=3 {
+            match crate::ntp::sync(&servers, &dns) {
+                Ok(ms) => {
+                    let _ = skyward_sys::kmsg(&format!("clock set from the network: {ms} ms, try {attempt}"));
+                    return;
+                }
+                Err(e) => {
+                    last = Some(e);
+                    if attempt < 3 {
+                        thread::sleep(Duration::from_secs(4));
+                    }
+                }
+            }
+        }
+        if let Some(e) = last {
             let _ = skyward_sys::kmsg(&format!("clock not set from the network: {e:#}"));
         }
     });
@@ -545,7 +563,12 @@ fn sync_clock_once() {
         }
         let Some(Joined { stage: Stage::Connected(link), .. }) = &mut self.state.joined else { return };
         let _ = skyward_sys::kmsg(&format!("the network on {} {reach}", self.cfg.interface));
+        let online = matches!(reach, Reach::Online);
         link.reach = Some(reach);
+        if online {
+            let dns = self.servers.lock().expect("the DNS servers are not held by a thread that panicked").clone();
+            Self::sync_clock_once(dns);
+        }
     }
 
     /// Give the address back, and stop asking for one or keeping it.

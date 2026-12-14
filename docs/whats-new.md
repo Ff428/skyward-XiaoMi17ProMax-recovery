@@ -1,3 +1,56 @@
+# V8 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **关掉再打开 adb 回不来**：带 adb 的配置到位后还要确认 `init.svc.adbd` 真在跑，
+  不在就 `ctl.start adbd` 并等它起来。以前只等 `sys.usb.state`，init 把状态设成
+  `mtp,adb` 却没拉起 adbd，电脑端就一直等不到设备。
+- **MTP 传一半断、之后一直等**：电脑把功能放掉（`mtp: the computer let the function go`）
+  之后，端口该有的还在就自己接回来（`switch(resting())`），最多连试三次；
+  以前只回到 `wait_enabled()`，init 常常不会自己再配一次，必须拔插才恢复。
+- 版本 `Cargo.toml` `8.0.0`，产物 `skyward-V8-XiaoMi17ProMax.img`。
+
+---
+
+# V7 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **校时改用网络自己的 DNS**：V6 的真机日志里，`17.49` 网络已经能到互联网，
+  但 `25.50` 仍报 `ask pool.ntp.org: failed to lookup address information: No address
+  associated with hostname` —— recovery 里系统的解析器没有名字服务器，
+  `getaddrinfo` 一律失败。现在先用 DHCP 给的 DNS（`skyward-net::dns::lookup`）把
+  时间服务器的名字解析成地址，再按地址发 SNTP 包；`dns` 空着时才退回按名字问。
+- 版本 `Cargo.toml` `7.0.0`，产物 `skyward-V7-XiaoMi17ProMax.img`。
+
+---
+
+# V6 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+两处真机报错驱动的修正。
+
+- **ADB 开关点不动**（截图报 `adb: write /metadata/skyward/adb: Read-only file system
+  (os error 30)`）：`set_adb()` 写 `/metadata/skyward/adb` 之前没有把 `/metadata`
+  挂成可写，写完也没挂回去。现在先 `remount_writable(/metadata, true)`，写完立刻挂回只读；
+  写失败时把内存里的开关退回原值，避免「页面显示关着、内部按开着切端口」。
+- **刷进来后 adb 消失**：`usb::switch()` 无论目标配置是否已经生效，都先切到 `none`
+  再切回来 —— 电脑看到的是「拔掉又插上」，Windows 有时接不回新配置，设备整个从总线上消失
+  （日志里正是 `35.5 mtp: the computer let the function go` 之后再也没有 `configured`）。
+  现在目标配置与 `sys.usb.state` 相同时直接返回，不再重来。
+- 版本 `Cargo.toml` `6.0.0`，产物 `skyward-V6-XiaoMi17ProMax.img`。
+
+---
+
+# V5 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+真机日志驱动的一版修正（日志取自 20:25，当时机上跑的是 V3）。
+
+- **校时改到「网络确认能到互联网」之后，并带三次重试**：V3 的 `recovery.log` 里
+  `17.59 clock not set from the network: ask pool.ntp.org: failed to lookup address
+  information: No address associated with hostname`，而 `17.73` 那行已经写着
+  `the network on wlan0 reaches the internet` —— 原来在 DHCP 一拿到地址就问，DNS 还没通，
+  又因为「只做一次」，失败一次就再没问过。现在等 `Reach::Online` 才问，失败隔 4 秒再试，
+  最多三次；成功写 `clock set from the network: <ms> ms, try <n>`。
+- 版本 `Cargo.toml` `5.0.0`，产物 `skyward-V5-XiaoMi17ProMax.img`。
+
+---
+
 # V4 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - 导出日志页补齐成四项，跟上游一致：Recovery 日志 / 内核日志 / **Logcat** /

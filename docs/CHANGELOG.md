@@ -4,6 +4,42 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V8 · adb 回不来与 MTP 断线（2026-12-14）
+
+- `skyward-sys/src/usb.rs`：`set()` 在配置含 `adb` 时确认 `init.svc.adbd` 为 `running`，
+  否则 `ctl.start adbd` 并等（超时即报错）。
+- `skyward-mtp/src/service.rs`：`Ended::Disconnected` 后若 `resting()` 仍含 `mtp`，
+  主动 `switch` 接回，最多连续三次；每次接回写一行 `mtp: the port is taken back to …`。
+- 依据：真机反馈（关掉 adb 打不回来、MTP 传一半断）与 `recovery.log`
+  （`4.537 mtp: the computer let the function go` 之后直到 88 s 才再 `configured`）。
+- 版本 `8.0.0`。
+
+## V7 · 校时用自己的 DNS（2026-12-14）
+
+- `skyward/src/ntp.rs`：`sync(servers, dns)` 先用 `skyward_net::dns::lookup` 解析主机名，
+  再按 IP 发 SNTP；解析不出来才退回按名字问。
+- `skyward/src/wlan.rs`：`sync_clock_once(dns)` 带上当下网络自己的 DNS 服务器。
+- 依据：V6 真机 `recovery.log` 的 `17.494 reaches the internet` 与 `25.498 ... No address
+  associated with hostname`。
+- 版本 `7.0.0`。
+
+## V6 · ADB 开关与端口切换（2026-12-14）
+
+- `skyward-sys/src/usb.rs`：`set_adb()` 挂 `/metadata` 可写→写→挂回只读；失败回滚内存开关。
+- `skyward-sys/src/usb.rs`：`switch()` 在 `sys.usb.state` 已是目标配置时直接返回，
+  不再走 `none` 造成一次多余的重新枚举。
+- 依据：真机截图（`Read-only file system (os error 30)`）与 `recovery.log`
+  （`35.5 mtp: the computer let the function go`，其后无 `configured`）。
+- 版本 `6.0.0`。
+
+## V5 · 真机日志驱动的修正（2026-12-14）
+
+- `skyward/src/wlan.rs`：`sync_clock_once()` 不再在 DHCP 绑定那一刻调用，改到
+  `reached()` 判定 `Reach::Online` 时调用；内部三次重试、每次间隔 4 秒；成功时写
+  `clock set from the network: … ms, try n`，三次都不成才写原来那行失败日志。
+- 依据：`recovery.log` 17.59 s 的 DNS 解析失败与 17.73 s 的「网络已通」之间只差 0.14 s。
+- 版本 `5.0.0`。
+
 ## V4 · 日志导出页补齐四项（2026-12-14）
 
 - `skyward-ui`：`state.logs` 由 `[bool; 2]` 变成 `[bool; 4]`；`Effect::ExportLogs`
