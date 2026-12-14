@@ -6884,6 +6884,16 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             match job.as_ref().and_then(|j| j.outcome.as_ref()) {
                 Some(SkywardEnd::Stopped) => y = widgets::footnote(c, t, f, y, l.pick(["已停止下载。", "已停止下載。", "Download stopped."])),
                 Some(SkywardEnd::Download(why)) => y = widgets::footnote(c, t, f, y, &fmt::skyward_download_failure(l, why)),
+                Some(SkywardEnd::LowCharge { level, charging }) => {
+                    let least = skyward_install::least_charge(*charging);
+                    let note = tr!(
+                        l,
+                        "电量仅剩 {level}%，不足以写入 recovery 分区，未写入任何内容。请充电至 {least}% 以上后重试。",
+                        "電量僅剩 {level}%，不足以寫入 recovery 分割區，未寫入任何內容。請充電至 {least}% 以上後重試。",
+                        "The battery is at {level}%, too low to write the recovery partitions. Nothing was written. Charge it past {least}%, then try again."
+                    );
+                    y = widgets::footnote(c, t, f, y, &note);
+                }
                 Some(SkywardEnd::NotWritten(why)) => {
                     y = widgets::footnote(c, t, f, y, l.pick(["更新失败，未写入任何内容。", "更新失敗，未寫入任何內容。", "Couldn't update. Nothing was written."]));
                     y = widgets::footnote(c, t, f, y, why);

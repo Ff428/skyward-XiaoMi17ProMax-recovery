@@ -412,6 +412,15 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
             "{name} 的大小與備份時不同，系統可能已更新。這份備份中的系統分割區無法還原到目前的系統。",
             "{name} isn't the size it was at the backup, so the system may have been updated. The backup's system partitions can't be restored to the current system."
         ),
+        BackupRefusal::LowCharge { level, charging } => {
+            let least = skyward_install::least_charge(*charging);
+            tr!(
+                l,
+                "电量仅剩 {level}%，不足以恢复。请充电至 {least}% 以上后重试。",
+                "電量僅剩 {level}%，不足以還原。請充電至 {least}% 以上後重試。",
+                "Battery at {level}%, too low to restore on. Charge to {least}% or more and try again."
+            )
+        }
         BackupRefusal::DataReset => l
             .pick([
                 "备份后 data 分区已重新创建，例如恢复过出厂设置，该备份中的 data 分区无法恢复。",
@@ -1113,6 +1122,12 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: &Time
             "该更新包适用于 {devices}，本机为 {codename}。",
             "這個更新檔適用於 {devices}，本機為 {codename}。",
             "This package is for {devices}, and this phone is {codename}."
+        ),
+        Refusal::OtherSkyward(named) => tr!(
+            l,
+            "这个镜像是给 {named} 打的 Skyward，本机为 {codename}，刷了也起不来。",
+            "這個映像檔是給 {named} 打的 Skyward，本機為 {codename}，刷了也起不來。",
+            "This Skyward image was packed for {named}; this phone is {codename}, and it would not run here."
         ),
         Refusal::OtherSerial => l
             .pick([

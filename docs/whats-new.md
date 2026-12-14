@@ -1,3 +1,22 @@
+# V14 · 小米 17 Pro Max 的 Skyward（2026-12-14）
+
+- **队列第 2 项：安装电量门槛 / 分区剩余空间 / 无文件名选分区 / 拒绝别机型镜像**（对齐上游 0.6.0 的四条提交）。
+- 电量门槛补全成三处：
+  - `skyward-install`：新增 `LowCharge` / `low_charge()` / `low_charge_now()`；`flash_image()` 开头查电量，
+    不够就 `Refusal::Battery`（和刷整包、跑脚本一样）。
+  - 恢复备份：`skyward/src/backup.rs` 新增 `Refusal::LowCharge`，`restore()` 在校验机型之后查电量；
+    界面 `BackupRefusal::LowCharge` 文案「电量仅剩 {level}%，不足以恢复…」。
+  - 更新 Skyward：`updates::End::LowCharge`，`Task::UpdateSkyward` 一开始就查——不够连下载都不下；
+    `SkywardEnd::LowCharge` 在更新页给出提示，未写入任何内容。
+- 拒绝别机型打的 Skyward 镜像：`skyward-install` 新增 `Refusal::OtherSkyward(name)`；
+  `upgrade::made_for()` 从镜像里的 device 配置读 codename，与本机 `/skyward/device.toml` 比，
+  不符就不写；文案「这个镜像是给 {named} 打的 Skyward，本机为 {codename}，刷了也起不来。」
+- 分区剩余空间 / 无文件名选分区：本仓库早就有——安装页列出每个候选分区的大小并标「放不下这个镜像」，
+  且无论文件名叫什么都会让你从列表里选。
+- 版本 `Cargo.toml` `14.0.0`，产物 `skyward-V14-XiaoMi17ProMax.img`。
+
+---
+
 # V13 · 小米 17 Pro Max 的 Skyward（2026-12-14）
 
 - **队列第 4 项：断网等待并续传**（对齐上游 0.6.0 的 `3d4d10d`）。

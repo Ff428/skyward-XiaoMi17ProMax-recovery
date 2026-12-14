@@ -100,6 +100,9 @@ pub enum BackupRefusal {
     /// The data partition has been made afresh since the backup, as a
     /// factory reset makes it: the files backed up would not open in it.
     DataReset,
+    /// The battery holds too little charge to restore on: the level, and
+    /// whether a charger is in.
+    LowCharge { level: u8, charging: bool },
 }
 
 impl App {

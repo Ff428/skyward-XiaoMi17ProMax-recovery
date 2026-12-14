@@ -1058,7 +1058,29 @@ fn lines(from: impl Read, mut each: impl FnMut(&str) -> io::Result<()>) -> io::R
     }
 }
 
+/// The phone this recovery is packed for, by the codename in the device
+/// configuration its own ramdisk carries.
+fn own_codename() -> Result<String> {
+    let path = Path::new("/").join(skyward_config::ramdisk::CONFIG);
+    let config = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    skyward_config::codename(&config).with_context(|| format!("read {}", path.display()))
+}
+
 fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
+    // 电量不够不写：和更新包一样（2026-12-14，对齐上游 0.6.0）。
+    if let Some(refusal) = short_of_charge(ctx.origin)? {
+        return Ok(Done::Decided(Outcome::Refused(refusal)));
+    }
+    // 别的机型打的 Skyward 镜像不写：它带的是那台机的配置，在这台上跑不了（2026-12-14）。
+    if matches!(kind, ImageKind::Boot { .. }) {
+        let mut package = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
+        let layout = image::Layout::read(&mut package, size)?;
+        let mut expanded = image::Expanded::new(&mut package, &layout);
+        let own = own_codename()?;
+        if let Some(named) = crate::upgrade::made_for(&mut expanded)? && named != own {
+            return Ok(Done::Decided(Outcome::Refused(Refusal::OtherSkyward(named))));
+        }
+    }
     let dir = Path::new(skyward_block::BY_NAME);
     let partitions = image::partitions(kind, dir)?;
     if partitions.is_empty() {

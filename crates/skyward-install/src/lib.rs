@@ -46,6 +46,28 @@ pub fn least_charge(charging: bool) -> u8 {
     }
 }
 
+/// Too little charge to write the phone's partitions on: the level, and
+/// whether a charger is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LowCharge {
+    pub level: u8,
+    pub charging: bool,
+}
+
+/// The charge `battery` holds, where it is too little to install on, to
+/// write an image or Skyward's own build, or to restore a backup. A charger
+/// is in while the battery charges, is full, or is held from charging.
+pub fn low_charge(battery: &Battery) -> Option<LowCharge> {
+    let charging = matches!(battery.charge, Charge::Charging | Charge::Full | Charge::NotCharging);
+    (battery.level < least_charge(charging)).then_some(LowCharge { level: battery.level, charging })
+}
+
+/// The charge the battery holds now, where it is too little; while no
+/// driver tells of a battery, nothing is held back for it.
+pub fn low_charge_now() -> anyhow::Result<Option<LowCharge>> {
+    Ok(skyward_info::battery_now()?.as_ref().and_then(low_charge))
+}
+
 /// Why `battery` holds too little charge to install on, if it does. A
 /// charger is in while the battery charges, is full, or is held from
 /// charging.
@@ -278,6 +300,9 @@ pub enum Refusal {
     Panicked,
     /// Made for other devices: the ones it names.
     OtherDevice(String),
+    /// An image of Skyward packed for another phone, the one it names: it
+    /// carries that phone's configuration, and would not run this one.
+    OtherSkyward(String),
     /// Made for particular phones, not this one.
     OtherSerial,
     /// An incremental package, which needs snapshots that recovery cannot

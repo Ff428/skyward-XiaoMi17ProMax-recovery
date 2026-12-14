@@ -85,6 +85,9 @@ pub enum End {
     Updated(Vec<Slot>),
     Stopped,
     Failed(Failure),
+    /// The battery holds too little charge to write Skyward's build into
+    /// the recovery partitions on. Nothing was written.
+    LowCharge(skyward_install::LowCharge),
     /// Skyward's build could not go in, or where it goes could not be told:
     /// why. Nothing was written.
     NotWritten(String),
@@ -163,6 +166,11 @@ impl Worker {
                 // run out and is turned down; the release's link on
                 // github.com is tried after it.
                 Task::UpdateSkyward { build, codename, path } => {
+                    // A build that would not be written is not downloaded.
+                    if let Some(end) = short_of_charge() {
+                        tell(Event::Ended(end));
+                        return;
+                    }
                     let a = http::agent(servers.clone());
                     *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
                     let located = github::locate(&a, &build.url, skyward_info::RUNNING)
@@ -475,6 +483,17 @@ fn fetch(
             }
             thread::sleep(Duration::from_millis(100));
         }
+    }
+}
+
+/// How updating Skyward ends before anything is written where the
+/// battery holds too little charge to write the recovery partitions on, as
+/// an install is held to, or cannot be read.
+fn short_of_charge() -> Option<End> {
+    match skyward_install::low_charge_now() {
+        Ok(None) => None,
+        Ok(Some(low)) => Some(End::LowCharge(low)),
+        Err(e) => Some(End::NotWritten(format!("{e:#}"))),
     }
 }
 

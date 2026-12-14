@@ -4,6 +4,17 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V14 · 批 2：电量门槛与拒绝别机型镜像（2026-12-14）
+
+- `skyward-install/src/lib.rs`：`LowCharge`、`low_charge()`、`low_charge_now()`。
+- `skyward-install/src/run.rs`：`flash_image()` 开头 `short_of_charge`；`ImageKind::Boot` 时用
+  `image::Layout::read` + `Expanded` + `upgrade::made_for` 比本机 codename，不符 → `Refusal::OtherSkyward`。
+- `skyward-install/src/upgrade.rs`：新增 `made_for()`。
+- `skyward/src/backup.rs`：`Refusal::LowCharge(skyward_install::LowCharge)`，`restore()` 查电量。
+- `skyward/src/updates.rs`：`End::LowCharge`、`short_of_charge()`，`Task::UpdateSkyward` 先查后下。
+- `skyward-ui`：`BackupRefusal::LowCharge`、`SkywardEnd::LowCharge` 及文案；`skyward/src/ui.rs` 三处映射。
+- 版本 `14.0.0`。
+
 ## V13 · 断网等待并续传（队列第 4 项，2026-12-14）
 
 - `skyward-net/src/download.rs`：合入上游 `Unreached` / `Misdescribed` / `on_the_way` /
