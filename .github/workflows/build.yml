@@ -23,7 +23,7 @@ env:
   CARGO_TERM_COLOR: always
   DEVICE: popsicle
   # 产物名：对外版本号跟着 tag 走。出新版改这里与 Cargo.toml 的 version。
-  NAME: skyward-V3-XiaoMi17ProMax
+  NAME: skyward-V4-XiaoMi17ProMax
 
 jobs:
   tools:
@@ -56,8 +56,7 @@ jobs:
   tests:
     name: Unit tests (crypto / config / modules)
     runs-on: ubuntu-24.04
-    # 只报结果，不挡发布。
-    continue-on-error: true
+    # 不过就挡发布：这三个 crate 与环境无关，红了就是真回归。
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -119,7 +118,7 @@ jobs:
       - name: Check the packed image
         env:
           NAME: ${{ steps.pack.outputs.name }}
-        run: python3 scripts/check_build.py --img "out/$NAME.img"
+        run: python3 scripts/check_build.py --img "out/$NAME.img" --min-entries 1282
       # 打 tag 才留：推 main 的 run 只做编译与自检，不往仓库里堆产物。
       - name: Collect what the release takes
         if: github.ref_type == 'tag'
@@ -157,15 +156,21 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: cp "docs/CHANGELOG.md" "images/$TAG-release-notes.md"
-      # 发布说明的正文就是 docs/whats-new.md；没写这一版就不出包。
+      # 发布说明取 docs/whats-new.md 里 `# <tag> ` 开头的那一节；没写这一版就不出包。
       - name: The notes must name this tag
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          grep -q -- "$TAG" docs/whats-new.md || {
-            echo "docs/whats-new.md 没写 $TAG 的更新说明 —— 先改它再打 tag。"
+          grep -q "^# ${TAG} " docs/whats-new.md || {
+            echo "docs/whats-new.md 没有以「# ${TAG} 」开头的更新说明 —— 先改它再打 tag。"
             exit 1
           }
+          awk -v tag="$TAG" '
+            $0 ~ "^# " tag " " { printing = 1; print; next }
+            printing && /^# / { exit }
+            printing { print }
+          ' docs/whats-new.md > whats-new.md
+          test -s whats-new.md || { echo "docs/whats-new.md 里 ${TAG} 那一节是空的。"; exit 1; }
       - name: Sum the image
         working-directory: images
         run: |
@@ -177,7 +182,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           {
-            cat docs/whats-new.md
+            cat whats-new.md
             echo
             echo "小米 17 Pro Max（\`popsicle\`，底座 \`OS4.0.10.0.XPBCNXM\`）。"
             echo

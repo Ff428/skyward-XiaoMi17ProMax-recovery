@@ -156,23 +156,6 @@ pub fn held_off(user: u32) -> Result<Option<u64>> {
     Ok(until.checked_sub(boottime_ms()).filter(|left| *left > 0))
 }
 
-/// Do `work` with what reaching the data partition takes: the phone's key
-/// service, reached afresh for it, where the phone's own table has the
-/// partition encrypted, and nothing where it has not, so that a partition
-/// kept as the plain filesystem it is opens on a phone whose key service
-/// does not start. Says why it failed in words for the page.
-pub fn with_data_keys<T>(work: impl FnOnce(Option<&KeyMint>) -> Result<T>) -> Result<T, String> {
-    let done = (|| {
-        if !data::keyed()? {
-            return work(None);
-        }
-        let binder = Binder::open()?;
-        let service = KeyMint::open(&binder)?;
-        work(Some(&service))
-    })();
-    done.map_err(|e| format!("{e:#}"))
-}
-
 /// Do `work` with the phone's key service, reached afresh for it, and say
 /// why it failed in words for the page.
 pub fn with_key_service<T>(work: impl FnOnce(&KeyMint) -> Result<T>) -> Result<T, String> {

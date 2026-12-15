@@ -1135,7 +1135,8 @@ pub fn home_section(cx: &Ctx) -> Frame {
         None => l.pick(["新建分组", "新增分組", "New group"]),
     };
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["名字", "名字", "Name"]));
-    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.section_name);
+    let typing = with_preview(s, &s.section_name);
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &typing);
     out.push(Hit {
         rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0)),
         action: Action::TypeInto(Field::Name),
@@ -1180,7 +1181,8 @@ pub fn entry_name(cx: &Ctx) -> Frame {
         None => l.pick(["首页条目", "首頁條目", "A home entry"]),
     };
     let y = widgets::section_first(&mut c, t, f, top, which);
-    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.entry_name);
+    let typing = with_preview(s, &s.entry_name);
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &typing);
     out.push(Hit {
         rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0)),
         action: Action::TypeInto(Field::Name),
@@ -1221,7 +1223,8 @@ pub fn home_title(cx: &Ctx) -> Frame {
     let top = m.content_top;
     let title = l.pick(["首页标题", "首頁標題", "Home title"]);
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["名字", "名字", "Name"]));
-    let (below, caret) = widgets::text_field(&mut c, t, f, y, &s.home_title_edit);
+    let typing = with_preview(s, &s.home_title_edit);
+    let (below, caret) = widgets::text_field(&mut c, t, f, y, &typing);
     out.push(Hit {
         rect: Rect::new(m.margin, y, m.w as f32 - m.margin * 2.0, m.dp(56.0)),
         action: Action::TypeInto(Field::Name),
@@ -2092,7 +2095,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     let bottom = match keys {
         Keys::Letters => {
             let top = m.h as f32 - widgets::keyboard_height(t);
-            let caps = widgets::keyboard(&mut c, t, f, top, s.layer, s.key_held(), l.pick(DECRYPT), None, false);
+            let caps = widgets::keyboard(&mut c, t, f, top, s.layer, s.key_held(), l.pick(DECRYPT), None, false, s.caps_lock);
             if !checking && holding == 0 {
                 out.extend(caps.into_iter().map(|(rect, cap)| Hit { rect, action: Action::Type(cap) }));
             }
@@ -3580,21 +3583,33 @@ fn pinyin_bar_shown(s: &State) -> bool {
     s.pinyin.on && !s.pinyin.composing.is_empty()
 }
 
+/// 键盘此刻该画哪一层：中文模式的键面是大写 26 键（落下去的是小写拼音），
+/// 不收汉字的页始终小写，其余照用户切的那一层。
+pub(crate) fn keyboard_layer(s: &State, chinese: bool) -> widgets::Layer {
+    let chinese_here = s.pinyin.on && chinese;
+    if chinese_here {
+        return match s.layer {
+            widgets::Layer::Letters | widgets::Layer::Shifted => widgets::Layer::Shifted,
+            other => other,
+        };
+    }
+    // 不收汉字的页（密码、网址、路径）始终小写；收汉字的页在英文模式下
+    // 照用户按的 Shift 显示大写。
+    if !chinese && s.layer == widgets::Layer::Shifted {
+        return widgets::Layer::Letters;
+    }
+    s.layer
+}
+
 /// A page laid out above the on-screen keyboard: where the keyboard's top
 /// is, and its keys as touch targets.
 fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, chinese: bool, out: &mut Vec<Hit>) -> f32 {
     let top = t.m.h as f32 - widgets::keyboard_height(t);
     // 键盘是哪一套：默认看这一页收不收汉字（`chinese`），但用户按过「中/英」
     // 就按他切的那一套（2026-11-24）。中文是 26 键大写，英文是 26 键小写。
-    // `chinese` 这个参数留着是给调用点少改动，真正说了算的是输入法在不在中文。
     // 只有收汉字的页面才摆中文那一套（大写 26 键）：密码、网址这些页面始终
     // 小写，字母直接落（2026-11-24）。
-    let chinese_here = s.pinyin.on && chinese;
-    let layer = match (chinese_here, s.layer) {
-        (true, widgets::Layer::Letters | widgets::Layer::Shifted) => widgets::Layer::Shifted,
-        (false, widgets::Layer::Shifted) => widgets::Layer::Letters,
-        (_, layer) => layer,
-    };
+    let layer = keyboard_layer(s, chinese);
     // 拼音条只在正在打拼音时出现：条上是候选，打的字母在输入框里。
     let page = match pinyin_bar_shown(s) {
         true => s.pinyin_page(),
@@ -3605,9 +3620,8 @@ fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, c
         true => None,
         false => Some(widgets::PinyinBar { page: &page, at: s.pinyin.page.min(pages - 1), pages }),
     };
-    // 中/英 那一枚要看「这一页收不收中文」，与条在不在无关：英文模式下条不画，
-    // 键还在，手指才切得回中文。
-    let keys = widgets::keyboard(c, t, f, top, layer, s.key_held(), enter, bar, chinese_here);
+    // 中/英 那一枚写的是「按了会去哪」：跟着输入法开没开，不跟这一页收不收汉字。
+    let keys = widgets::keyboard(c, t, f, top, layer, s.key_held(), enter, bar, s.pinyin.on, s.caps_lock);
     // 键盘与候选条压在列表上面：`Frame::hit` 从后往前找，所以它们排在最后。
     // （2026-11-23 真机：候选条那三格要先答，不然点「备份」会把底下的模块页
     // 打开 —— 顺序反了就是这样。）
@@ -3771,8 +3785,8 @@ pub fn search(cx: &Ctx) -> Frame {
     }
     let find = l.pick(["搜索", "搜尋", "Search"]);
     if keys {
-        // 搜索认的是拼音与首字母（`search.rs` 的 keys），汉字进去反而找不到：
-        // 这一页的键盘不攒拼音（2026-11-21）。
+        // 这一页默认英文 26 键、不攒拼音；要打汉字可按「中/英」切到中文键盘，
+        // 搜索同时认拼音、首字母与汉字标题（2026-11-21，2026-12-15 补汉字匹配）。
         keyboard_hits(&mut c, t, f, s, find, true, &mut out);
     }
     if let Some(rect) = field.clear {
@@ -3942,7 +3956,26 @@ pub fn restore_backup(cx: &Ctx) -> Frame {
             if let Some(note) = &held.note {
                 facts.push((l.pick(["注释", "註釋", "Note"]), note.clone()));
             }
-            let y = widgets::info_card(&mut c, t, f, top, &facts);
+            let mut y = widgets::info_card(&mut c, t, f, top, &facts);
+            if !held.unread.is_empty() {
+                let more = held.unread.len().saturating_sub(5);
+                let list = held.unread.iter().take(5).map(|p| p.as_str()).collect::<Vec<_>>().join(l.pick(["、", "、", ", "]));
+                let note = match more {
+                    0 => tr!(
+                        l,
+                        "创建这份备份时有文件没读到，不在备份里：{list}",
+                        "建立這份備份時有檔案沒讀到，不在備份裡：{list}",
+                        "Some files could not be read when this backup was made and are not in it: {list}"
+                    ),
+                    n => tr!(
+                        l,
+                        "创建这份备份时有文件没读到，不在备份里：{list} 等 {n} 个",
+                        "建立這份備份時有檔案沒讀到，不在備份裡：{list} 等 {n} 個",
+                        "Some files could not be read when this backup was made and are not in it: {list}, and {n} more"
+                    ),
+                };
+                y = widgets::footnote(&mut c, t, f, y, &note);
+            }
             if held.device != i.codename {
                 let device = &held.device;
                 let note = tr!(
@@ -8154,7 +8187,7 @@ pub fn terminal(cx: &Ctx) -> Frame {
     // 一把又收回去（2026-11-30 用户要求，与搜索页同一套）。
     let keys = s.keys_up;
     if keys {
-        keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), false, &mut out);
+        keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), true, &mut out);
     }
     let l = term::layout(t, f, top, keys);
     term::draw(&mut c, t, f, &l, cx.term);
@@ -8176,7 +8209,7 @@ pub fn editor(cx: &Ctx) -> Frame {
     let ed = s.editor.as_ref().expect("the editor page shows a file");
     let mut c = page(cx);
     let mut out = Vec::new();
-    keyboard_hits(&mut c, t, f, s, s.lang.pick(["换行", "換行", "Return"]), false, &mut out);
+    keyboard_hits(&mut c, t, f, s, s.lang.pick(["换行", "換行", "Return"]), true, &mut out);
     editor::caption(&mut c, t, f, &ed.path);
     let l = editor::layout(t, f);
     let caret = editor::draw(&mut c, t, f, &l, ed);

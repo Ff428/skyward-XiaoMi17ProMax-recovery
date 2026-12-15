@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// 英文键盘两次 Shift 相隔不超过这么久，算双击：锁住大写。
+const SHIFT_LOCK_MS: u64 = 400;
+
 impl App {
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
@@ -59,8 +62,7 @@ impl App {
                 self.state.naming = Naming::Folder;
                 self.state.folder_name = self.state.lang.pick(["新建文件夹", "新增資料夾", "New folder"]).to_string();
                 self.state.pinyin.on = true;
-                self.state.pinyin.composing.clear();
-                self.state.pinyin.page = 0;
+                self.clear_pinyin();
                 self.state.layer = Layer::Shifted;
                 self.open(Screen::Rename);
             }
@@ -365,6 +367,8 @@ impl App {
             }
             Action::EditWallpaperDir => {
                 self.state.wallpaper_dir_edit = self.state.wallpaper_dir.clone();
+                self.state.pinyin.on = false;
+                self.clear_pinyin();
                 self.state.layer = Layer::Letters;
                 self.open(Screen::WallpaperFolder);
             }
@@ -480,7 +484,6 @@ impl App {
                     Switch::WlanAuto => &mut self.state.wlan_auto,
                     Switch::WlanKeep => &mut self.state.wlan_keep,
                     Switch::ThermalGuard => &mut self.state.thermal_guard,
-                    Switch::Adb => &mut self.state.adb,
                     Switch::KeepSystems => &mut self.state.keep_systems,
                     Switch::KeepBackups => &mut self.state.keep_backups,
                     Switch::Wlan => unreachable!("the WLAN switch is turned above"),
@@ -502,10 +505,6 @@ impl App {
                 }
                 if switch == Switch::WlanKeep {
                     return vec![Effect::WlanKeep(now_on)];
-                }
-                // adb 的开关要在端口上真的生效：关掉后只剩文件传输。
-                if switch == Switch::Adb {
-                    return vec![Effect::SetAdb(now_on)];
                 }
             }
             Action::MountToggle(i) => {
@@ -852,8 +851,8 @@ impl App {
             Action::Type(cap) if self.pinyin_takes(cap) && matches!(self.screen(), Screen::Terminal | Screen::Editor) => {
                 return self.type_key(cap, now);
             }
-            Action::Type(cap) if self.screen() == Screen::Terminal => return self.term_typed(cap),
-            Action::Type(cap) if self.screen() == Screen::Editor => self.edit_typed(cap),
+            Action::Type(cap) if self.screen() == Screen::Terminal => return self.term_typed(cap, now),
+            Action::Type(cap) if self.screen() == Screen::Editor => self.edit_typed(cap, now),
             Action::Type(cap) => return self.type_key(cap, now),
             Action::TermKey(key) if self.screen() == Screen::Editor => {
                 let ed = self.state.editor.as_mut().expect("the editor page shows a file");
@@ -1055,12 +1054,17 @@ impl App {
                 self.state.adding = Some(Adding { name: String::new(), security: Security::Open, field: Field::Name, choosing: false });
                 self.state.password.clear();
                 self.state.show_password = false;
-                self.state.layer = Layer::Letters;
+                // 名称那一格要打汉字：进来默认中文键盘。
+                self.state.pinyin.on = true;
+                self.clear_pinyin();
+                self.state.layer = Layer::Shifted;
                 self.open(Screen::WlanAdd);
             }
             // 手动 IP：进来就停在第一格，键盘摆数字那一层（2026-11-29）。
             Action::OpenWlanStatic => {
                 self.state.static_field = Field::Address;
+                self.state.pinyin.on = false;
+                self.clear_pinyin();
                 self.state.layer = Layer::Digits;
                 self.open(Screen::WlanStatic);
             }
@@ -1158,7 +1162,9 @@ impl App {
                     self.state.home_rest_name.clone()
                 };
                 self.state.section_icon = crate::icons::Icon::Folder;
-                self.state.layer = Layer::Letters;
+                self.state.pinyin.on = true;
+                self.clear_pinyin();
+                self.state.layer = Layer::Shifted;
                 self.open(Screen::HomeSection);
             }
             Action::HomeNewSection => {
@@ -1167,7 +1173,9 @@ impl App {
                 self.state.section_edit = None;
                 self.state.section_name.clear();
                 self.state.section_icon = crate::icons::Icon::Layers;
-                self.state.layer = Layer::Letters;
+                self.state.pinyin.on = true;
+                self.clear_pinyin();
+                self.state.layer = Layer::Shifted;
                 self.open(Screen::HomeSection);
             }
             Action::HomeEditSection(i) => {
@@ -1177,7 +1185,9 @@ impl App {
                     self.state.section_name = section.name.clone();
                     self.state.section_icon = section.icon;
                     self.state.section_edit = Some(i);
-                    self.state.layer = Layer::Letters;
+                    self.state.pinyin.on = true;
+                    self.clear_pinyin();
+                    self.state.layer = Layer::Shifted;
                     self.open(Screen::HomeSection);
                 }
             }
@@ -1278,7 +1288,9 @@ impl App {
             // 首页顶上那个大字也能改。
             Action::EditHomeTitle => {
                 self.state.home_title_edit = self.state.home_title.clone();
-                self.state.layer = Layer::Letters;
+                self.state.pinyin.on = true;
+                self.clear_pinyin();
+                self.state.layer = Layer::Shifted;
                 self.open(Screen::HomeTitle);
             }
             Action::ExportLayout => return vec![Effect::ExportLayout],
@@ -1340,7 +1352,9 @@ impl App {
             Action::EntryRename(entry) => {
                 self.state.entry_edit = Some(entry);
                 self.state.entry_name = self.state.entry_names.get(entry.id()).cloned().unwrap_or_default();
-                self.state.layer = Layer::Letters;
+                self.state.pinyin.on = true;
+                self.clear_pinyin();
+                self.state.layer = Layer::Shifted;
                 self.open(Screen::EntryName);
             }
             Action::EntryNameDone => {
@@ -1399,6 +1413,18 @@ impl App {
                     && a.field != field
                 {
                     a.field = field;
+                    // 换格：上一格没选完的拼音扔掉，英文的大写锁定也放掉。
+                    // 名称格默认中文，密码格英文小写。
+                    self.clear_pinyin();
+                    self.state.caps_lock = false;
+                    self.shift_at = None;
+                    if field == Field::Name {
+                        self.state.pinyin.on = true;
+                        self.state.layer = Layer::Shifted;
+                    } else {
+                        self.state.pinyin.on = false;
+                        self.state.layer = Layer::Letters;
+                    }
                     self.refresh();
                 } else if matches!(self.screen(), Screen::WlanAdd | Screen::WlanStatic) {
                     self.refresh();
@@ -1416,8 +1442,11 @@ impl App {
                 a.security = security;
                 a.choosing = false;
                 // With no password to type, the keyboard types the name.
-                if !security.password() {
+                if !security.password() && a.field != Field::Name {
                     a.field = Field::Name;
+                    self.clear_pinyin();
+                    self.state.pinyin.on = true;
+                    self.state.layer = Layer::Shifted;
                 }
                 self.refresh();
             }
@@ -1895,8 +1924,8 @@ impl App {
         let chosen = picks
             .get(at * per + pick.unwrap_or(0))
             .map(|p| (p.text.clone(), p.used));
-        // 攒着的那一串要是拼不出任何字：没有候选时什么都不落，串留在候选条上，
-        // ⌫ 或「重输」清掉即可。
+        // 攒着的一串拼不出任何字（没有候选）时，空格 / 回车把这串字母原样落下，
+        // ⌫ 一位一位删或在框里退格。点一个不存在的候选就什么都不做。
         let (text, rest) = {
             let composing = &self.state.pinyin.composing;
             match chosen {
@@ -1932,32 +1961,89 @@ impl App {
         fx
     }
 
-    /// 终端与编辑器上，候选条那几枚交给拼音处理；字母、空格、退格、
-    /// 回车仍按它们自己的意思走（2026-11-24）。
+    /// 清掉正在打的拼音，不动已经落下的字。换页、换输入格时都叫它：半截拼音
+    /// 不能跟着手指走进另一页（密码框、网址框会把汉字塞进去）。
+    pub(super) fn clear_pinyin(&mut self) {
+        self.state.pinyin.composing.clear();
+        self.state.pinyin.page = 0;
+    }
+
+    /// 按下「切层」的键：符号 / 123 按第二下回字母，其余照它写的换。
+    pub(super) fn press_layer(&mut self, shown: Layer) {
+        let letters = if self.typing_chinese() || self.state.caps_lock { Layer::Shifted } else { Layer::Letters };
+        self.state.layer = if shown == Layer::Letters || self.state.layer == shown { letters } else { shown };
+    }
+
+    /// 按 Shift：中文模式的键面一直大写（落下去仍是小写拼音）；英文模式
+    /// 单击是一次性大写，400 毫秒内连点两下锁住大写，锁着时再点一下解锁。
+    /// 密码、网址、路径这些只落小写的页不锁。
+    pub(super) fn press_shift(&mut self, now: u64) {
+        if self.typing_chinese() {
+            self.state.caps_lock = false;
+            self.shift_at = None;
+            self.state.layer = Layer::Shifted;
+            return;
+        }
+        if !self.takes_chinese() {
+            let layer = &mut self.state.layer;
+            *layer = if *layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted };
+            return;
+        }
+        if self.state.caps_lock {
+            // 锁着大写时点一下 Shift：解锁，回小写。
+            self.state.caps_lock = false;
+            self.state.layer = Layer::Letters;
+            self.shift_at = None;
+        } else if self.state.layer == Layer::Shifted {
+            // 已经亮着大写键面：够快就是第二下，锁住；慢了算重新点，退回小写。
+            let quick = self.shift_at.is_some_and(|t| now.saturating_sub(t) <= SHIFT_LOCK_MS);
+            if quick {
+                self.state.caps_lock = true;
+                self.state.layer = Layer::Shifted;
+            } else {
+                self.state.layer = Layer::Letters;
+            }
+            self.shift_at = None;
+        } else {
+            self.state.layer = Layer::Shifted;
+            self.shift_at = Some(now);
+        }
+    }
+
+    /// 终端与编辑器上，候选条那几枚与中文模式下的字母交给拼音处理；
+    /// 英文模式的字母、空格、退格、回车仍按它们自己的意思走。
     fn pinyin_takes(&self, cap: Cap) -> bool {
         // 中文键盘摆着就攒串，不看 `pinyin.on`：终端与编辑器进来时它是 false，
         // 是用户按「中/英」摆出来的（2026-11-24）。
+        let chinese = self.state.pinyin.on && self.takes_chinese();
         match cap {
-            Cap::Pick(_) | Cap::Page(_) | Cap::Retype => true,
+            Cap::Pick(_) | Cap::Page(_) => true,
+            // 中文模式下的字母攒成拼音串（大写只是键面）。
+            Cap::Char(c) => chinese && c.is_ascii_lowercase(),
             // 有串的时候，空格是「选第一个」、回车是「落下」、⌫ 是「删一位」：
             // 这三枚不能被终端/编辑器自己吃掉，否则有候选也选不出来
             // （2026-11-24 用户报「打不出字」）。
-            Cap::Space | Cap::Enter | Cap::Backspace => !self.state.pinyin.composing.is_empty(),
+            Cap::Space | Cap::Enter | Cap::Backspace => chinese && !self.state.pinyin.composing.is_empty(),
             _ => false,
         }
     }
 
-    /// 这一页默认收不收汉字：决定「攒不攒拼音」。非中文页（密码、网址、终端、
-    /// 编辑器）里，26 键的字母照旧直接落进框；但用户按过「中/英」把中文键盘摆上来
-    /// 之后，攒的串照样要能打成中文（2026-11-24）。
-    fn takes_chinese(&self) -> bool {
+    /// 这一页默认收不收汉字：决定「攒不攒拼音」。非中文页（密码、网址、路径）
+    /// 里，26 键的字母照旧直接落进框；终端与编辑器按过「中/英」后攒的串照样
+    /// 能打成中文（2026-11-24）。
+    pub(super) fn takes_chinese(&self) -> bool {
         match self.screen() {
-            Screen::Decrypt | Screen::WlanPassword | Screen::Fetch => false,
+            Screen::Decrypt | Screen::WlanPassword | Screen::Fetch | Screen::WallpaperFolder => false,
             Screen::WlanAdd => matches!(self.state.adding.as_ref().map(|a| a.field), Some(Field::Name)),
             // IP、掩码、网关、DNS 都是数字与点，不攒拼音（2026-11-29）。
             Screen::WlanStatic => false,
             _ => true,
         }
+    }
+
+    /// 这一页此刻是不是按中文在输（输入法开着而且这一页收汉字）。
+    pub(super) fn typing_chinese(&self) -> bool {
+        self.state.pinyin.on && self.takes_chinese()
     }
 
     /// 第一次用（设置里没有任何分栏）时，内置的「刷机与备份」只活在显示层；
@@ -2016,17 +2102,23 @@ impl App {
     /// opens the first result of a search, and runs a terminal's command.
     fn type_key(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
         let (l, layer) = (self.state.lang, self.state.layer);
-        // 上一页攒下的拼音串不跟着进非中文页（网址、密码会把汉字落进框）。
-        if !self.takes_chinese() && !self.state.pinyin.on && !self.state.pinyin.composing.is_empty() {
-            self.state.pinyin.composing.clear();
-            self.state.pinyin.page = 0;
+        // 上一页攒下的拼音串不跟着进非中文页（网址、密码、路径会把汉字落进框）。
+        if !self.takes_chinese() && !self.state.pinyin.composing.is_empty() {
+            self.clear_pinyin();
         }
         // 拼音条自己的三个键：切中英、翻页、选候选。
         match cap {
             Cap::Language => {
                 let fx = self.take_pinyin(None, now);
                 self.state.pinyin.on = !self.state.pinyin.on;
-                // 中文 26 键大写、英文 26 键小写（2026-11-24）。
+                if !self.state.pinyin.on {
+                    // 切到英文：没选完的尾巴不再留在串里，下次开中文从头打。
+                    self.clear_pinyin();
+                }
+                // 中文 26 键大写、英文 26 键小写（2026-11-24）。换语言时
+                // 英文的大写锁定一并放掉。
+                self.state.caps_lock = false;
+                self.shift_at = None;
                 self.state.layer = if self.state.pinyin.on { Layer::Shifted } else { Layer::Letters };
                 self.edits += 1;
                 self.refresh();
@@ -2040,14 +2132,6 @@ impl App {
                 return Vec::new();
             }
             Cap::Pick(k) => return self.take_pinyin(Some(k), now),
-            // 右边那枚「重输」：攒着的拼音扔掉，框里已经落下的字不动。
-            Cap::Retype => {
-                self.state.pinyin.composing.clear();
-                self.state.pinyin.page = 0;
-                self.edits += 1;
-                self.refresh();
-                return Vec::new();
-            }
             _ => {}
         }
         // 中文模式下攒的是 26 键上的字母（大写只是键上的字），交给 `pinyin.rs`
@@ -2063,22 +2147,24 @@ impl App {
                 self.edits += 1;
                 self.refresh();
             }
-            Cap::Retype => {}
             Cap::Char(ch) => {
-                let shifted = self.state.layer == Layer::Shifted;
+                // 不收汉字的页（密码、网址、路径）始终小写，不管状态里是哪一层；
+                // 收汉字的页英文模式按 Shift 才出大写（一次一个），双击锁住的
+                // 大写则一直变大写、不回落小写层。
+                let shifted = self.state.layer == Layer::Shifted && self.takes_chinese();
                 self.typing().push(if shifted { ch.to_ascii_uppercase() } else { ch });
                 self.edits += 1;
-                if shifted {
+                if shifted && !self.state.caps_lock {
                     self.state.layer = Layer::Letters;
                 }
             }
             // 空格先是「选第一个候选」，没有候选才落一个空格。
-            Cap::Space if !self.state.pinyin.composing.is_empty() => return self.take_pinyin(None, now),
+            Cap::Space if self.takes_chinese() && !self.state.pinyin.composing.is_empty() => return self.take_pinyin(None, now),
             Cap::Space => {
                 self.typing().push(' ');
                 self.edits += 1;
             }
-            Cap::Backspace if !self.state.pinyin.composing.is_empty() => {
+            Cap::Backspace if self.takes_chinese() && !self.state.pinyin.composing.is_empty() => {
                 self.state.pinyin.composing.pop();
                 self.state.pinyin.page = 0;
                 self.edits += 1;
@@ -2089,11 +2175,9 @@ impl App {
                 self.edits += 1;
             }
             // 回车先把没选的拼音落下，不替人按到页面的按钮上。
-            Cap::Enter if !self.state.pinyin.composing.is_empty() => return self.take_pinyin(None, now),
-            Cap::Shift => {
-                self.state.layer = if self.state.layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted };
-            }
-            Cap::Show(layer) => self.state.layer = layer,
+            Cap::Enter if self.takes_chinese() && !self.state.pinyin.composing.is_empty() => return self.take_pinyin(None, now),
+            Cap::Shift => self.press_shift(now),
+            Cap::Show(layer) => self.press_layer(layer),
             // 拼音条的键在终端与编辑器上不画，落到这里就当没按。
             Cap::Pick(_) | Cap::Page(_) | Cap::Language => {}
             Cap::Enter => match self.screen() {
@@ -2806,6 +2890,8 @@ mod tests {
         let (f, i) = (fonts(), info());
         let screen = Screen::Fetch; // 网址页：以前这一页把中/英当没按
         let mut app = opened(screen, &f, &i);
+        // 键盘收着时先点输入框叫出来（2026-11-30 起网址页进来不带键盘）。
+        tap(&mut app, &f, &i, Action::Keys(true));
         let was_on = app.state.pinyin.on;
         tap(&mut app, &f, &i, Action::Type(Cap::Language));
         assert_ne!(app.state.pinyin.on, was_on, "中/英切得动");

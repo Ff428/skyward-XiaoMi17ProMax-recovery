@@ -33,7 +33,6 @@ pub enum Task {
 pub enum Event {
     Stage(KernelSuStage),
     Fetched(String),
-    Fallback(String),
     Ended(KernelSuEnd),
 }
 
@@ -296,28 +295,6 @@ fn read_magisk_version() -> Option<String> {
         .or_else(|| program_version("/data/adb/magisk/magisk", ""))
         .or_else(|| program_version("/data/adb/magisk/magisk64", ""));
     detailed(semver, package_version_code("com.topjohnwu.magisk"))
-}
-
-/// The KernelSU KMI to patch with when the page has not chosen one: the
-/// last one written, or the kernel's own default.
-pub fn auto_kmi(info: &skyward_info::DeviceInfo) -> Option<String> {
-    fs::read_to_string(Path::new(ROOT_DIR).join(KERNELSU_MANIFEST))
-        .ok()
-        .and_then(|text| field(&text, "kmi"))
-        .filter(|id| skyward_root::find(id).is_some())
-        .or_else(|| skyward_root::default(info.android.as_deref(), &info.kernel).map(|k| k.id.to_string()))
-}
-
-/// The module the last install wrote, when it was one the user chose:
-/// auto-patching the same kernel needs the same module, and one that has
-/// gone missing is a reason not to patch, not to fall back to another.
-pub fn auto_module() -> Result<Option<String>, String> {
-    let Ok(text) = fs::read_to_string(Path::new(ROOT_DIR).join(KERNELSU_MANIFEST)) else { return Ok(None) };
-    match field(&text, "module").as_deref() {
-        None | Some("builtin") => Ok(None),
-        Some(path) if Path::new(path).is_file() => Ok(Some(path.to_string())),
-        Some(path) => Err(format!("the KernelSU module {path} is gone")),
-    }
 }
 
 fn field(text: &str, name: &str) -> Option<String> {

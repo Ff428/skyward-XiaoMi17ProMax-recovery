@@ -96,7 +96,7 @@ impl Term {
             Cap::Enter => vec![b'\r'],
             // 中文键盘不出数字：它该走拼音那条路（`act.rs` 的 `pinyin_takes`），漏到
             // 这里的就当没按（2026-11-24）。
-            Cap::Shift | Cap::Show(_) | Cap::Pick(_) | Cap::Page(_) | Cap::Language | Cap::Retype => {
+            Cap::Shift | Cap::Show(_) | Cap::Pick(_) | Cap::Page(_) | Cap::Language => {
                 self.ctrl = ctrl;
                 Vec::new()
             }

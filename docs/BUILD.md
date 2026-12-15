@@ -67,16 +67,16 @@ python scripts/local_build.py
 常用参数：
 
 ```sh
-python scripts/local_build.py --deliver         # 出完放到交付目录，只留当前这一版
+python scripts/local_build.py --deliver         # 出完复制到 ../output（SKYWARD_OUTPUT_DIR 可改），只留当前这一版
 python scripts/local_build.py --skip-build      # 二进制没变，只重打包
 python scripts/local_build.py --out-dir D:/out  # 产物放别处
 python scripts/local_build.py --zip             # 额外压一份 zip
 python scripts/local_build.py --keep-old        # 不归档旧包
 ```
 
-- 产物名 `skyward-V<大版本>-XiaoMi17ProMax.img`（对外 `V1`，Cargo 里 `1.0.0`）。出新版要同时
-  改三处：`Cargo.toml` 的 `version`、workflow 里的 `NAME`、`docs/whats-new.md`，再
-  `cargo update --offline --workspace` 同步 `Cargo.lock`。
+- 产物名默认读 workflow 里的 `NAME`（当前 `skyward-V4-XiaoMi17ProMax.img`，对外 `V4`，Cargo 里 `4.0.0`）。
+  出新版要同时改四处：`Cargo.toml` 的 `version`、workflow 里的 `NAME`、`docs/whats-new.md`、
+  `docs/CHANGELOG.md`，再 `cargo update --offline --workspace` 同步 `Cargo.lock`。
 - 同树同机重出逐字节相同；本机与 CI 的 ramdisk 压缩数据长度会差一点（`lz4` 1.10 与 ubuntu 的
   1.9.4 压缩参数不同），条目、权限、AVB 与分区大小一致。
 
@@ -93,7 +93,7 @@ profile 或 `RUSTFLAGS`、改 `[workspace.package] version`。
 | job | 干什么 |
 |---|---|
 | `tools` | 编 `skyward`、静态的 `system-init`、`skyward-pack` |
-| `tests` | 只跑 `skyward-crypto` / `skyward-config` / `skyward-modules`，不挡发布 |
+| `tests` | 跑 `skyward-crypto` / `skyward-config` / `skyward-modules`，不过就挡住 `recovery` / `release` |
 | `recovery` | 校底座摘要 → 补 HAL → 打包 → 自检 → 上传（打 tag 才留） |
 | `release` | 一个 tag 一个 Release：`skyward-V<N>-XiaoMi17ProMax.img` + `SHA256SUMS` + `<tag>-release-notes.md` |
 
@@ -227,6 +227,6 @@ python scripts/bump_stock.py --version OS4.0.7.0.XPBCNXM
 ## 版本号
 
 `crates/skyward-info/build.rs` 把 git 描述写进二进制，关于页的版本行来自这里；workspace 版本
-在 `Cargo.toml` 的 `[workspace.package] version`（当前 `1.0.0`，对外 tag `V1`）。改它要跟着跑
+在 `Cargo.toml` 的 `[workspace.package] version`（当前 `4.0.0`，对外 tag `V4`）。改它要跟着跑
 一次 `cargo update --offline --workspace`，`Cargo.lock` 里各成员包的版本才会一起上去，否则
-CI 的 `--locked` 会直接红。对外发布另有 tag（`V1`），两处一起改。
+CI 的 `--locked` 会直接红。对外发布另有 tag（`V4`），两处一起改。

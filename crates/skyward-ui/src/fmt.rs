@@ -1571,16 +1571,6 @@ pub fn transfer_stopped(l: Lang, why: &str) -> String {
     tr!(l, "文件传输已停止：{why}", "檔案傳輸已停止：{why}", "File transfer stopped: {why}")
 }
 
-/// File transfer could not be added beside adb on the port: adb alone stays,
-/// so the phone is still reachable, and the log carries the whole of why.
-pub fn transfer_port_kept(l: Lang) -> String {
-    tr!(
-        l,
-        "文件传输未能接入 USB，已退回只提供 ADB",
-        "檔案傳輸未能接入 USB，已退回只提供 ADB",
-        "File transfer could not be added to the port; adb alone stays"
-    )
-}
 
 /// Merging the update failed, as the system says why.
 /// A merge that could not be started or followed. What the phone said

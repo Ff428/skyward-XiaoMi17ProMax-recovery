@@ -413,27 +413,29 @@ impl App {
         let scroll = self.top().1;
         let mut fx = Vec::new();
         let pressing = self.pressing();
-        // 候选项那条：手指落在上面不是点它，而是可以左右滑着换页；没滑才算
-        // 点了正对的那个。位置不另算 —— 就用这一帧画出来的那几格的命中框，
-        // 免得「画在那儿、点不中」（2026-11-24 终端里点候选没反应就是位置各算
-        // 各的）。
-        // 候选项那条：手指落在上面不是点它，而是可以左右滑着换页；没滑才算
-        // 点了正对的那个。这一条的位置按「键盘顶上方那一段」认，不另算框 ——
-        // 以前绘制与命中的 top 各算各的，真机上点候选怎么都点不中
-        // （2026-11-24）。
+        // 候选项那条：手指落在画出来的候选格上不是立刻点它，而是可以左右滑着
+        // 翻页；没滑才算点了正对的那个。命中框就用这一帧画出来的 Pick(k) ——
+        // 格宽要扣掉右端页点，以前这里按整条三等分重算，第三格靠左会点到第二
+        // 个字（2026-12-15 真机）。候选条只在真画出来时接管，终端键行那些候选
+        // 条上面的键不再被一条 130 dp 的宽带吞掉。
+        let kb_top = m.h as f32 - widgets::keyboard_height(&t);
+        let bar_top = kb_top - m.dp(widgets::PINYIN_BAR_DP);
         if let Touch::Down(x, y) = ev
             && self.state.pinyin.on
             && !self.state.pinyin.composing.is_empty()
-            && y < m.h as f32 - widgets::keyboard_height(&t) + m.dp(4.0)
-            && y > m.h as f32 - widgets::keyboard_height(&t) - m.dp(130.0)
+            && y >= bar_top
+            && y <= kb_top
+            && let Some(fr) = self.frame.as_ref()
         {
-            let pad = m.dp(6.0);
-            let per = crate::pinyin::PER_PAGE;
-            let cell = (m.w as f32 - pad * 2.0) / per as f32;
-            let k = ((x - pad) / cell.max(1.0)).floor();
-            let tap = (k >= 0.0 && (k as usize) < self.state.pinyin_page().len()).then_some(k as usize);
-            self.drag = Drag::Candidates { x0: x, step: 0, tap };
-            return fx;
+            let bar_shown = fr.hits.iter().any(|h| matches!(h.action, Action::Type(widgets::Cap::Pick(_))));
+            if bar_shown {
+                let tap = fr.hits.iter().find(|h| h.rect.contains(x, y)).and_then(|h| match h.action {
+                    Action::Type(widgets::Cap::Pick(k)) => Some(k),
+                    _ => None,
+                });
+                self.drag = Drag::Candidates { x0: x, y0: y, step: 0, tap };
+                return fx;
+            }
         }
         match ev {
             Touch::Down(x, y) => {
@@ -650,20 +652,22 @@ impl App {
                     self.drag = Drag::Edge { start, from_left, armed: ready, x, cy };
                     self.dirty = true;
                 }
-                Drag::Candidates { x0, step, tap } => {
-                    // 每挪过一条候选的宽就翻一页：向左滑是下一页。
+                Drag::Candidates { x0, y0, step, tap } => {
+                    // 每挪过一条候选的宽就翻一页：向左滑是下一页。手指挪出
+                    // 8 dp（不管往哪边）就不算「点候选」了，免得在候选条上
+                    // 竖着划一下松手却选了一个字。
                     let gap = m.dp(70.0).max(1.0);
                     let walked = ((x - x0) / gap).floor() as i32;
                     if walked == step {
-                        let dragged = (x - x0).abs() > m.dp(8.0);
-                        self.drag = Drag::Candidates { x0, step, tap: if dragged { None } else { tap } };
+                        let dragged = (x - x0).hypot(y - y0) > m.dp(8.0);
+                        self.drag = Drag::Candidates { x0, y0, step, tap: if dragged { None } else { tap } };
                     } else {
                         let step_now = walked;
                         let dir: i8 = if step_now < step { 1 } else { -1 };
                         for _ in 0..(step_now - step).abs() {
                             fx.extend(self.act(Action::Type(widgets::Cap::Page(dir)), now));
                         }
-                        self.drag = Drag::Candidates { x0, step: step_now, tap: None };
+                        self.drag = Drag::Candidates { x0, y0, step: step_now, tap: None };
                     }
                 }
                 Drag::Slider(which, track) => {

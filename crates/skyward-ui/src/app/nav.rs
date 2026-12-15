@@ -19,6 +19,12 @@ impl App {
     }
 
     pub(super) fn push(&mut self, screen: Screen) {
+        // 换页时没选完的拼音不跟着走：到另一页可能没有输入框，或是不收汉字的
+        // 密码框、网址框（2026-12-15 真机：半截拼音在网址框里被空格选成汉字）。
+        self.clear_pinyin();
+        // 英文的大写锁定不跟着换页走，免得下一页一出来就是大写。
+        self.state.caps_lock = false;
+        self.shift_at = None;
         self.stack.push((screen, 0.0, Focus::Unset));
         self.settle_page();
         self.refresh();
@@ -177,7 +183,8 @@ impl App {
                 // 加网络时「名称」那一格要打汉字：进来就是中文键盘。
                 if self.state.adding.as_ref().is_some_and(|a| a.choosing) {
                     self.state.pinyin.on = true;
-                    self.state.layer = Layer::Letters;
+                    self.clear_pinyin();
+                    self.state.layer = Layer::Shifted;
                 }
                 if let Some(a) = self.state.adding.as_mut().filter(|a| a.choosing) {
                     a.choosing = false;
@@ -307,6 +314,9 @@ impl App {
             self.leave(true);
         }
         self.stack.pop();
+        self.clear_pinyin();
+        self.state.caps_lock = false;
+        self.shift_at = None;
         self.state.confirm = 0.0;
         self.settle_page();
         self.refresh();
@@ -339,6 +349,15 @@ impl App {
             self.state.pinyin.on = false;
             self.state.pinyin.composing.clear();
             self.state.pinyin.page = 0;
+        }
+        // 密码、网址、路径这些页不收汉字：进来一律是英文小写 26 键，不攒拼音。
+        // （手动 IP 那页的层由打开它的动作摆成数字层，这里只关输入法。）
+        if matches!(s, Screen::Decrypt | Screen::WlanPassword | Screen::Fetch | Screen::WallpaperFolder | Screen::WlanStatic) {
+            self.state.pinyin.on = false;
+            self.clear_pinyin();
+            if s != Screen::WlanStatic {
+                self.state.layer = Layer::Letters;
+            }
         }
         match s {
             // 分区管理页上那一段「分区」列的就是挂载表，和挂载页同源。它原来

@@ -465,10 +465,6 @@ impl Reset {
 pub enum Found {
     /// How much a part takes.
     Size(Step, u64),
-    /// The users besides the owner.
-    Others(Vec<u32>),
-    /// Whether a root tool keeps modules.
-    Modules(bool),
 }
 
 /// Measuring what each part of the data partition takes, on a thread of
@@ -528,8 +524,6 @@ fn measure(logs: &[PathBuf], stop: &AtomicBool, tell: &mut dyn FnMut(Found)) -> 
         return Ok(());
     }
     tell(Found::Size(Step::Data, used(root)?));
-    tell(Found::Modules(!modules()?.is_empty()));
-    tell(Found::Others(reset::other_users(root)?));
     let mut size = |step: Step, paths: &[PathBuf]| -> Result<()> {
         tell(Found::Size(step, skyward_files::size(paths, stop)?));
         Ok(())

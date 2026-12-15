@@ -68,9 +68,10 @@ $env:CARGO_TARGET_DIR="D:/WorkBuddyAI/tmp/target-v1"
 python scripts/local_build.py --deliver
 ```
 
-- 产物名 `skyward-V1-XiaoMi17ProMax.img`。改版要同时动三处：`Cargo.toml` 的 `version`、
-  workflow 的 `NAME`、`docs/whats-new.md`，再 `cargo update --offline --workspace`。
-- `--deliver` 拷到 `D:\WorkBuddyAI\2026-11-13-20-45-53\output\`，旧包进 `output/archive/`。
+- 产物名默认取 workflow 的 `NAME`（当前 `skyward-V4-XiaoMi17ProMax.img`）。改版要同时动四处：
+  `Cargo.toml` 的 `version`、workflow 的 `NAME`、`docs/whats-new.md`、`docs/CHANGELOG.md`，
+  再 `cargo update --offline --workspace`。
+- `--deliver` 拷到仓库旁边的 `output/`（`SKYWARD_OUTPUT_DIR` 可改），旧包进 `output/archive/`。
 - **不设 `RUSTUP_HOME`**。同树同机逐字节相同；zip 不可复现（内含时间戳）。
 - 发布：推 `main`（只编译自检）→ 打 `V*` 标签 → CI 出镜像、发 Release（img + `SHA256SUMS`
   + `<tag>-release-notes.md`）。
@@ -88,7 +89,7 @@ python scripts/push.py                                    # 推 main
 
 1. **别 merge 任何外部历史。** 按内容抄。
 2. **别手工拼镜像。** 出包只有两条路：`local_build.py` 或 Actions。成品必须过
-   `scripts/check_build.py` 四项门槛、ramdisk **1282 条**。
+   `scripts/check_build.py` 四项门槛、ramdisk **1282 条**（脚本默认门槛与 CI 都按 1282）。
 3. **品牌可以改，许可不能动。** 大字 / 署名在 `crates/skyward-ui/src/pages.rs` 的
    `HOME_TITLE` / `WORDMARK` / `AUTHOR`；`LICENSE_ORIGINAL` 里 Skyward / Copyright (C) 2026
    Kirk Lin 必须原样保留（GPL）。

@@ -365,23 +365,6 @@ fn switch_port(config: &'static str, why: &'static str) {
     });
 }
 
-fn take_file_transfer(app: &mut App, now: u64) -> Result<()> {
-    let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) else { return Ok(()) };
-    skyward_sys::kmsg(&format!(
-        "the port did not take file transfer: {e:#}; config={:?} state={:?} ffs.ready={:?} ffs.mtp.ready={:?} configfs={:?}",
-        skyward_sys::prop("sys.usb.config"),
-        skyward_sys::prop("sys.usb.state"),
-        skyward_sys::prop("sys.usb.ffs.ready"),
-        skyward_sys::prop("sys.usb.ffs.mtp.ready"),
-        skyward_sys::prop("sys.usb.configfs"),
-    ))?;
-    if let Err(back) = skyward_sys::usb::switch("adb", USB_TIMEOUT) {
-        skyward_sys::kmsg(&format!("the port did not come back to adb either: {back:#}"))?;
-    }
-    app.report(&skyward_ui::fmt::transfer_port_kept(app.state.lang), now);
-    Ok(())
-}
-
 /// Whether the phone's fastbootd runs, as init tells it, and how far a
 /// computer has the port, as the USB controller tells it.
 fn fastboot_status() -> Result<(bool, UsbLink)> {
@@ -802,6 +785,8 @@ fn held(m: &skyward_backup::Manifest) -> Held {
         // 0.6.1 的清单带名字与注释，恢复页照它显示（2026-12-14）。
         label: m.name.clone(),
         note: m.note.clone(),
+        // 清单里记着哪些文件没读到：详情页列出来（0.6.1）。
+        unread: backup::unread(m).into_iter().map(|u| u.path).collect(),
     }
 }
 
@@ -3513,7 +3498,6 @@ impl<'a> Pages<'a> {
             match ev {
                 root::Event::Stage(stage) => self.app.kernel_su_progress(stage),
                 root::Event::Fetched(version) => self.app.kernel_su_fetched(version, now),
-                root::Event::Fallback(why) => self.app.kernel_su_fallback(why, now),
                 root::Event::Ended(end) => {
                     skyward_sys::kmsg(&format!("writing KernelSU ended: {end:?}"))?;
                     self.app.kernel_su_ended(end, now);
@@ -3553,7 +3537,7 @@ impl<'a> Pages<'a> {
         for ev in told {
             match ev {
                 root::Event::Stage(stage) => self.app.magisk_progress(stage),
-                root::Event::Fetched(_) | root::Event::Fallback(_) => {}
+                root::Event::Fetched(_) => {}
                 root::Event::Ended(end) => {
                     skyward_sys::kmsg(&format!("writing Magisk ended: {end:?}"))?;
                     self.app.magisk_ended(end, now);
@@ -5259,36 +5243,6 @@ impl Pages<'_> {
                 .map_err(|e| format!("{e:#}"));
                 self.app.layout_imported(outcome, now);
             }
-            // adb 的开关：存下来，端口按新的组合重配（关掉后只留文件传输）。
-            // 被 fastboot / sideload 占着端口时不重配，那两边各有自己的说法
-            //（2026-12-12）。
-            Effect::SetAdb(on) => {
-                let l = self.app.state.lang;
-                match skyward_sys::usb::set_adb(on) {
-                    Ok(()) => {
-                        let rests = !self.fastboot && !self.sideloading;
-                        if rests {
-                            // 界面不等端口切换：切好之后日志里会有一行 "the port is …"。
-                            switch_port(skyward_sys::usb::resting(), if on { "adb on" } else { "adb off" });
-                        }
-                        self.app.state.adb = on;
-                        self.app.refresh();
-                        self.app.report(
-                            l.pick(match on {
-                                true => ["adb 已打开", "adb 已開啟", "adb is on"],
-                                false => ["adb 已关闭，只留文件传输", "adb 已關閉，只留檔案傳輸", "adb is off; file transfer stays"],
-                            }),
-                            now,
-                        );
-                    }
-                    Err(e) => {
-                        skyward_sys::kmsg(&format!("adb did not change: {e:#}"))?;
-                        self.app.state.adb = !on;
-                        self.app.refresh();
-                        self.app.report(&format!("adb: {e:#}"), now);
-                    }
-                }
-            }
             // 日志导出按钮：三份现场打成一个 zip，直接交到存储。
             Effect::ExportLiveLogs { storage } => {
                 let into = match storage {
@@ -6910,11 +6864,7 @@ set_perm_recursive() {
 /// `unzip` 换成从已经解好的树上搬 —— 模块的条目常是 XZ 压缩，toybox 解不了，
 /// 所以整份先由这里解开（2026-11-25：LSPosed v2.2.1-7949 以前被当成刷机包跑
 /// update-binary，报「安装脚本运行失败，退出码为 1」）。
-fn install_module(path: &str) -> Result<String, String> {
-    install_module_telling(path, &|_, _, _| {})
-}
-
-/// 同 [`install_module`]，但每解开一个条目就报一次：第几个、一共几个。
+/// 每解开一个条目就报一次：第几个、一共几个。
 /// 页面拿它画进度条，不然那几秒钟只有一行字，看不出在动（2026-12-12）。
 fn install_module_telling(path: &str, tell: &dyn Fn(&str, u64, u64)) -> Result<String, String> {
     use std::io::Read;

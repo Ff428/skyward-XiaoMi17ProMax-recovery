@@ -7,8 +7,8 @@
 |---|---|
 | 机型 | 小米 17 Pro Max（`popsicle`） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的分区） |
-| 镜像 | `skyward-V1-XiaoMi17ProMax.img`，裸 100 MiB |
-| 版本 | 对外 `V1` 起按 `V2` / `V3` … 迭代；Cargo 里 `V1` 记作 `1.0.0` |
+| 镜像 | `skyward-V4-XiaoMi17ProMax.img`，裸 100 MiB |
+| 版本 | 对外 `V4`（Cargo `4.0.0`），按 `V5` … 迭代；`V<N>` 对应 `<N>.0.0` |
 | 许可 | AGPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，
@@ -30,7 +30,7 @@
 | 录屏 | H.264 Baseline + MP4，分辨率 / 画质 / 帧率各几档，定速出帧，计时胶囊可拖动 |
 | 文件与传输 | 文件管理（新建、多选、合并文件夹）、U 盘、局域网页传文件、ADB 开关 |
 | 界面 | 首页 31 条入口可拖进自建分组、可折叠改名；控制中心磁贴任选；整套摆法导出 / 导入 `layout-*.json` |
-| 输入法 | 中文 26 键打拼音（候选条一页 3 条），英文 26 键小写直落；密码、网址这类页不收汉字 |
+| 输入法 | 中文 26 键打拼音（候选条一页 3 条），英文 26 键小写直落、Shift 一次性大写、双击 Shift 锁定大写；密码、网址这类页不收汉字 |
 | 出包 | `scripts/local_build.py` 一条命令跑完编译、补 HAL、打包、AVB、四项自检、算摘要 |
 
 ## 下载与刷入
@@ -39,8 +39,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V1-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V1-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V4-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V4-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -60,19 +60,19 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压，内容就是那个 img：
 
 ```sh
-zip -9 -j skyward-V1-XiaoMi17ProMax.zip skyward-V1-XiaoMi17ProMax.img
+zip -9 -j skyward-V4-XiaoMi17ProMax.zip skyward-V4-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
 
 ```sh
 rustup target add aarch64-linux-android        # Rust 1.100.0，由 rust-toolchain.toml 钉死
-python scripts/local_build.py --deliver        # 出 out/skyward-V1-XiaoMi17ProMax.img
+python scripts/local_build.py --deliver        # 出 out/skyward-V4-XiaoMi17ProMax.img，并复制到 ../output
 ```
 
 - 需要：Rust 1.100.0、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
 - CI：推 `main` 只做编译自检；打 `V*` 标签才出镜像并发布 Release（[.github/workflows/build.yml](.github/workflows/build.yml)）
-- 新出一版要一起改三处：`Cargo.toml` 的 `version`、workflow 里的 `NAME`、`docs/whats-new.md`
+- 新出一版要一起改四处：`Cargo.toml` 的 `version`、workflow 里的 `NAME`、`docs/whats-new.md`、`docs/CHANGELOG.md`，再 `cargo update --offline --workspace`
 
 ## 仓库结构
 

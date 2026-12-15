@@ -3,8 +3,7 @@
 
     python scripts/local_build.py                 # 出裸 .img 到 out/（旧包自动归档到 out/archive/）
     python scripts/local_build.py --name work-a    # 改 out/ 里的临时名
-    python scripts/local_build.py --deliver       # 出完拷到交付目录（名字固定）
-    python scripts/local_build.py                 # 出的是官方版
+    python scripts/local_build.py --deliver       # 出完拷到仓库旁的 output/（名字固定）
     python scripts/local_build.py --skip-build    # 二进制没变，只重打包
     python scripts/local_build.py --zip           # 想压缩包时明说，默认不压
 
@@ -35,6 +34,7 @@ Windows 跑得起来是因为 src 里几处 Unix 专用的代码加了条件编�
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,9 +49,22 @@ DEVICE = "popsicle"
 API = "30"
 TARGET = "aarch64-linux-android"
 
-# --deliver 用的交付目录（WorkBuddy 任务目录下的 output）
+# --deliver 用的交付目录：仓库旁的 output/（SKYWARD_OUTPUT_DIR 可改）
 DELIVER = Path(os.environ.get("SKYWARD_OUTPUT_DIR", "").strip()
-               or r"D:\WorkBuddyAI\2026-11-13-20-45-53\output")
+               or (REPO.parent / "output"))
+
+
+def workflow_product(major):
+    """产物名以 CI 的 workflow `NAME` 为准；读不到就按机型代号造。"""
+    wf = REPO / ".github" / "workflows" / "build.yml"
+    try:
+        for line in wf.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"\s*NAME:\s*(\S+)\s*$", line)
+            if m:
+                return m.group(1)
+    except OSError:
+        pass
+    return f"skyward-V{major}-XiaoMi17ProMax"
 
 # 构建目录：默认仓库里的 target。target 下的 .d 偶尔会被安全软件锁住，
 # 写进去报 os error 5（2026-11-15 连试两次都断在不同的 crate 上），
@@ -326,16 +339,13 @@ def archive_older(out_dir):
 
 
 def deliver(image, product, base):
-    """拷到交付目录，名字就是产物名（`skyward-V21-XiaoMi17ProMax.img`）。
+    """拷到交付目录，名字就是产物名（`skyward-V3-XiaoMi17ProMax.img`）。
 
-    第二个参数是这一版的名字（官方版带 `-official`），第三个是不带后缀的基名 ——
-    归档时按基名保留**一对**，否则出官方版会把品牌版挤进 archive/。
+    第二个参数是这一版的文件名基名，第三个是归档时保留的基名。
     """
     target = DELIVER / f"{product}{image.suffix}"
     say("交付", f"拷到 {target.name}")
-    if not DELIVER.is_dir():
-        say("交付", f"没有 {DELIVER}，跳过")
-        return image
+    DELIVER.mkdir(parents=True, exist_ok=True)
     # 交付目录只留当前这一版：旧的 recovery 镜像和压缩包都挪进 archive/，
     # 不留任何别的包跟它并排（v18 之前这里只扫 .zip，换成裸 img 后漏了）。
     archive = DELIVER / "archive"
@@ -361,7 +371,7 @@ def main():
     ap = argparse.ArgumentParser(description="在本机把 popsicle 的 recovery 镜像打出来")
     ap.add_argument("--name", help="内部产物名（out/ 目录里用），默认取 --product")
     ap.add_argument("--product", default=None,
-                    help="产物名。不给就按机型的 codename 造：skyward-V<大版本>-<codename>")
+                    help="产物名。不给就取 workflow 里的 NAME，读不到才造 skyward-V<大版本>-XiaoMi17ProMax")
     ap.add_argument("--brand", action="store_true",
                     help="品牌版，不再使用：仓库只出官方版（2026-12-12）。留着只为旧脚本不报错。")
     ap.add_argument("--out-dir", default="out", help="产物目录，默认 out")
@@ -391,7 +401,7 @@ def main():
     stock_version = cfg["stock"]["version"]
     codename = cfg.get("device", {}).get("codename", DEVICE)
     major = version.split(".")[0]
-    product = args.product or f"skyward-V{major}-{codename}"
+    product = args.product or workflow_product(major)
     name = args.name or product
     # 文件名：`skyward-V<大版本>-<codename>.img`，版本号只进 tag 与 Release 标题。
     full = product
@@ -448,7 +458,7 @@ def main():
     print(f"  {final.stat().st_size} 字节，sha256 {digest}")
     print(f"  刷这个包和刷 CI 出来的一样：条目数、关键文件、AVB 都过同一道检查。")
     if args.deliver:
-        deliver(final, full, args.product)
+        deliver(final, full, full)
 
 
 if __name__ == "__main__":

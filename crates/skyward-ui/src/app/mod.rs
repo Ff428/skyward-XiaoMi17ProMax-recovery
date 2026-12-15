@@ -65,19 +65,19 @@ mod systems;
 mod terminal;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod ime_tests;
 mod tiles;
 mod update;
 mod wipe;
 mod wlan;
 
-pub use act::*;
 pub use backup::*;
 pub use charging::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
 pub use frame::*;
-pub use home::*;
 pub use home::*;
 pub use install::*;
 pub use kernel_su::*;
@@ -814,8 +814,6 @@ pub enum Effect {
     ExportLayoutTo { path: String },
     /// Start receiving a package over USB.
     Sideload,
-    /// 打开或关掉 adb：关掉后 USB 端口只留文件传输（2026-12-12）。
-    SetAdb(bool),
     /// 把三份现场打成 zip 交到内部存储（或临时目录）。
     ExportLiveLogs { storage: bool },
     /// 在 `into` 里建一个文件夹，名字按 `name`，被占了往后加序号。
@@ -1138,7 +1136,7 @@ enum Drag {
     /// 手指在候选条上左右滑：`x0` 是落点，`step` 是已经翻过的格数（向左为正），
     /// `tap` 是落点正对的那个候选 —— 滑过就不再算点它（2026-11-23，候选条上
     /// 没有箭头了，翻页靠滑）。
-    Candidates { x0: f32, step: i32, tap: Option<usize> },
+    Candidates { x0: f32, y0: f32, step: i32, tap: Option<usize> },
     /// 编辑态下拎着一枚磁贴走：拎的是哪一枚、手指现在在哪儿、它原来在第几格。
     TileDrag(TileDrag),
     /// 排序页上长按拎起来的一条：它在哪一列、那一列第一行的顶与行距，手指
@@ -1863,6 +1861,8 @@ pub struct App {
     shade_drag: Option<TileDrag>,
     /// 排序页拖动：上一次真的受理的时刻、上一次震动的时刻（2026-11-28）。
     drag_at: Option<u64>,
+    /// 英文键盘上一次单击 Shift 的时刻：两次相隔够近就锁住大写。
+    shift_at: Option<u64>,
     /// 拖动时手指最后落在屏幕的哪一行上（松手时用它放）。
     drag_y: f32,
     haptic_at: Option<u64>,
@@ -2075,6 +2075,7 @@ impl App {
             shade_editing: false,
             shade_drag: None,
             drag_at: None,
+            shift_at: None,
             drag_y: 0.0,
             haptic_at: None,
             shot_when: None,

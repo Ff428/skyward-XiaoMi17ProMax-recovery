@@ -828,62 +828,6 @@ impl Canvas {
     }
 
 
-    /// Three box passes each way over this canvas' own pixels, close to a
-    /// Gaussian of half `radius`. Beyond an edge counts as the edge pixel.
-    fn blur_rgba(&mut self, radius: f32) {
-        let half = (radius / 2.0).round() as usize;
-        if half == 0 {
-            return;
-        }
-        let (w, h) = (self.w as usize, self.h as usize);
-        let width = 2 * half + 1;
-        let mean: Vec<u32> = (0..=255 * width as u32)
-            .map(|sum| ((sum + width as u32 / 2) / width as u32) as u32)
-            .collect();
-        let mut src = self.data.clone();
-        let mut dst = vec![0u8; src.len()];
-        for _ in 0..2 {
-            // Along each row.
-            for row in 0..h {
-                for ch in 0..4 {
-                    let at = |col: usize| -> u32 {
-                        if col >= w {
-                            src[(row * w + w - 1) * 4 + ch] as u32
-                        } else {
-                            src[(row * w + col) * 4 + ch] as u32
-                        }
-                    };
-                    let mut sum: u32 = (0..=half).map(at).sum();
-                    for col in 0..w {
-                        dst[(row * w + col) * 4 + ch] = mean[sum as usize] as u8;
-                        sum = sum.saturating_add(at(col + half + 1)).saturating_sub(at(col.saturating_sub(half)));
-                    }
-                }
-            }
-            std::mem::swap(&mut src, &mut dst);
-            // Down each column.
-            for col in 0..w {
-                for ch in 0..4 {
-                    let at = |row: usize| -> u32 {
-                        if row >= h {
-                            src[((h - 1) * w + col) * 4 + ch] as u32
-                        } else {
-                            src[(row * w + col) * 4 + ch] as u32
-                        }
-                    };
-                    let mut sum: u32 = (0..=half).map(at).sum();
-                    for row in 0..h {
-                        dst[(row * w + col) * 4 + ch] = mean[sum as usize] as u8;
-                        sum = sum.saturating_add(at(row + half + 1)).saturating_sub(at(row.saturating_sub(half)));
-                    }
-                }
-            }
-            std::mem::swap(&mut src, &mut dst);
-        }
-        self.data = src;
-    }
-
-
     /// A rounded rectangle in one colour.
     pub fn fill_round_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Rgba) {
         self.fill_round_rect_graded(x, y, w, h, r, &|_| color);

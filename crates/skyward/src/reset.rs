@@ -184,18 +184,6 @@ pub fn storage(storage: &Path, keeps: Keeps) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// The users the data partition at `root` holds besides the owner, in
-/// order: each has a folder of what reads before they sign in.
-pub fn other_users(root: &Path) -> Result<Vec<u32>> {
-    let early = root.join(EARLY);
-    if !early.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut users: Vec<u32> = held(&early)?.iter().filter_map(|p| name(p).parse().ok()).filter(|&user: &u32| user != 0).collect();
-    users.sort_unstable();
-    Ok(users)
-}
-
 /// What goes of the folder read before users sign in: of the owner's, all
 /// but what the owner's secret is kept behind, and every other user's
 /// whole.
@@ -481,13 +469,6 @@ mod tests {
             under(at, &storage(at, Keeps::Backups).unwrap()),
             ["0/Android", "0/DCIM", "0/Skyward/screenshots", "0/notes.txt", "999", "obb/com.example.game"]
         );
-    }
-
-    #[test]
-    fn the_other_users_are_those_with_a_folder_read_before_they_sign_in() {
-        let root = phone();
-        assert_eq!(other_users(root.path()).unwrap(), [999]);
-        assert!(other_users(&root.path().join("media")).unwrap().is_empty(), "a partition the system has not set up");
     }
 
     #[test]

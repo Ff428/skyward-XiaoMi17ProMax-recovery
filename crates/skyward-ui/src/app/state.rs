@@ -417,8 +417,6 @@ pub struct State {
     /// Skyward goes back into the recovery partitions an install writes
     /// over.
     pub keep_recovery: bool,
-    /// adb 调试开着没有：关掉后 USB 端口只留文件传输（2026-12-12）。
-    pub adb: bool,
     /// 装东西之前至少要有的电量，百分比；电池低于它就不开始。
     pub min_battery: u8,
     /// How Skyward went back into the recovery partitions the install
@@ -570,6 +568,9 @@ pub struct State {
     pub keys_up: bool,
     /// The on-screen keyboard's layer.
     pub layer: Layer,
+    /// 英文键盘的大写锁定：快速双击 Shift 打开，再按一次 Shift、切到中文
+    /// 或换页时关掉。锁着时字母一直大写，键面停在大写层。
+    pub caps_lock: bool,
     /// 拼音输入的状态，键盘上方那条读它。
     pub pinyin: Pinyin,
     /// 录屏的状态，页面与状态栏读它。
@@ -893,7 +894,6 @@ impl Default for State {
             check_signature: false,
             recovery_partitions: false,
             keep_recovery: true,
-            adb: true,
             min_battery: 15,
             reflash: None,
             mounts: Ok(Vec::new()),
@@ -958,6 +958,7 @@ impl Default for State {
             // 默认摆着：从首页搜索条飘进来就是来打字的。
             keys_up: true,
             layer: Layer::Letters,
+            caps_lock: false,
             pinyin: Pinyin::default(),
             record: Record::default(),
             tiles: DEFAULT.to_vec(),

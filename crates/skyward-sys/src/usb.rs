@@ -59,11 +59,6 @@ static ADB: AtomicBool = AtomicBool::new(true);
 const METADATA: &str = "/metadata";
 const KEPT: &str = "/metadata/skyward/adb";
 
-/// 上次存下的 adb 开关（没有就当开着）。
-pub fn kept_adb() -> bool {
-    std::fs::read_to_string(KEPT).map(|s| s.trim() != "0").unwrap_or(true)
-}
-
 /// 打开或关掉 adb，并存下来，重启后照旧。
 ///
 /// /metadata 平时是只读挂着的，写这一份之前要把它挂成可写，写完立刻挂回去 ——

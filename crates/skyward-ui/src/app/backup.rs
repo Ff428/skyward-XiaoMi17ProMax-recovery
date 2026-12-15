@@ -38,6 +38,8 @@ pub struct Held {
     /// What its user called it, and what they noted of it (0.6.1).
     pub label: Option<String>,
     pub note: Option<String>,
+    /// 创建时没读到、因此不在备份里的文件，按手机上的路径列出。
+    pub unread: Vec<String>,
 }
 
 /// Backing up or restoring, as its page shows it.
@@ -236,6 +238,7 @@ mod tests {
             slot: Some(Slot::B),
             label: None,
             note: None,
+            unread: Vec::new(),
         };
         BackupEntry { place, name: fmt::stamp(made, zone(0)), held: Ok(held) }
     }

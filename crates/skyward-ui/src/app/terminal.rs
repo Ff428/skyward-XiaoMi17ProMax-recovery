@@ -53,14 +53,14 @@ impl App {
     /// A key of the keyboard on the terminal page. The layer keys change
     /// the keyboard; every other key goes to the shell, and once the shell
     /// has ended, Enter starts another.
-    pub(super) fn term_typed(&mut self, cap: Cap) -> Vec<Effect> {
+    pub(super) fn term_typed(&mut self, cap: Cap, now: u64) -> Vec<Effect> {
         match cap {
-            Cap::Shift => self.state.layer = if self.state.layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted },
-            Cap::Show(layer) => self.state.layer = layer,
+            Cap::Shift => self.press_shift(now),
+            Cap::Show(layer) => self.press_layer(layer),
             _ => {}
         }
-        let shifted = self.state.layer == Layer::Shifted;
-        if shifted && matches!(cap, Cap::Char(_)) {
+        let shifted = self.state.layer == Layer::Shifted && !self.typing_chinese();
+        if shifted && matches!(cap, Cap::Char(_)) && !self.state.caps_lock {
             self.state.layer = Layer::Letters;
         }
         self.refresh();

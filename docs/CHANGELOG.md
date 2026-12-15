@@ -4,6 +4,15 @@
 2026-12-12 整理过仓库：此前 `V2` … `V36` 的历史连同多机型合一的构建一起清掉了，
 这一版起只做小米 17 Pro Max（`popsicle`）一台机、只出一份镜像。
 
+## V4 · 输入法修复与大写锁定（2026-12-15）
+
+- 输入法整条链路修复：终端/编辑器中文输入、候选条命中与手势、换页/换格清拼音、非中文页小写、符号/123 返回字母、键面大写与 Shift、输入框拼音预览、18 条真机回归。
+- 英文键盘双击 Shift 锁定大写（400 ms 内，再按 Shift / 切语言 / 换页 / 换格解锁）。
+- 发布与构建修复：许可证元数据 AGPL-3.0-only、whats-new/CHANGELOG 版本归并、CI 发布说明精确校验与截取、测试门禁改为阻断、check_build 默认 1282 条、local_build 默认产物名与交付目录。
+- 清理：KernelSU 假回退、未读测量事件、旧 ADB 开关与未使用代码；备份详情页列出清单中的未读文件。
+- 上游同步：本地只读跟踪分支 upstream（kirklin/skyward，仅 v0.6.1 之后提交）。
+- 版本 4.0.0，产物 skyward-V4-XiaoMi17ProMax.img。
+
 ## V3 · 对外发布版（2026-12-14）
 
 - 对外 V3 = 本地 V18：把本地 V3–V18 的全部提交合成一版发布（Cargo 3.0.0，产物 skyward-V3-XiaoMi17ProMax.img）。
@@ -12,9 +21,9 @@
   上游 0.5.2→0.6.1 功能合并（备份新布局/名字与注释/漏文件清单与更旧 Android 拒绝、
   保留用户文件的恢复出厂设置、安全硬件拒绝等待倒计时、擦除前每部分占用、擦除提示与保留备份）；
   本机触摸 / USB / 解密修复。
-- 下面 V4–V18 为本地迭代记录（内部版本号），内容已全部包含在本版中。
+- 下面「本地 V18」…「本地 V1」为本地迭代记录（内部版本号），内容已全部包含在本版中。
 
-## V18 · 接上第 9–13 项（2026-12-14）
+## 本地 V18 · 接上第 9–13 项（2026-12-14）
 
 - skyward-ui：`Keep`（Nothing/Storage/Backups）、`Effect::FactoryReset { keep, systems, asked }`、
   `Effect::Wipe { chosen, keep_backups }`、`Effect::MeasureWipe`、`Effect::Backup { .., note }`；
@@ -26,13 +35,13 @@
   `show_closed()` 读回已保存的等待、`back_up()` 写 note、`held()` 读 label/note、`backup_end()` 带 left_out。
 - 版本 18.0.0。
 
-## V17 · 合并版刷入后的加固（2026-12-14）
+## 本地 V17 · 合并版刷入后的加固（2026-12-14）
 
 - skyward/src/ui.rs：not_opened() 里 decrypt::hold_off 的失败只写 kmsg，不再向 decrypt_told 传播。
 - V16 真机日志：16.0.0 recovery up → data 分区解开 → 主页稳定，无 panic / 无 effect 失败 / 无 USB 掉线。
 - 版本 17.0.0。
 
-## V16 · 批 5 / 3 / 1 / 6 合并版（2026-12-14）
+## 本地 V16 · 批 5 / 3 / 1 / 6 合并版（2026-12-14）
 
 - 以 up-052 为基线、把 0.6.1 的功能三方合并到本机源码；ui.rs / input.rs 保留本机已验证的
   触摸、USB、日志与解密修复，其余文件合入 0.6.1 的实现并逐处适配本机 skyward-ui 的 API。
@@ -45,7 +54,7 @@
 - skyward-files/src/lib.rs：补回 0.6.1 用到的 looked_at / held / nameable。
 - 版本 16.0.0。
 
-## V15 · 续传与换源合起来（2026-12-14）
+## 本地 V15 · 续传与换源合起来（2026-12-14）
 
 - `skyward/src/updates.rs`：
   - `Task::Download` / `Task::UpdateSkyward` 多带 `probe`；`fetch()` 多带 `probe` 与 `length`，并新增
@@ -59,7 +68,7 @@
 - 修正 V13 遗留：本地 `TRIES` 常量删掉，统一用 `download::Tries`（`download::TRIES = 5`）。
 - 版本 `15.0.0`。
 
-## V14 · 批 2：电量门槛与拒绝别机型镜像（2026-12-14）
+## 本地 V14 · 批 2：电量门槛与拒绝别机型镜像（2026-12-14）
 
 - `skyward-install/src/lib.rs`：`LowCharge`、`low_charge()`、`low_charge_now()`。
 - `skyward-install/src/run.rs`：`flash_image()` 开头 `short_of_charge`；`ImageKind::Boot` 时用
@@ -70,7 +79,7 @@
 - `skyward-ui`：`BackupRefusal::LowCharge`、`SkywardEnd::LowCharge` 及文案；`skyward/src/ui.rs` 三处映射。
 - 版本 `14.0.0`。
 
-## V13 · 断网等待并续传（队列第 4 项，2026-12-14）
+## 本地 V13 · 断网等待并续传（队列第 4 项，2026-12-14）
 
 - `skyward-net/src/download.rs`：合入上游 `Unreached` / `Misdescribed` / `on_the_way` /
   `Tries` / `Next` 与 `fetch(…, length, stop, slow, …)` 双参数版本；`head`/`get`/读 body
@@ -81,14 +90,14 @@
 - `skyward/src/ui.rs`：两处 `updates::Event` 处理加 `Waiting` 提示。
 - 版本 `13.0.0`。
 
-## V12 · 两个开关合并成一个 USB 总开关（2026-12-14）
+## 本地 V12 · 两个开关合并成一个 USB 总开关（2026-12-14）
 
 - `skyward-ui/src/pages.rs`：设置页去掉 `ADB 调试` 行；文件传输页副标题与脚注改成「USB 总开关」的说法。
 - `skyward/src/main.rs`：开机固定 `set_adb(true)`，不再读 `kept_adb()`。
 - 依据：真机反馈「两个都测了，功能一样，打开就连上、关闭就断连」。
 - 版本 `12.0.0`。
 
-## V11 · 关 ADB 保留文件传输（2026-12-14）
+## 本地 V11 · 关 ADB 保留文件传输（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：`resting()` 在文件传输开着时始终返回 `mtp,adb`（不再给裸 `mtp`）；
   新增 `adbd(on, timeout)`，`set_adb()` 写盘后只用 `ctl.start/stop adbd` 开关 adb 那一半；
@@ -96,7 +105,7 @@
 - 依据：真机日志 `the port did not take mtp (adb off): sys.usb.state is Some("none") after 5000 ms`。
 - 版本 `11.0.0`。
 
-## V10 · 两个开关异步切换（2026-12-14）
+## 本地 V10 · 两个开关异步切换（2026-12-14）
 
 - `skyward/src/ui.rs`：新增 `switch_port(config, why)`（后台线程 + `Mutex` 串行）；
   `Effect::SetAdb`、`file_transfer(true/false)`、启动时那次 `take_file_transfer` 都改走它，
@@ -104,7 +113,7 @@
 - `Transfer::stop()` 切回 `resting()` 而不是写死的 `adb`。
 - 版本 `10.0.0`。
 
-## V9 · 开机后自动把端口重配一次（2026-12-14）
+## 本地 V9 · 开机后自动把端口重配一次（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：新增 `ensure(timeout)` —— 端口该有 adb 时，`set("none")`
   再 `set(resting())`，逼电脑重新枚举；三行日志说明重配前后 `sys.usb.state` 与 `init.svc.adbd`。
@@ -112,7 +121,7 @@
 - 依据：真机反馈「刷入新镜像后要关一下 ADB 再打开才会连上；以前刷完会自动连」。
 - 版本 `9.0.0`。
 
-## V8 · adb 回不来与 MTP 断线（2026-12-14）
+## 本地 V8 · adb 回不来与 MTP 断线（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：`set()` 在配置含 `adb` 时确认 `init.svc.adbd` 为 `running`，
   否则 `ctl.start adbd` 并等（超时即报错）。
@@ -122,7 +131,7 @@
   （`4.537 mtp: the computer let the function go` 之后直到 88 s 才再 `configured`）。
 - 版本 `8.0.0`。
 
-## V7 · 校时用自己的 DNS（2026-12-14）
+## 本地 V7 · 校时用自己的 DNS（2026-12-14）
 
 - `skyward/src/ntp.rs`：`sync(servers, dns)` 先用 `skyward_net::dns::lookup` 解析主机名，
   再按 IP 发 SNTP；解析不出来才退回按名字问。
@@ -131,7 +140,7 @@
   associated with hostname`。
 - 版本 `7.0.0`。
 
-## V6 · ADB 开关与端口切换（2026-12-14）
+## 本地 V6 · ADB 开关与端口切换（2026-12-14）
 
 - `skyward-sys/src/usb.rs`：`set_adb()` 挂 `/metadata` 可写→写→挂回只读；失败回滚内存开关。
 - `skyward-sys/src/usb.rs`：`switch()` 在 `sys.usb.state` 已是目标配置时直接返回，
@@ -140,7 +149,7 @@
   （`35.5 mtp: the computer let the function go`，其后无 `configured`）。
 - 版本 `6.0.0`。
 
-## V5 · 真机日志驱动的修正（2026-12-14）
+## 本地 V5 · 真机日志驱动的修正（2026-12-14）
 
 - `skyward/src/wlan.rs`：`sync_clock_once()` 不再在 DHCP 绑定那一刻调用，改到
   `reached()` 判定 `Reach::Online` 时调用；内部三次重试、每次间隔 4 秒；成功时写
@@ -148,7 +157,7 @@
 - 依据：`recovery.log` 17.59 s 的 DNS 解析失败与 17.73 s 的「网络已通」之间只差 0.14 s。
 - 版本 `5.0.0`。
 
-## V4 · 日志导出页补齐四项（2026-12-14）
+## 本地 V4 · 日志导出页补齐四项（2026-12-14）
 
 - `skyward-ui`：`state.logs` 由 `[bool; 2]` 变成 `[bool; 4]`；`Effect::ExportLogs`
   多带 `system` 与 `last_start`；导出页多两行（Logcat、上次开机的记录），四行各自打勾；
@@ -160,7 +169,7 @@
   pstore 只在勾了「上次开机的记录」时挂载并带走。
 - 版本 `4.0.0`。
 
-## V3 · 日志导出补齐（2026-12-14）
+## 本地 V3 · 日志导出补齐（2026-12-14）
 
 对齐上游 0.6.0 那条「导出 logcat、上次启动内核留的记录、这台机已知的信息」。
 
@@ -191,7 +200,7 @@
 这一批都要动 `crates/skyward-ui` 的页面层，而本仓库的 UI 是从另一条线演进过来的
 （`pages.rs` 8790 行 vs 上游 3528 行），不是逐字 diff 能合的，得一项一项搬。
 
-## V2 · 版本号走到 2.0.0（2026-12-14）
+## 本地 V2 · 版本号走到 2.0.0（2026-12-14）
 
 按 `main` 这一套源码重出一版，功能与 V1 相同，改的是版本号与产物名。
 
@@ -208,7 +217,7 @@
   crate API 调用移植后的 `skyward-ui` / `skyward-backup` / `skyward-install`）。
   收干净之后作为 V3。
 
-## V1 · 整理后的第一版（2026-12-12）
+## 本地 V1 · 整理后的第一版（2026-12-12）
 
 仓库重做：只留这一台机的源码、配置、HAL 层与底座，构建与发布各一条路。
 

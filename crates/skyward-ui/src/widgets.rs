@@ -3183,8 +3183,6 @@ pub enum Cap {
     Page(i8),
     /// 中/EN，切换拼音。
     Language,
-    /// 「重输」：把攒着的拼音扔掉，框里不动。
-    Retype,
 }
 
 /// 键盘上方那条：这一页的三个候选，右边两格翻页。
@@ -3273,7 +3271,7 @@ fn backspace_glyph(c: &mut Canvas, t: &Theme, rect: Rect, ink: Rgba) {
 /// `top`: nine keys for Chinese, twenty-six with a number row for English.
 /// Returns where each key answers a touch.
 #[allow(clippy::too_many_arguments)]
-pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, layer: Layer, pressed: Option<Cap>, enter: &str, bar: Option<PinyinBar<'_>>, mode_chinese: bool) -> Vec<(Rect, Cap)> {
+pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, layer: Layer, pressed: Option<Cap>, enter: &str, bar: Option<PinyinBar<'_>>, mode_chinese: bool, caps: bool) -> Vec<(Rect, Cap)> {
     let m = &t.m;
     let w = m.w as f32;
     let h = keyboard_height(t);
@@ -3311,35 +3309,43 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, layer: Layer, pr
         }
     }
     let (left, right) = (pad, w - pad - kw * 1.35);
-    let shift = match layer {
-        Layer::Letters | Layer::Shifted => Cap::Shift,
-        Layer::Digits => Cap::Show(Layer::Symbols),
-        Layer::Symbols => Cap::Show(Layer::Digits),
-    };
+    // 字母层左边是 Shift；数字 / 符号层左边是「ABC」——按它回字母层。
+    // 以前这里在数字 / 符号层画的是 Shift 箭头却切到另一层，而且没有任何键
+    // 能回到字母（2026-12-15 真机：点一下 123 键盘就再也打不了字）。
+    let letters = matches!(layer, Layer::Letters | Layer::Shifted);
+    let shift = if letters { Cap::Shift } else { Cap::Show(Layer::Letters) };
     let third_y = row0 + 2.0 * (kh + gy);
     let shift_rect = Rect::new(left, third_y, kw * 1.35, kh);
     keys.push((shift_rect, shift));
     key_base(c, t, shift_rect, if layer == Layer::Shifted { key } else { side }, pressed == Some(shift), ink);
     let (scx, scy) = (shift_rect.x + shift_rect.w / 2.0, shift_rect.y + shift_rect.h / 2.0);
-    let s = m.dp(9.0);
-    let pts = [
-        (scx, scy - s),
-        (scx + s, scy),
-        (scx + s * 0.45, scy),
-        (scx + s * 0.45, scy + s * 0.9),
-        (scx - s * 0.45, scy + s * 0.9),
-        (scx - s * 0.45, scy),
-        (scx - s, scy),
-    ];
-    if layer == Layer::Shifted {
-        c.fill_convex(&pts[..3], ink);
-        c.fill_convex(&[pts[0], pts[6], pts[5]], ink);
-        c.fill_rect(scx - s * 0.45, scy - m.dp(0.5), s * 0.9, s * 0.9 + m.dp(0.5), ink);
-    } else {
-        for k in 0..pts.len() {
-            let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
-            c.line(a.0, a.1, b.0, b.1, m.dp(1.6), ink);
+    if letters {
+        let s = m.dp(9.0);
+        let pts = [
+            (scx, scy - s),
+            (scx + s, scy),
+            (scx + s * 0.45, scy),
+            (scx + s * 0.45, scy + s * 0.9),
+            (scx - s * 0.45, scy + s * 0.9),
+            (scx - s * 0.45, scy),
+            (scx - s, scy),
+        ];
+        if layer == Layer::Shifted {
+            c.fill_convex(&pts[..3], ink);
+            c.fill_convex(&[pts[0], pts[6], pts[5]], ink);
+            c.fill_rect(scx - s * 0.45, scy - m.dp(0.5), s * 0.9, s * 0.9 + m.dp(0.5), ink);
+            // 大写锁定：箭头下面多一条横杠，和一次性 Shift 区分开。
+            if caps {
+                c.fill_rect(scx - m.dp(6.0), scy + m.dp(12.0), m.dp(12.0), m.dp(2.2), ink);
+            }
+        } else {
+            for k in 0..pts.len() {
+                let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
+                c.line(a.0, a.1, b.0, b.1, m.dp(1.6), ink);
+            }
         }
+    } else {
+        c.text_center(&f.heading, "ABC", scx, scy, m.dp(16.0), ink);
     }
     let n = third.chars().count();
     let room3 = right - gx * 2.0 - (left + kw * 1.35 + gx * 2.0);

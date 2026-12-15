@@ -141,6 +141,10 @@ pub(super) fn opened(screen: Screen, f: &Fonts, i: &DeviceInfo) -> App {
     // is not what a test of the page is about, and not every page has one.
     let mut app = App::new(Screen::Home, W, H, PPD);
     app.open(screen);
+    // 按运行时的次序让它「到达」：搜索、终端、编辑器进来是英文键盘，密码 /
+    // 网址 / 路径页是只落小写字母的英文键盘。不叫这一步的测试看到的是上一页
+    // 留下的输入法状态，不是真机上进门的样子。
+    let _ = app.arrive();
     app.frame(f, i);
     app
 }

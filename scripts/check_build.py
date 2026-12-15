@@ -87,7 +87,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--img', required=True)
     ap.add_argument('--part-size', type=int, default=104857600)
-    ap.add_argument('--min-entries', type=int, default=1200,
+    ap.add_argument('--min-entries', type=int, default=1282,
                     help='ramdisk 条目下限；低于它说明补丁层没进去')
     a = ap.parse_args()
 

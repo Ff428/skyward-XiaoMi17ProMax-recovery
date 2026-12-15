@@ -112,26 +112,31 @@ impl App {
     /// A key of the keyboard on the editor page: a character or a space
     /// goes in at the cursor, Enter breaks the line there and backspace
     /// takes away what is before it; the layer keys change the keyboard.
-    pub(super) fn edit_typed(&mut self, cap: Cap) {
-        let layer = self.state.layer;
+    pub(super) fn edit_typed(&mut self, cap: Cap, now: u64) {
+        let (layer, caps) = (self.state.layer, self.state.caps_lock);
+        let chinese = self.typing_chinese();
         let ed = self.state.editor.as_mut().expect("the editor page shows a file");
         match cap {
-            Cap::Char(ch) if layer == Layer::Shifted => {
+            Cap::Char(ch) if layer == Layer::Shifted && !chinese => {
                 ed.insert(ch.to_ascii_uppercase());
-                self.state.layer = Layer::Letters;
+                // 双击锁住大写时键面留在 Shifted，一次性的才回落小写。
+                if !self.state.caps_lock {
+                    self.state.layer = Layer::Letters;
+                }
             }
             Cap::Char(ch) => ed.insert(ch),
             Cap::Space => ed.insert(' '),
             Cap::Backspace => ed.backspace(),
             Cap::Enter => ed.newline(),
-            Cap::Shift => self.state.layer = if layer == Layer::Shifted { Layer::Letters } else { Layer::Shifted },
-            Cap::Show(shown) => self.state.layer = shown,
+            Cap::Shift => self.press_shift(now),
+            Cap::Show(shown) => self.press_layer(shown),
             // 中文键盘不出数字：它走拼音那条路，漏到这里的当没按。
-            Cap::Pick(_) | Cap::Page(_) | Cap::Language | Cap::Retype => {}
+            Cap::Pick(_) | Cap::Page(_) | Cap::Language => {}
         }
         self.edits += 1;
-        // The keyboard stays as it was while its keys do.
-        if self.state.layer == layer {
+        // The keyboard stays as it was while its keys do. 锁定状态变了（双击
+        // Shift）也要整屏重画，Shift 键上的锁定标记才跟着变。
+        if self.state.layer == layer && self.state.caps_lock == caps {
             self.refresh_text();
         } else {
             self.refresh();

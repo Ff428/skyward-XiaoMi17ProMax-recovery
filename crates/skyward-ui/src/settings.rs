@@ -97,10 +97,6 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
-    /// adb 调试开着没有：关掉后端口只留文件传输（2026-12-12）。老设置文件里
-    /// 没有这一栏，按开着算。
-    #[serde(default = "adb_default")]
-    pub adb: bool,
     /// How fast the phone is let to charge, by name: plain, fast or fastest.
     pub charge_mode: String,
     /// Whether the charge is stepped down when the battery gets too warm, and
@@ -153,11 +149,6 @@ pub struct Settings {
 
 fn foreground_default() -> f32 {
     0.8
-}
-
-/// 老设置文件里没有 adb 那一栏时按开着算（2026-12-12）。
-fn adb_default() -> bool {
-    true
 }
 
 /// 设置文件里的一栏：名字与条目 id。
@@ -272,7 +263,6 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
-            adb: state.adb,
             charge_mode: state.charge_mode.name().to_string(),
             thermal_guard: state.thermal_guard,
             thermal_limit: state.thermal_limit,
@@ -404,7 +394,6 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
-        state.adb = self.adb;
         if let Some(mode) = crate::app::ChargeMode::named(&self.charge_mode) {
             state.charge_mode = mode;
         }
