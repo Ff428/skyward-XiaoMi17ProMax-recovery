@@ -68,7 +68,7 @@ $env:CARGO_TARGET_DIR="D:/WorkBuddyAI/tmp/target-v1"
 python scripts/local_build.py --deliver
 ```
 
-- 产物名默认取 workflow 的 `NAME`（当前 `skyward-V4-XiaoMi17ProMax.img`）。改版要同时动四处：
+- 产物名默认取 workflow 的 `NAME`（当前 `skyward-V5-XiaoMi17ProMax.img`）。改版要同时动四处：
   `Cargo.toml` 的 `version`、workflow 的 `NAME`、`docs/whats-new.md`、`docs/CHANGELOG.md`，
   再 `cargo update --offline --workspace`。
 - `--deliver` 拷到仓库旁边的 `output/`（`SKYWARD_OUTPUT_DIR` 可改），旧包进 `output/archive/`。

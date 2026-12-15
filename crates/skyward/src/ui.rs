@@ -124,12 +124,18 @@ const UNLOCK_WALLPAPERS: [&str; 3] = [
     "/persist/skyward/wallpaper.jpg",
     "/cache/skyward/wallpaper.jpg",
 ];
+/// 旧版本留下的 PNG 副本也一并兼容、清理。
+const UNLOCK_WALLPAPERS_PNG: [&str; 3] = [
+    "/mnt/vendor/persist/skyward/wallpaper.png",
+    "/persist/skyward/wallpaper.png",
+    "/cache/skyward/wallpaper.png",
+];
 
 /// 去掉壁纸：把解锁页那几处的副本也删掉。解锁页在 `/sdcard` 挂上之前
 /// 只读这几处，清设置里的路径对它毫无作用——主人点完「去掉壁纸」，下次
 /// 开锁那张图还在（2026-11-29）。三个位置都不在也算清干净了。
 fn forget_unlock_wallpaper() {
-    for target in UNLOCK_WALLPAPERS {
+    for target in UNLOCK_WALLPAPERS.iter().chain(UNLOCK_WALLPAPERS_PNG.iter()) {
         match std::fs::remove_file(target) {
             Ok(()) => {
                 let _ = skyward_sys::kmsg(&format!("the kept wallpaper at {target} is removed"));
@@ -138,6 +144,72 @@ fn forget_unlock_wallpaper() {
             Err(e) => {
                 let _ = skyward_sys::kmsg(&format!("cannot remove {target}: {e}"));
             }
+        }
+    }
+}
+
+/// 给进入 recovery 时的解密/解锁页留一份不加密的壁纸副本：那时 `/sdcard`
+/// 还没挂上（要等 data 解开），只能从 persist 这类不加密分区里拿。
+fn keep_unlock_wallpaper(source: &str) -> bool {
+    let bytes = match fs::read(source) {
+        Ok(bytes) if !bytes.is_empty() => bytes,
+        Ok(_) => return false,
+        Err(e) => {
+            let _ = skyward_sys::kmsg(&format!("the wallpaper {source} was not read to keep: {e:#}"));
+            return false;
+        }
+    };
+    for (target, at) in [
+        (UNLOCK_WALLPAPERS[0], "/mnt/vendor/persist"),
+        (UNLOCK_WALLPAPERS[1], "/persist"),
+        (UNLOCK_WALLPAPERS[2], "/cache"),
+    ] {
+        let path = Path::new(target);
+        let Some(dir) = path.parent() else { continue };
+        let write = || -> Result<()> {
+            fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
+            fs::write(path, &bytes).with_context(|| format!("write {}", path.display()))
+        };
+        if write().is_ok() {
+            let _ = fs::remove_file(target.replace("wallpaper.jpg", "wallpaper.png"));
+            let _ = skyward_sys::kmsg(&format!("the wallpaper is kept for the unlock page: {target}"));
+            return true;
+        }
+        // 分区只读时临时挂成可写，写完再挂回去。
+        let mounted = Path::new(at);
+        if mount::is_mount_point(mounted).unwrap_or(false) && mount::remount_writable(mounted, true).is_ok() {
+            let done = write();
+            let _ = mount::remount_writable(mounted, false);
+            if done.is_ok() {
+                let _ = fs::remove_file(target.replace("wallpaper.jpg", "wallpaper.png"));
+                let _ = skyward_sys::kmsg(&format!("the wallpaper is kept for the unlock page: {target}"));
+                return true;
+            }
+        }
+    }
+    let _ = skyward_sys::kmsg("the wallpaper could not be kept for the unlock page");
+    false
+}
+
+/// 读设置里选的壁纸；`/sdcard` 还没挂上时退到不加密分区里的副本。
+/// 第二个返回值表示是不是从原路径读到的——是就顺手刷新那份副本。
+fn read_selected_wallpaper(
+    file: &str,
+    w: u32,
+    h: u32,
+    zoom: f32,
+    px: f32,
+    py: f32,
+) -> std::result::Result<(skyward_ui::wallpaper::Wallpaper, bool), String> {
+    match skyward_ui::wallpaper::Wallpaper::read_placed(Path::new(file), w, h, zoom, px, py) {
+        Ok(paper) => Ok((paper, true)),
+        Err(e) => {
+            for target in UNLOCK_WALLPAPERS.iter().chain(UNLOCK_WALLPAPERS_PNG.iter()) {
+                if let Ok(paper) = skyward_ui::wallpaper::Wallpaper::read_placed(Path::new(target), w, h, zoom, px, py) {
+                    return Ok((paper, false));
+                }
+            }
+            Err(format!("{e:#}"))
         }
     }
 }
@@ -2127,6 +2199,27 @@ impl<'a> Pages<'a> {
         let locale = request.locale.as_deref().or(info.locale.as_deref());
         let named = locale.map(Lang::for_locale).transpose()?;
         app.take_settings(kept.settings(), named);
+        // 解密页是第一帧就可能出现的页面：先把壁纸读出来，`/sdcard` 还没挂上
+        // 就用不加密分区里留的副本，进入 recovery 就能看到壁纸。
+        if app.state.wallpaper_paper.is_none() && app.state.wallpaper_file.is_some() {
+            let (pw, ph) = app.panel_size();
+            let (zoom, px, py) = (app.state.wallpaper_zoom, app.state.wallpaper_pan_x, app.state.wallpaper_pan_y);
+            if let Some(file) = app.state.wallpaper_file.clone() {
+                match read_selected_wallpaper(&file, pw, ph, zoom, px, py) {
+                    Ok((paper, from_original)) => {
+                        if from_original {
+                            keep_unlock_wallpaper(&file);
+                        }
+                        app.state.wallpaper_original = Some(paper.clone());
+                        app.state.wallpaper_paper = Some(paper);
+                        let _ = skyward_sys::kmsg(&format!("the wallpaper is on before the data partition opens: {file}"));
+                    }
+                    Err(e) => {
+                        let _ = skyward_sys::kmsg(&format!("the wallpaper {file} is not read yet: {e:#}"));
+                    }
+                }
+            }
+        }
         let keeper = Keeper::new(&kept);
         skyward_sys::kmsg(&format!(
             "the pages speak {:?}, {}, and the locale named is {}",
@@ -2828,12 +2921,24 @@ impl<'a> Pages<'a> {
                         self.asked = None;
                     }
                     untaken(&mut self.unread.battery, "the battery", battery.as_ref().err())?;
-                    if let Ok(battery) = battery
-                        && battery != self.info.battery
-                    {
-                        plug(&mut self.app, &self.info.battery, &battery, now)?;
-                        self.info.battery = battery;
-                        self.app.refresh();
+                    if let Ok(battery) = battery {
+                        // 实时电流/电压每秒都在抖（Battery 是整体比较），整页
+                        // rebuild 一次 50-60 ms，页面正在被点的时候正好把手指按住
+                        // 的那一下打断。只有会画在页面上的那几项变了才 refresh，
+                        // 其余（只是数值抖动）只标脏、由 compose 轻量重画。
+                        let shown = |b: &Option<skyward_info::Battery>| {
+                            b.as_ref().map(|b| (b.level, b.charge, b.quick, b.temp, b.health.clone()))
+                        };
+                        if battery != self.info.battery {
+                            plug(&mut self.app, &self.info.battery, &battery, now)?;
+                            let changed = shown(&self.info.battery) != shown(&battery);
+                            self.info.battery = battery;
+                            if changed {
+                                self.app.refresh();
+                            } else {
+                                self.app.redraw();
+                            }
+                        }
                     }
                     self.charge_taken(charge, now)?;
                 }
@@ -2847,8 +2952,18 @@ impl<'a> Pages<'a> {
                         && all != self.info
                     {
                         plug(&mut self.app, &self.info.battery, &all.battery, now)?;
+                        // 全量读数与每秒读数走同一套：只有会画在页面上的电池字段
+                        // 变了才整页重画，免得实时电流/电压的抖动白重绘一次。
+                        let shown = |b: &Option<skyward_info::Battery>| {
+                            b.as_ref().map(|b| (b.level, b.charge, b.quick, b.temp, b.health.clone()))
+                        };
+                        let changed = shown(&self.info.battery) != shown(&all.battery);
                         self.info = all;
-                        self.app.refresh();
+                        if changed {
+                            self.app.refresh();
+                        } else {
+                            self.app.redraw();
+                        }
                     }
                 }
             }
@@ -3019,8 +3134,11 @@ impl<'a> Pages<'a> {
                 let zoom = self.app.state.wallpaper_zoom;
                 let (px, py) = (self.app.state.wallpaper_pan_x, self.app.state.wallpaper_pan_y);
                 if let Some(path) = self.app.state.wallpaper_file.clone() {
-                    match skyward_ui::wallpaper::Wallpaper::read_placed(Path::new(&path), w, h, zoom, px, py) {
-                        Ok(paper) => {
+                    match read_selected_wallpaper(&path, w, h, zoom, px, py) {
+                        Ok((paper, from_original)) => {
+                            if from_original {
+                                keep_unlock_wallpaper(&path);
+                            }
                             self.app.state.wallpaper_original = Some(paper.clone());
                             self.app.state.wallpaper_paper = Some(paper);
                             self.app.refresh();
@@ -5206,6 +5324,11 @@ impl Pages<'_> {
                         .map_err(|e| format!("{e:#}")),
                     None => Err("还没有挑壁纸".to_string()),
                 };
+                if outcome.is_ok() {
+                    if let Some(path) = self.app.state.wallpaper_file.clone() {
+                        keep_unlock_wallpaper(&path);
+                    }
+                }
                 self.app.wallpaper_read(outcome, now);
             }
             // 去掉壁纸：设置里的路径由页面清掉，这里把解锁页那份副本删掉

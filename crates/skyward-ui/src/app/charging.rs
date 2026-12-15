@@ -65,9 +65,19 @@ impl App {
             (Some(most), Some(now)) => Some(most.max(now)),
             (most, now) => most.or(now),
         };
+        // 实时功率、电流、电压每秒都在抖：只有充电页才画这些数字，
+        // 别的页面上只要「有没有接充电器」没变就不必重画 —— 用 redraw
+        // 标脏、由 compose 自己重画这一帧（不整页 rebuild）；充电页上
+        // 数值每变一次还是要重画，照旧。
         if self.state.charge != state {
+            let charger_changed = self.state.charge.now.is_some() != state.now.is_some();
+            let numeric_only = self.state.charge.now.is_some() && state.now.is_some() && !charger_changed;
             self.state.charge = state;
-            self.refresh();
+            if numeric_only && self.screen() != Screen::Charge {
+                self.redraw();
+            } else {
+                self.refresh();
+            }
         }
     }
 }

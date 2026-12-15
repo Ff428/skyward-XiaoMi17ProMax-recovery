@@ -29,8 +29,8 @@ members = [
 
 [workspace.package]
 # 对外版本号：git tag `V<N>` 与镜像名里的 `V<N>` 对应 Cargo 的 `<N>.0.0`
-# （当前 V4 ↔ 4.0.0）。版本历史见 docs/CHANGELOG.md，本版说明见 docs/whats-new.md。
-version = "4.0.0"
+# （当前 V5 ↔ 5.0.0）。版本历史见 docs/CHANGELOG.md，本版说明见 docs/whats-new.md。
+version = "5.0.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 

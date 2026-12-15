@@ -7,8 +7,8 @@
 |---|---|
 | 机型 | 小米 17 Pro Max（`popsicle`） |
 | 底座 | 官方 `OS4.0.10.0.XPBCNXM` 的 recovery 分区（取自手机自己的分区） |
-| 镜像 | `skyward-V4-XiaoMi17ProMax.img`，裸 100 MiB |
-| 版本 | 对外 `V4`（Cargo `4.0.0`），按 `V5` … 迭代；`V<N>` 对应 `<N>.0.0` |
+| 镜像 | `skyward-V5-XiaoMi17ProMax.img`，裸 100 MiB |
+| 版本 | 对外 `V5`（Cargo `5.0.0`），按 `V6` … 迭代；`V<N>` 对应 `<N>.0.0` |
 | 许可 | AGPL-3.0（上游 Skyward 的许可声明原样保留） |
 
 基线是 [kirklin/skyward](https://github.com/kirklin/skyward)，
@@ -39,8 +39,8 @@
 
 ```sh
 adb reboot bootloader
-fastboot flash recovery_a skyward-V4-XiaoMi17ProMax.img
-fastboot flash recovery_b skyward-V4-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
+fastboot flash recovery_a skyward-V5-XiaoMi17ProMax.img
+fastboot flash recovery_b skyward-V5-XiaoMi17ProMax.img   # 两槽都写：这台机实际从 _b 起
 fastboot reboot recovery
 ```
 
@@ -60,14 +60,14 @@ sha256sum -c SHA256SUMS
 要 zip（给只吃 zip 的刷机工具）自己压，内容就是那个 img：
 
 ```sh
-zip -9 -j skyward-V4-XiaoMi17ProMax.zip skyward-V4-XiaoMi17ProMax.img
+zip -9 -j skyward-V5-XiaoMi17ProMax.zip skyward-V5-XiaoMi17ProMax.img
 ```
 
 ## 从源码构建
 
 ```sh
 rustup target add aarch64-linux-android        # Rust 1.100.0，由 rust-toolchain.toml 钉死
-python scripts/local_build.py --deliver        # 出 out/skyward-V4-XiaoMi17ProMax.img，并复制到 ../output
+python scripts/local_build.py --deliver        # 出 out/skyward-V5-XiaoMi17ProMax.img，并复制到 ../output
 ```
 
 - 需要：Rust 1.100.0、Android NDK r29、mingw 的 `dlltool.exe`、`lz4`（Python 包）。细节见 [docs/BUILD.md](docs/BUILD.md)
