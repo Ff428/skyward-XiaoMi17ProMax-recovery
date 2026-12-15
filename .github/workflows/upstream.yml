@@ -1,0 +1,63 @@
+name: Sync upstream branch
+
+# 定时把 kirklin/skyward 的 main 镜像到本仓库的 upstream 分支。
+# 只刷新只读的 upstream 分支，不碰 main、不发布 Release。
+on:
+  schedule:
+    # 每 6 小时检查一次（UTC，避开整点）。
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Refresh upstream branch
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 需要完整历史，推送到 upstream 分支时才不是浅克隆。
+          fetch-depth: 0
+      - name: Mirror upstream main into the upstream branch
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/kirklin/skyward.git
+          git fetch --tags --no-recurse-submodules upstream main
+          new="$(git rev-parse FETCH_HEAD)"
+          old="$(git ls-remote origin refs/heads/upstream | awk '{print $1}')"
+          echo "upstream/main     = $new"
+          echo "origin/upstream   = ${old:-<none>}"
+          {
+            echo "## 上游同步（kirklin/skyward）"
+            echo ""
+            echo "- upstream/main: \`$new\`"
+            echo "- 刷新前 origin/upstream: \`${old:-<none>}\`"
+            if git rev-parse -q --verify "refs/tags/v0.6.1" >/dev/null; then
+              echo ""
+              echo "### v0.6.1 之后的上游提交"
+              echo '```'
+              git log --oneline --no-decorate v0.6.1..FETCH_HEAD | head -50
+              echo '```'
+            fi
+            echo ""
+            echo "### 上游最新标签"
+            echo '```'
+            git tag -l 'v*' --sort=-v:refname | head -5
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$old" = "$new" ]; then
+            echo "upstream 分支已是最新，无需推送。"
+            exit 0
+          fi
+          if [ -n "$old" ]; then
+            git push --force-with-lease="refs/heads/upstream:$old" origin "${new}:refs/heads/upstream"
+          else
+            git push origin "${new}:refs/heads/upstream"
+          fi
+          echo "upstream 分支已刷新到 $new"
