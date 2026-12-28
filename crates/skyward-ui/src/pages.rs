@@ -221,13 +221,29 @@ pub fn record(cx: &Ctx) -> Frame {
                 "MP4 only, carrying H.264; galleries, ffmpeg and VLC all open it",
             ]))
             .trail(Trail::Value(crate::record::Container::ONLY.short())),
+        Row::new(l.pick(["显示触控白点", "顯示觸控白點", "Touch dot"]))
+            .icon(BLUE, Icon::Record)
+            .subtitle(l.pick([
+                "录屏时在手指点到的地方显示一个白点，松手后淡出",
+                "錄影時在手指點到的地方顯示一個白點，鬆手後淡出",
+                "Shows a white dot where a finger touches while recording, fading after release",
+            ]))
+            .trail(Trail::Switch(s.record.show_touch)),
     ];
     let list = widgets::list(&mut c, t, f, y, &rows);
-    let mut out = hits(&list.rows, &[
-        Action::RecordSetting(RecordSetting::Scale),
-        Action::RecordSetting(RecordSetting::Quality),
-        Action::RecordSetting(RecordSetting::Fps),
-    ]);
+    // 五行里「容器」不可点（没有动作），逐行给动作，别用 zip 错位。
+    let mut out: Vec<Hit> = Vec::new();
+    for (rect, action) in list.rows.iter().zip([
+        Some(Action::RecordSetting(RecordSetting::Scale)),
+        Some(Action::RecordSetting(RecordSetting::Quality)),
+        Some(Action::RecordSetting(RecordSetting::Fps)),
+        None,
+        Some(Action::RecordTouch),
+    ]) {
+        if let Some(action) = action {
+            out.push(Hit { rect: *rect, action });
+        }
+    }
 
     let doing = if s.record.on { l.pick(["停止录制", "停止錄影", "Stop recording"]) } else { l.pick(["开始录制", "開始錄影", "Start recording"]) };
     let rows = [Row::new(doing).icon(RED, Icon::Record).trail(Trail::None)];
@@ -3581,7 +3597,7 @@ fn install_madrid(cx: &Ctx) -> Frame {
     out.push(Hit { rect: Rect::new(x, ry, w, rh), action: Action::Open(Screen::Backup) });
 
     let footer_y = ry + rh + m.dp(42.0);
-    c.text_center(&f.body, &format!("Skyward Recovery {RUNNING}"), x + w / 2.0, footer_y, m.dp(8.0), t.pal.value);
+    c.text_center(&f.body, &format!("卑鄙坑Baby Recovery {RUNNING}"), x + w / 2.0, footer_y, m.dp(8.0), t.pal.value);
     let bottom = footer_y + m.dp(10.0);
     Frame::new(t, fit(c, t, bottom), out, l.pick(["安装", "安裝", "Install"]), top)
 }

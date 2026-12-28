@@ -190,6 +190,7 @@ impl App {
             }
             Action::Record => return self.record_toggle(now),
             Action::RecordSetting(which) => return self.record_cycle(which, now),
+            Action::RecordTouch => return self.record_touch_toggle(),
             Action::OpenData => return self.open_data(),
             // The order the file manager shows entries in: the key cycles, the
             // side turns, and the folders stay on top or mix in.
@@ -1936,6 +1937,15 @@ impl App {
         vec![Effect::RecordPause(paused), Effect::Haptic]
     }
 
+    /// 录屏页「显示触控白点」开关：录的时候在手指处画白点，松手后淡出。
+    /// 录着也能开或关：只在合成那一帧画，不影响编码线程与文件（2026-12-28）。
+    fn record_touch_toggle(&mut self) -> Vec<Effect> {
+        self.state.record.show_touch = !self.state.record.show_touch;
+        self.dirty = true;
+        self.refresh();
+        Vec::new()
+    }
+
     /// 换录屏的那一档：点一下下一档，转一圈回到第一档。正在录的时候不让改 ——
     /// 画面大小一变，编码线程与写进去的文件头就都得重来。
     fn record_cycle(&mut self, which: RecordSetting, now: u64) -> Vec<Effect> {
@@ -1977,6 +1987,8 @@ impl App {
             paused: false,
             paused_at: 0,
             held: 0,
+            // 触控白点的开关也跟着留着。
+            show_touch: self.state.record.show_touch,
         };
         self.dirty = true;
         self.refresh();

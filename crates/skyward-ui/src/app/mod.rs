@@ -471,6 +471,8 @@ pub enum Action {
     Record,
     /// 换录音的那一档：分辨率、画质、帧率，点一下换下一档。
     RecordSetting(RecordSetting),
+    /// 录屏页「显示触控白点」开关（2026-12-28）。
+    RecordTouch,
     /// Tick or untick a part of the backup, by its place in
     /// [`BACKUP_PARTS`].
     BackupPart(usize),
@@ -1851,6 +1853,17 @@ enum DataAfter {
 /// page that never gets in.
 const LAST_LEN_MS: u64 = 700;
 
+/// 录屏触控白点的位置与状态（2026-12-28）。
+#[derive(Clone, Copy)]
+pub(super) struct TouchDot {
+    pub x: f32,
+    pub y: f32,
+    /// 按下去或松开的时刻（单调毫秒）。
+    pub at: u64,
+    /// 手指还按着。
+    pub down: bool,
+}
+
 pub struct App {
     /// The two answers the place question offers, where they were drawn.
     pub(super) place_hits: Vec<(crate::geom::Rect, Action)>,
@@ -1875,6 +1888,9 @@ pub struct App {
     /// 录屏的计时胶囊、左边暂停/继续那一下、右边结束那一下，按上一帧画出来
     /// 的位置：手指按下去要找的是画在屏幕上的那一枚，不是再算一遍。
     record_pill: Option<Pill>,
+    /// 录屏触控白点：手指当前（或最后）的位置与时刻（单调毫秒）；松手后按
+    /// 时刻淡出（2026-12-28）。
+    touch_dot: Option<TouchDot>,
     shade: f32,
     /// Where a finger that came down near the top edge started: it becomes a
     /// pull only once it moves down, so a tap up there still reaches the page.
@@ -2094,6 +2110,7 @@ impl App {
             asking: None,
             asking_track: None,
             record_pill: None,
+            touch_dot: None,
             place_hits: Vec::new(),
             shade: 0.0,
             shade_from: None,
@@ -2367,6 +2384,13 @@ impl App {
         std::mem::take(&mut self.dirty)
     }
 
+    /// 录屏触控白点正在淡出吗：是的话主循环排下一帧，直到它消失。
+    fn touch_dot_moving(&self, now: u64) -> bool {
+        self.state.record.on
+            && self.state.record.show_touch
+            && self.touch_dot.is_some_and(|d| !d.down && now.saturating_sub(d.at) <= 260)
+    }
+
     /// Whether an install on the page is writing, or looking at what it
     /// writes, which the bar under it follows.
     fn install_writing(&self) -> bool {
@@ -2407,6 +2431,7 @@ impl App {
                 || self.turning()
                 || self.shade_busy()
                 || self.shot_when.is_some()
+                || self.touch_dot_moving(now)
                 || self.glowing());
         // The content going dark or coming up, and the charging screen's
         // tide, move a frame at a time while the panel is lit.

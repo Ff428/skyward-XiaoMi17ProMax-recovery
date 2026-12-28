@@ -177,6 +177,9 @@ pub struct Record {
     pub paused_at: u64,
     /// 这一段一共停了多久，毫秒：已录时长要把它减掉。
     pub held: u64,
+    /// 录屏时显示触控白点：手指按下去的位置画一枚白点、松手后淡出，像
+    /// 小米系统录屏的触控点（2026-12-28）。
+    pub show_touch: bool,
 }
 
 impl Default for Record {
@@ -196,6 +199,7 @@ impl Default for Record {
             paused: false,
             paused_at: 0,
             held: 0,
+            show_touch: false,
         }
     }
 }

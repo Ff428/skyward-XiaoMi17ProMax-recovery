@@ -25,6 +25,28 @@ impl App {
     }
 
     pub fn touch(&mut self, ev: Touch, f: &Fonts, now: u64) -> Vec<Effect> {
+        // 录屏触控白点：记住手指的位置与按/松时刻（屏幕坐标，未加滚动）；
+        // 开着录屏白点时才标脏，让合成帧把它画出来（2026-12-28）。
+        let dot_on = self.state.record.on && self.state.record.show_touch;
+        match ev {
+            Touch::Down(x, y) | Touch::Move(x, y) => {
+                self.touch_dot = Some(TouchDot { x, y, at: now, down: true });
+                if dot_on {
+                    self.dirty = true;
+                }
+            }
+            Touch::Up => {
+                if let Some(dot) = self.touch_dot.as_mut()
+                    && dot.down
+                {
+                    dot.down = false;
+                    dot.at = now;
+                    if dot_on {
+                        self.dirty = true;
+                    }
+                }
+            }
+        }
         // 复制/移动先问一句到哪儿去：两个格子吃掉这一下，点别处就收起。
         if self.state.place_ask.is_some() && self.display_on {
             if let Touch::Down(x, y) = ev {

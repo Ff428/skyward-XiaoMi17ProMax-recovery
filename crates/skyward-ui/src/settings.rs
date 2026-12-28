@@ -121,6 +121,9 @@ pub struct Settings {
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
+    /// 录屏时显示触控白点（2026-12-28）。
+    #[serde(default)]
+    pub record_touch: bool,
     /// 自己建的首页分组；空着就是不分栏，全部落在「其他」。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_sections: Vec<HomeSection>,
@@ -304,6 +307,7 @@ impl Settings {
                 verify: state.verify,
             },
             logs: Logs { kinds: names(&state.logs, &LOGS), to: LOG_PLACES[state.logs_to].to_string() },
+            record_touch: state.record.show_touch,
             home_sections: state
                 .home_sections
                 .iter()
@@ -503,6 +507,7 @@ impl Settings {
         };
         state.madrid_tools = madrid(&self.madrid_tools, 8, &crate::app::MADRID_TOOLS);
         state.madrid_actions = madrid(&self.madrid_actions, 3, &crate::app::MADRID_ACTIONS);
+        state.record.show_touch = self.record_touch;
     }
 }
 

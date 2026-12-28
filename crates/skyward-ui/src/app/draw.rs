@@ -269,7 +269,28 @@ impl App {
         } else {
             self.record_pill = None;
         }
+        // 录屏触控白点：录着且开了开关时，手指处一枚白点，松手 260 ms 淡出；
+        // 画在合成帧上，因此既在屏上看得见、也一起录进视频（2026-12-28）。
+        self.compose_touch_dot(out, now);
         out.dim(self.curtain.level(now));
+    }
+
+    /// 录屏触控白点：正在录且开了「显示触控白点」时，手指按下的位置画一枚
+    /// 白色圆点，跟着手指走，松手后 260 ms 内淡出 —— 像小米系统录屏的触控点
+    /// （2026-12-28）。
+    pub(super) fn compose_touch_dot(&self, out: &mut Canvas, now: u64) {
+        if !(self.state.record.on && self.state.record.show_touch) {
+            return;
+        }
+        let Some(dot) = self.touch_dot else { return };
+        const FADE_MS: u32 = 260;
+        let k = if dot.down { 0.0 } else { now.saturating_sub(dot.at) as f32 / FADE_MS as f32 };
+        if k >= 1.0 {
+            return;
+        }
+        let alpha = 0.92 * (1.0 - k);
+        let r = self.theme().m.dp(7.5);
+        out.fill_circle(dot.x, dot.y, r, Rgba::rgb(255, 255, 255).with_alpha((alpha * 255.0).round() as u8));
     }
 
     /// 录屏的计时：一枚胶囊浮在画面上，红点加上已经录了多久，右边一个结束。
