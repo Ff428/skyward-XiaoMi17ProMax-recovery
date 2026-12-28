@@ -631,11 +631,28 @@ pub fn pin(mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
             }
         }
     }
+    // Where each partition's files show: where it is mounted, and where the
+    // bundles opened from it are.
+    let mut places: Vec<(PathBuf, &PathBuf)> = mounted.iter().map(|m| (m.mount_point.clone(), &m.mount_point)).collect();
     let mut busy: Vec<PathBuf> = Vec::new();
     let mut kept: Vec<(PathBuf, usize)> = Vec::new();
     let mut unlocked = 0usize;
+    for bundle in skyward_block::loopdev::opened()? {
+        let Some(m) = mounted.iter().find(|m| bundle.file.starts_with(&m.mount_point)) else { continue };
+        places.extend(skyward_block::mount::points_of(bundle.device)?.into_iter().map(|at| (at, &m.mount_point)));
+        // The bundle's device has its file open even while no program has
+        // a library of it mapped.
+        let _ = skyward_sys::kmsg(&format!("{} is in use: {} is open", m.mount_point.display(), bundle.file.display()));
+        if !busy.contains(&m.mount_point) {
+            busy.push(m.mount_point.clone());
+        }
+        match kept.iter_mut().find(|(point, _)| *point == m.mount_point) {
+            Some((_, n)) => *n += 1,
+            None => kept.push((m.mount_point.clone(), 1)),
+        }
+    }
     for file in files {
-        let Some(m) = mounted.iter().find(|m| file.starts_with(&m.mount_point)) else { continue };
+        let Some((_, point)) = places.iter().find(|(at, _)| file.starts_with(at)) else { continue };
         // 只要求这个文件还在（能 stat 到就行），不要求它是 regular file：
         // `/proc/PID/maps` 里也可能出现 `(deleted)` 这类名字，它们同样让
         // 分区卸不掉（上游 v0.5.22）。目录不算，那不是一个可执行文件。
@@ -652,12 +669,12 @@ pub fn pin(mounted: &[Mounted]) -> Result<Vec<PathBuf>> {
             }
             Err(_) => unlocked += 1,
         }
-        if !busy.contains(&m.mount_point) {
-            busy.push(m.mount_point.clone());
+        if !busy.contains(point) {
+            busy.push(point.to_path_buf());
         }
-        match kept.iter_mut().find(|(point, _)| *point == m.mount_point) {
+        match kept.iter_mut().find(|(p, _)| p == *point) {
             Some((_, n)) => *n += 1,
-            None => kept.push((m.mount_point.clone(), 1)),
+            None => kept.push((point.to_path_buf(), 1)),
         }
     }
     for (point, n) in kept {
