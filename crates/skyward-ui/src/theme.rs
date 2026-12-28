@@ -187,6 +187,12 @@ impl Theme {
         Theme { pal: DUSK, hero: DUSK_HERO, m: metrics(w, h, px_per_dp), dark: true, veil: Rgba::rgb(0, 0, 0).with_alpha(0) }
     }
 
+    /// Madrid 皮肤的一套底色：`kind` 的调色板与 Hero，强调色先用配色自带的
+    /// （调用方再按选中的强调色覆盖）。2026-12-28。
+    pub fn madrid(kind: MadridKind, w: u32, h: u32, px_per_dp: f32) -> Self {
+        Theme { pal: *kind.palette(), hero: *kind.hero(), m: metrics(w, h, px_per_dp), dark: kind.dark(), veil: Rgba::rgb(0, 0, 0).with_alpha(0) }
+    }
+
     /// Which of the four themes this is: 0 light, 1 dark, 2 glass, 3 dusk.
     pub fn id(&self) -> u8 {
         if self.pal.accent == DUSK.accent {
@@ -454,6 +460,215 @@ const DARK: Palette = Palette {
     popup: Rgba::rgb(41, 41, 41),
     shadow: Rgba::rgb(0, 0, 0).with_alpha(77),
 };
+
+/// Madrid 皮肤的曜石底：黑底、绿色强调，recovery 启动时的默认。
+/// 以下四套底色与强调色取值均来自 madrid 分支的 theme.rs（2026-12-28）。
+const MADRID_OBSIDIAN: Palette = Palette {
+    card: Rgba::rgb(26, 26, 28),
+    accent: Rgba::rgb(61, 220, 132),
+    ..DARK
+};
+
+/// Madrid 皮肤的石墨底：同是深色，比曜石亮一档，蓝色强调。
+const MADRID_GRAPHITE: Palette = Palette {
+    bg: Rgba::rgb(16, 16, 18),
+    card: Rgba::rgb(30, 30, 33),
+    text: Rgba::rgb(236, 237, 240),
+    subtitle: Rgba::rgb(132, 134, 142),
+    accent: Rgba::rgb(91, 141, 239),
+    track: Rgba::rgb(44, 44, 48),
+    switch_off: Rgba::rgb(56, 56, 60),
+    search: Rgba::rgb(30, 30, 33),
+    round: Rgba::rgb(44, 44, 47),
+    popup: Rgba::rgb(44, 44, 47),
+    updown: Rgba::rgb(56, 56, 60),
+    ..DARK
+};
+
+/// Madrid 皮肤的极夜底：黑底偏暖棕，橙色强调。
+const MADRID_MIDNIGHT: Palette = Palette {
+    card: Rgba::rgb(24, 22, 20),
+    text: Rgba::rgb(245, 240, 235),
+    subtitle: Rgba::rgb(150, 142, 134),
+    accent: Rgba::rgb(255, 138, 61),
+    track: Rgba::rgb(44, 40, 36),
+    switch_off: Rgba::rgb(56, 52, 46),
+    search: Rgba::rgb(24, 22, 20),
+    round: Rgba::rgb(42, 38, 34),
+    popup: Rgba::rgb(42, 38, 34),
+    updown: Rgba::rgb(54, 50, 44),
+    ..DARK
+};
+
+/// Madrid 皮肤的晨雾底：浅色底、靛蓝强调，白天阅读用。
+const MADRID_DAWN: Palette = Palette {
+    accent: Rgba::rgb(76, 111, 255),
+    ..LIGHT
+};
+
+/// 界面风格（皮肤）：经典是原有的四套主题与自定义配色；Madrid 用 madrid
+/// 分支的四套底色、八种强调色与自动夜间（2026-12-28）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Skin {
+    #[default]
+    Classic,
+    Madrid,
+}
+
+impl Skin {
+    /// 两种风格，按界面风格页列出的顺序。
+    pub const ALL: [Skin; 2] = [Skin::Classic, Skin::Madrid];
+
+    /// 设置文件里存的名字。
+    pub fn name(self) -> &'static str {
+        match self {
+            Skin::Classic => "classic",
+            Skin::Madrid => "madrid",
+        }
+    }
+
+    /// 设置文件里读到的风格；认不出（含老文件的空串）按经典。
+    pub fn from_name(name: &str) -> Option<Skin> {
+        Skin::ALL.into_iter().find(|skin| skin.name() == name)
+    }
+}
+
+/// Madrid 皮肤的四套底色方案，沿 madrid 分支的命名与取值。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MadridKind {
+    /// 黑底、绿色强调。
+    #[default]
+    Obsidian,
+    /// 深灰底、蓝色强调。
+    Graphite,
+    /// 黑底偏暖棕、橙色强调。
+    Midnight,
+    /// 浅色底、靛蓝强调。
+    Dawn,
+}
+
+impl MadridKind {
+    /// 四套方案，按界面风格页列出的顺序。
+    pub const ALL: [MadridKind; 4] = [MadridKind::Obsidian, MadridKind::Graphite, MadridKind::Midnight, MadridKind::Dawn];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MadridKind::Obsidian => "obsidian",
+            MadridKind::Graphite => "graphite",
+            MadridKind::Midnight => "midnight",
+            MadridKind::Dawn => "dawn",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<MadridKind> {
+        MadridKind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// 这套底色是深色（晨雾之外都是）。
+    pub fn dark(self) -> bool {
+        !matches!(self, MadridKind::Dawn)
+    }
+
+    pub fn palette(self) -> &'static Palette {
+        match self {
+            MadridKind::Obsidian => &MADRID_OBSIDIAN,
+            MadridKind::Graphite => &MADRID_GRAPHITE,
+            MadridKind::Midnight => &MADRID_MIDNIGHT,
+            MadridKind::Dawn => &MADRID_DAWN,
+        }
+    }
+
+    fn hero(self) -> &'static Hero {
+        match self.dark() {
+            true => &DARK_HERO,
+            false => &LIGHT_HERO,
+        }
+    }
+}
+
+/// Madrid 皮肤的强调色：跟随配色自带的，或八种预设之一。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MadridAccent {
+    /// 配色自带的强调色。
+    #[default]
+    Theme,
+    Blue,
+    Green,
+    Purple,
+    Orange,
+    Pink,
+    Red,
+    Teal,
+    Gold,
+}
+
+impl MadridAccent {
+    /// 跟随配色 + 八种预设，按界面风格页列出的顺序。
+    pub const ALL: [MadridAccent; 9] = [
+        MadridAccent::Theme,
+        MadridAccent::Blue,
+        MadridAccent::Green,
+        MadridAccent::Purple,
+        MadridAccent::Orange,
+        MadridAccent::Pink,
+        MadridAccent::Red,
+        MadridAccent::Teal,
+        MadridAccent::Gold,
+    ];
+
+    /// 八种预设色本身（不含「跟随配色」），画色块用。
+    pub const PRESETS: [MadridAccent; 8] = [
+        MadridAccent::Blue,
+        MadridAccent::Green,
+        MadridAccent::Purple,
+        MadridAccent::Orange,
+        MadridAccent::Pink,
+        MadridAccent::Red,
+        MadridAccent::Teal,
+        MadridAccent::Gold,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MadridAccent::Theme => "theme",
+            MadridAccent::Blue => "blue",
+            MadridAccent::Green => "green",
+            MadridAccent::Purple => "purple",
+            MadridAccent::Orange => "orange",
+            MadridAccent::Pink => "pink",
+            MadridAccent::Red => "red",
+            MadridAccent::Teal => "teal",
+            MadridAccent::Gold => "gold",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<MadridAccent> {
+        MadridAccent::ALL.into_iter().find(|accent| accent.name() == name)
+    }
+
+    /// 在深色或浅色底上用的颜色；`Theme` 返回 `None`（用配色自带的）。
+    pub fn color(self, dark: bool) -> Option<Rgba> {
+        Some(match (self, dark) {
+            (MadridAccent::Theme, _) => return None,
+            (MadridAccent::Blue, true) => Rgba::rgb(0x66, 0x9b, 0xff),
+            (MadridAccent::Blue, false) => Rgba::rgb(0x3a, 0x66, 0xe6),
+            (MadridAccent::Green, true) => Rgba::rgb(0x3d, 0xdc, 0x84),
+            (MadridAccent::Green, false) => Rgba::rgb(0x16, 0x96, 0x54),
+            (MadridAccent::Purple, true) => Rgba::rgb(0xa7, 0x8b, 0xfa),
+            (MadridAccent::Purple, false) => Rgba::rgb(0x6d, 0x40, 0xd6),
+            (MadridAccent::Orange, true) => Rgba::rgb(0xff, 0x9f, 0x43),
+            (MadridAccent::Orange, false) => Rgba::rgb(0xe0, 0x68, 0x14),
+            (MadridAccent::Pink, true) => Rgba::rgb(0xf4, 0x72, 0xb6),
+            (MadridAccent::Pink, false) => Rgba::rgb(0xcc, 0x30, 0x78),
+            (MadridAccent::Red, true) => Rgba::rgb(0xf8, 0x71, 0x71),
+            (MadridAccent::Red, false) => Rgba::rgb(0xd6, 0x30, 0x30),
+            (MadridAccent::Teal, true) => Rgba::rgb(0x2d, 0xd4, 0xbf),
+            (MadridAccent::Teal, false) => Rgba::rgb(0x0d, 0x8a, 0x86),
+            (MadridAccent::Gold, true) => Rgba::rgb(0xfa, 0xcc, 0x15),
+            (MadridAccent::Gold, false) => Rgba::rgb(0xa1, 0x6e, 0x08),
+        })
+    }
+}
 
 // Sampled from the stock「我的设备」page: in light mode the cards are
 // the ordinary settings cards; in dark mode they are white at low opacity

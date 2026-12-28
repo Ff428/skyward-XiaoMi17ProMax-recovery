@@ -85,6 +85,58 @@ pub fn factory(l: Lang) -> (Vec<Entry>, Vec<Section>, Vec<Entry>) {
     (DEFAULT_TOP.to_vec(), default_sections(l), FACTORY_REST.to_vec())
 }
 
+/// Madrid 皮肤首页工具格的出厂八条（两列四行，2026-12-28）：M2 手摆的那八个；
+/// 用户可在「编辑首页」里换成别的条目、也可以挪顺序，最多八个。
+pub const MADRID_TOOLS: [Entry; 8] = [
+    Entry::Wlan,
+    Entry::Systems,
+    Entry::Mount,
+    Entry::Decrypt,
+    Entry::Modules,
+    Entry::Terminal,
+    Entry::Settings,
+    Entry::Wipe,
+];
+
+/// Madrid 皮肤首页三张行动卡的出厂三条（2026-12-28）：备份 / 恢复 / 重启。
+pub const MADRID_ACTIONS: [Entry; 3] = [Entry::Backup, Entry::Restore, Entry::Reboot];
+
+/// 「全部功能」页列的三十一条，按出厂分组顺序排：顶置四条、刷机备份三条、
+/// 文件模块五条、系统设置十一条、其他八条（2026-12-28）。
+pub const ALL_ORDER: [Entry; 31] = [
+    Entry::Wlan,
+    Entry::Files,
+    Entry::Modules,
+    Entry::Install,
+    Entry::FileTransfer,
+    Entry::Backup,
+    Entry::Restore,
+    Entry::Relabel,
+    Entry::Serve,
+    Entry::Usb,
+    Entry::Filesystems,
+    Entry::Fetch,
+    Entry::Systems,
+    Entry::Root,
+    Entry::DataApps,
+    Entry::Terminal,
+    Entry::Record,
+    Entry::Charge,
+    Entry::Mount,
+    Entry::Partitions,
+    Entry::Tasks,
+    Entry::Avb,
+    Entry::Decrypt,
+    Entry::Settings,
+    Entry::HomeOrder,
+    Entry::Logs,
+    Entry::Wipe,
+    Entry::Update,
+    Entry::SkywardUpdate,
+    Entry::Reboot,
+    Entry::Shutdown,
+];
+
 /// 0.8.21 那版的出厂四栏（认「没人动过」的旧摆法用）。
 fn old_four(l: Lang) -> Vec<Section> {
     vec![
@@ -560,6 +612,11 @@ pub fn detach(sections: &mut [Section], top: &mut Vec<Entry>, rest: &mut Vec<Ent
 /// 「其他」那一栏还是默认顺序吗（是的话不写进设置文件）。
 pub fn rest_is_default(rest: &[Entry]) -> bool {
     rest == default_rest()
+}
+
+/// Madrid 首页编辑页某一列的可变引用：`0` 行动卡、`1` 工具格（2026-12-28）。
+pub fn madrid_list_mut(state: &mut super::State, list: u8) -> &mut Vec<Entry> {
+    if list == 0 { &mut state.madrid_actions } else { &mut state.madrid_tools }
 }
 
 #[cfg(test)]

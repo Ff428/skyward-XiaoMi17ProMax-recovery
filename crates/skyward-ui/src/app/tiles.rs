@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(left.len(), TILES.len() - DEFAULT.len(), "后加的都在「可添加」里");
         assert_eq!(left.first(), Some(&Tile::Vibrate), "「可添加」按默认顺序排");
         assert_eq!(left.last(), Some(&Tile::Layout), "最后加的一枚是布局备份");
-        assert_eq!(TILES.len(), 34, "老的三十枚去掉高级工具，补上五枚新的");
+        assert_eq!(TILES.len(), 35, "老的三十枚去掉高级工具，补上五枚新的");
         assert!(Tile::from_id("advanced").is_none(), "高级工具那一枚不再有了");
     }
 

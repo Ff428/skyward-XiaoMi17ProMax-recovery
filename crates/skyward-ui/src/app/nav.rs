@@ -365,6 +365,17 @@ impl App {
             // 挂载页把那表读出来才看得见（2026-11-21 真机）。
             // Root 页：进来读一次两个 Root 的现状，再问一次在线最新版本号。
             Screen::Root => vec![Effect::ReadKernelSu, Effect::ReadMagisk, Effect::ReadRootLatest],
+            // 首页设备卡也显示 Root 状态：还没读到（加密数据分区刚解开等）就补读。
+            Screen::Home if self.state.kernel_su.is_none() || self.state.magisk.is_none() => {
+                let mut fx = Vec::new();
+                if self.state.kernel_su.is_none() {
+                    fx.push(Effect::ReadKernelSu);
+                }
+                if self.state.magisk.is_none() {
+                    fx.push(Effect::ReadMagisk);
+                }
+                fx
+            }
             Screen::KernelSu => {
                 if self.state.kernel_su.is_none() {
                     vec![Effect::ReadKernelSu]

@@ -79,6 +79,8 @@ pub enum Switch {
     KeepSystems,
     /// 只擦内部存储时，Skyward/backups 里的备份留着（0.6.1）。
     KeepBackups,
+    /// Madrid 皮肤按时间自动切换昼夜（2026-12-28）。
+    MadridNight,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in

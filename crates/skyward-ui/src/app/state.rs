@@ -269,6 +269,22 @@ pub struct State {
     pub dark: bool,
     /// 主题：0 亮、1 暗、2 柔光、3 暗光（2026-11-28）。
     pub theme: u8,
+    /// 界面风格：经典（原有四套主题）或 Madrid（madrid 风格配色，2026-12-28）。
+    pub skin: crate::theme::Skin,
+    /// Madrid 皮肤的底色方案（曜石/石墨/极夜/晨雾），2026-12-28。
+    pub madrid_theme: crate::theme::MadridKind,
+    /// Madrid 皮肤的强调色（跟随配色或八种预设之一），2026-12-28。
+    pub madrid_accent: crate::theme::MadridAccent,
+    /// Madrid 皮肤按时间自动切换昼夜（07:00–19:00 晨雾，其余曜石），2026-12-28。
+    pub madrid_night: bool,
+    /// Madrid 皮肤的首页内置壁纸：0 无、1 山脊、2 轨道、3 点阵（2026-12-28）。
+    pub madrid_wallpaper: u8,
+    /// Madrid 首页的工具格（最多 8 条，可排序、可换；出厂是 MADRID_TOOLS）。
+    pub madrid_tools: Vec<Entry>,
+    /// Madrid 首页的三张行动卡（最多 3 条，可排序、可换；出厂是 MADRID_ACTIONS）。
+    pub madrid_actions: Vec<Entry>,
+    /// Madrid 首页编辑页里拎着的那一条：`(0 行动卡 / 1 工具格, 条目)`。
+    pub madrid_pick: Option<(u8, Entry)>,
     /// 自定义的强调色（R,G,B）；没有就用主题自带的（2026-11-28）。
     pub accent: Option<(u8, u8, u8)>,
     /// 自定义的背景色（R,G,B）；没有就用主题自带的（2026-11-28）。
@@ -830,6 +846,14 @@ impl Default for State {
             language_chosen: false,
             dark: false,
             theme: 0,
+            skin: crate::theme::Skin::Classic,
+            madrid_theme: crate::theme::MadridKind::Obsidian,
+            madrid_accent: crate::theme::MadridAccent::Theme,
+            madrid_night: false,
+            madrid_wallpaper: 0,
+            madrid_tools: crate::app::MADRID_TOOLS.to_vec(),
+            madrid_actions: crate::app::MADRID_ACTIONS.to_vec(),
+            madrid_pick: None,
             accent: None,
             background: None,
             palette_open: [false; 4],

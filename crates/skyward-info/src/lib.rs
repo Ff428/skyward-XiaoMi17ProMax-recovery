@@ -67,6 +67,9 @@ pub struct DeviceInfo {
     pub kernel: String,
     pub storage: Storage,
     pub battery: Option<Battery>,
+    /// 机身温度（摄氏度十分之一）：最热的 CPU 传感器与 Wi-Fi 芯片，读自
+    /// thermal_zone；没有可读的分区时两项都是 None（照 madrid，2026-12-28）。
+    pub temperatures: Temperatures,
     pub slot: Option<Slot>,
     pub snapshot: SnapshotState,
     pub boot: Boot,
@@ -169,6 +172,57 @@ pub struct Boot {
     pub verified: Option<String>,
 }
 
+/// The phone's warmth, in tenths of a degree Celsius, from the thermal
+/// zones: the hottest CPU sensor and the wireless chip (2026-12-28, from
+/// madrid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Temperatures {
+    pub cpu: Option<i32>,
+    pub wifi: Option<i32>,
+}
+
+const THERMAL: &str = "/sys/class/thermal";
+
+/// Read the warmth of the phone from the thermal zones. A zone that cannot
+/// be read is left out; where none can, both are none. 2026-12-28, from
+/// madrid.
+pub fn temperatures() -> Temperatures {
+    let mut cpu: Option<i32> = None;
+    let mut wifi: Option<i32> = None;
+    let Ok(entries) = fs::read_dir(THERMAL) else {
+        return Temperatures::default();
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("thermal_zone") {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(kind) = fs::read_to_string(path.join("type")) else {
+            continue;
+        };
+        let Ok(raw) = fs::read_to_string(path.join("temp")) else {
+            continue;
+        };
+        let Ok(milli) = raw.trim().parse::<i64>() else {
+            continue;
+        };
+        let tenths = (milli / 100) as i32;
+        let kind = kind.trim();
+        // `cpu-hw-trip-*` 是硬件保护阈值（95000），不是当前温度；算进去 CPU 会
+        // 恒显示 95.0°C（2026-12-28 真机 popsicle）。
+        if kind.contains("trip") {
+            continue;
+        }
+        if kind.starts_with("cpu") {
+            cpu = Some(cpu.map_or(tenths, |was| was.max(tenths)));
+        } else if kind.contains("wifi") {
+            wifi = Some(wifi.map_or(tenths, |was| was.max(tenths)));
+        }
+    }
+    Temperatures { cpu, wifi }
+}
+
 pub fn collect(cfg: &DeviceConfig) -> Result<DeviceInfo> {
     collect_with(cfg, battery_now()?)
 }
@@ -203,6 +257,7 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         kernel: kernel_release()?,
         storage: storage()?,
         battery,
+        temperatures: temperatures(),
         slot: skyward_vab::current_slot()?,
         snapshot: skyward_vab::snapshot_state()?,
         boot: Boot { unlocked, verified: skyward_block::boot_param("androidboot.verifiedbootstate")? },

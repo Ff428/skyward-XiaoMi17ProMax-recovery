@@ -6,6 +6,15 @@ use super::*;
 const SHIFT_LOCK_MS: u64 = 400;
 
 impl App {
+    /// 皮肤或配色改了以后，把 `dark` 的身影子跟当前画面对齐（`Settings::of`
+    /// 写的 `dark` 仍按经典主题号算，这里只让页面缓存之类读到的值与实际一致）。
+    fn sync_dark(&mut self) {
+        self.state.dark = match self.state.skin {
+            crate::theme::Skin::Madrid => self.madrid_kind_now().dark(),
+            crate::theme::Skin::Classic => matches!(self.state.theme, 1 | 3),
+        };
+    }
+
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
@@ -337,6 +346,53 @@ impl App {
                     self.refresh();
                 }
             }
+            // 界面风格：经典 / Madrid（2026-12-28）。
+            Action::Skin(skin) => {
+                if self.state.skin != skin {
+                    self.state.skin = skin;
+                    self.sync_dark();
+                    self.refresh();
+                }
+            }
+            // Madrid 皮肤选一套底色：强调色回到该配色自带的（与 madrid 的
+            // 主题页一致：重新选配色会恢复它自带的强调色）。
+            Action::MadridKind(kind) => {
+                if self.state.madrid_theme != kind || self.state.madrid_accent != crate::theme::MadridAccent::Theme {
+                    self.state.madrid_theme = kind;
+                    self.state.madrid_accent = crate::theme::MadridAccent::Theme;
+                    self.sync_dark();
+                    self.refresh();
+                }
+            }
+            // 快捷面板「切换主题」：在经典主题与当前（Madrid）主题之间换（2026-12-28）。
+            Action::ToggleTheme => {
+                self.state.skin = match self.state.skin {
+                    crate::theme::Skin::Classic => crate::theme::Skin::Madrid,
+                    crate::theme::Skin::Madrid => crate::theme::Skin::Classic,
+                };
+                self.sync_dark();
+                self.refresh();
+            }
+            Action::MadridAccent(accent) => {
+                if self.state.madrid_accent != accent {
+                    self.state.madrid_accent = accent;
+                    self.refresh();
+                }
+            }
+            // Madrid 皮肤的内置壁纸（2026-12-28）。
+            Action::MadridWallpaper(which) => {
+                let which = which.min(3);
+                if self.state.madrid_wallpaper != which {
+                    self.state.madrid_wallpaper = which;
+                    self.refresh();
+                }
+            }
+            // Madrid 皮肤的自动夜间：开/关都按当前时间立刻重算一次。
+            Action::Toggle(Switch::MadridNight) => {
+                self.state.madrid_night = !self.state.madrid_night;
+                self.sync_dark();
+                self.refresh();
+            }
             // 主题颜色页那几组「用主题自带的」：清掉主人起的颜色（2026-11-28）。
             Action::AccentReset => {
                 self.state.accent = None;
@@ -490,6 +546,7 @@ impl App {
                     Switch::ChargeStep(_) => unreachable!("a charge step is chosen above"),
                     Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                     Switch::HomeOpen => unreachable!("the sections are opened or folded above"),
+                    Switch::MadridNight => unreachable!("the Madrid night switch is turned above"),
                 };
                 *on = !*on;
                 let now_on = *on;
@@ -1113,6 +1170,51 @@ impl App {
                         }
                     }
                 }
+                self.refresh();
+            }
+            // Madrid 首页编辑（2026-12-28）：两列（0 行动卡 / 1 工具格），点一条
+            // 拎起来、再点同列另一条放到它前面；加/删/恢复默认各一条动作。
+            Action::MadridPick(list, entry) => {
+                let here = (list, entry);
+                self.state.madrid_pick = if self.state.madrid_pick == Some(here) { None } else { Some(here) };
+                self.refresh();
+            }
+            Action::MadridPlace(list, entry) => {
+                let Some((picked_list, picked)) = self.state.madrid_pick.take() else { return Vec::new() };
+                if picked_list != list || picked == entry {
+                    self.refresh();
+                    return Vec::new();
+                }
+                let items = madrid_list_mut(&mut self.state, list);
+                if let Some(from) = items.iter().position(|e| *e == picked) {
+                    items.remove(from);
+                    let to = items.iter().position(|e| *e == entry).unwrap_or(items.len());
+                    items.insert(to, picked);
+                }
+                self.refresh();
+            }
+            Action::MadridAdd(list, entry) => {
+                let max = if list == 0 { 3 } else { 8 };
+                let items = madrid_list_mut(&mut self.state, list);
+                if items.len() < max && !items.contains(&entry) {
+                    items.push(entry);
+                    self.refresh();
+                }
+            }
+            Action::MadridRemove(list, entry) => {
+                let items = madrid_list_mut(&mut self.state, list);
+                if let Some(at) = items.iter().position(|e| *e == entry) {
+                    items.remove(at);
+                    if self.state.madrid_pick == Some((list, entry)) {
+                        self.state.madrid_pick = None;
+                    }
+                    self.refresh();
+                }
+            }
+            Action::MadridHomeReset => {
+                self.state.madrid_tools = crate::app::MADRID_TOOLS.to_vec();
+                self.state.madrid_actions = crate::app::MADRID_ACTIONS.to_vec();
+                self.state.madrid_pick = None;
                 self.refresh();
             }
             Action::HomeToTop => {

@@ -121,6 +121,14 @@ pub enum Screen {
     LayoutBrowse,
     /// 自定义强调色（2026-11-28）。
     Accent,
+    /// 界面风格：经典 / Madrid 皮肤，以及 Madrid 的底色、强调色（2026-12-28）。
+    UiStyle,
+    /// Madrid 皮肤的内置壁纸：无 / 山脊 / 轨道 / 点阵（2026-12-28）。
+    UiWallpaper,
+    /// Madrid 皮肤首页的编辑页：选/排三张行动卡与八个工具格（2026-12-28）。
+    MadridEdit,
+    /// 全部功能：一张表列出所有首页条目，点一条直接打开（2026-12-28）。
+    AllEntries,
     /// 挑一张内置壁纸（2026-11-28）。
     WallpaperBrowse,
     /// 填一个壁纸文件夹：里面的图都能当壁纸（2026-11-28）。
@@ -401,6 +409,14 @@ pub enum Action {
     Back,
     /// 主题：0 亮、1 暗、2 玻璃（2026-11-28）。
     Theme(u8),
+    /// 切换界面风格：经典 / Madrid（2026-12-28）。
+    Skin(crate::theme::Skin),
+    /// Madrid 皮肤的底色方案（2026-12-28）。
+    MadridKind(crate::theme::MadridKind),
+    /// Madrid 皮肤的强调色（2026-12-28）。
+    MadridAccent(crate::theme::MadridAccent),
+    /// Madrid 皮肤的内置壁纸：0 无、1 山脊、2 轨道、3 点阵（2026-12-28）。
+    MadridWallpaper(u8),
     /// 把强调色恢复成主题自带的那个。
     AccentReset,
     /// 把背景色恢复成主题自带的那个。
@@ -711,6 +727,18 @@ pub enum Action {
     HomePickIconColor(Option<(u8, u8, u8)>),
     /// 首页恢复默认（分组清空、条目回默认顺序）。
     HomeReset,
+    /// Madrid 首页编辑：拎起某一列的一条（再点一次放下）；`0` 行动卡、`1` 工具格。
+    MadridPick(u8, Entry),
+    /// 把拎着的那条放到同列这一条之前。
+    MadridPlace(u8, Entry),
+    /// 把这一条加到某一列的末尾（满了或已经在了就不动）。
+    MadridAdd(u8, Entry),
+    /// 把这一条从某一列里移除。
+    MadridRemove(u8, Entry),
+    /// Madrid 首页的行动卡与工具格恢复出厂。
+    MadridHomeReset,
+    /// 快捷面板「切换主题」：亮/暗对调（经典 0↔1，Madrid 晨雾↔曜石，2026-12-28）。
+    ToggleTheme,
     CheckUpdate,
     /// Download the newest system's full package, or carry on downloading
     /// it.
@@ -1626,8 +1654,8 @@ fn keyboard_strip(t: &Theme, frame: &Frame) -> (Canvas, i32) {
 
 /// How far the control centre has to be pulled, in dp, for it to stay open
 /// once let go, and how long its settling takes.
-const SHADE_PULL_DP: f32 = 110.0;
-const SHADE_PERIOD: f32 = 1.8;
+const SHADE_PULL_DP: f32 = 240.0;
+const SHADE_PERIOD: f32 = 0.45;
 /// The share of the pull past which letting go opens the sheet.
 const SHADE_KEEPS: f32 = 0.36;
 /// How tall the control centre's sheet is, in dp, at full pull: the row the
@@ -1696,6 +1724,8 @@ enum ShadeHit {
     TilesEdit,
     Brightness,
     Vibration,
+    /// 时间行那支笔左边固定的「切换主题」：经典 ↔ 当前(Madrid) 皮肤（2026-12-28）。
+    ThemeToggle,
 }
 
 /// 控制中心那一格格磁贴的位置：格宽、圆钮直径、一格多高、第一排的顶。
@@ -2165,7 +2195,31 @@ impl App {
         (self.w, self.h)
     }
 
+    /// Madrid 皮肤此刻该用哪套底色：自动夜间开着就按小时切，否则用选中的
+    /// 方案。07:00–19:00 是晨雾（浅色），其余是曜石（深色），时区跟时钟一致。
+    pub fn madrid_kind_now(&self) -> crate::theme::MadridKind {
+        if !self.state.madrid_night {
+            return self.state.madrid_theme;
+        }
+        let hour: u32 = crate::fmt::clock(self.state.now, self.state.zone())
+            .get(..2)
+            .and_then(|hour| hour.parse().ok())
+            .unwrap_or(12);
+        if (7..19).contains(&hour) { crate::theme::MadridKind::Dawn } else { crate::theme::MadridKind::Obsidian }
+    }
+
     pub fn theme(&self) -> Theme {
+        // Madrid 皮肤：用 madrid 的四套底色 + 八种强调色（2026-12-28）。
+        // 自动夜间打开时按所选时区的小时切：07:00–19:00 晨雾，其余曜石。
+        // 经典皮肤继续走下面的原有逻辑（四套主题、自定义配色、壁纸）。
+        if self.state.skin == crate::theme::Skin::Madrid {
+            let kind = self.madrid_kind_now();
+            let mut theme = Theme::madrid(kind, self.w, self.h, self.px_per_dp);
+            if let Some(color) = self.state.madrid_accent.color(kind.dark()) {
+                theme.pal.accent = color;
+            }
+            return theme;
+        }
         let mut theme = match self.state.theme {
             1 => Theme::dark(self.w, self.h, self.px_per_dp),
             2 => Theme::glass(self.w, self.h, self.px_per_dp),
@@ -2580,6 +2634,8 @@ impl App {
         if let Some((at, from, _speed, period, target)) = self.shade_settle {
             let t = now.saturating_sub(at) as f32 / 1000.0;
             let k = (t / period).clamp(0.0, 1.0);
+            // 0.45 秒的缓起缓停：看得清滑动过程又不拖沓（1.8 秒太慢，0.32 秒
+            // ease-out 又像一下跳过去，2026-12-28）。
             let eased = k * k * (3.0 - 2.0 * k);
             self.shade = ((target + from * (1.0 - eased)) / SHADE_PULL_DP).clamp(0.0, 1.0);
             if k >= 1.0 {

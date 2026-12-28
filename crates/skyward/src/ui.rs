@@ -2087,6 +2087,8 @@ struct Pages<'a> {
     plugged: Option<Plugged>,
     seen: Option<String>,
     drive_at: Instant,
+    /// 多久看一次 KernelSU / Magisk 是否已经出现在数据分区上（开机时 /data 可能还没挂）。
+    root_state_at: Instant,
 }
 
 /// How often the root being put back tells the page where it is: the panel
@@ -2220,6 +2222,10 @@ impl<'a> Pages<'a> {
                 }
             }
         }
+        // 首页设备卡的 Root 药丸：开机就读一次 KernelSU / Magisk 的现状，
+        // 不用先点进 Root 页才显示（2026-12-28）。
+        app.set_kernel_su(root::status(&info));
+        app.set_magisk(root::magisk_status(&info));
         let keeper = Keeper::new(&kept);
         skyward_sys::kmsg(&format!(
             "the pages speak {:?}, {}, and the locale named is {}",
@@ -2449,6 +2455,7 @@ impl<'a> Pages<'a> {
             plugged: None,
             seen: None,
             drive_at: Instant::now(),
+            root_state_at: Instant::now(),
         })
     }
 
@@ -2772,6 +2779,7 @@ impl<'a> Pages<'a> {
             self.backup_told(now);
             self.merge_told(now)?;
             self.root_told()?;
+            self.root_state_told();
             self.kernelsu_told(now)?;
             self.magisk_told(now)?;
             self.versions_told();
@@ -3672,6 +3680,33 @@ impl<'a> Pages<'a> {
             self.app.set_magisk(root::magisk_status(&self.info));
         }
         Ok(())
+    }
+
+    /// 数据分区挂上之后再认一次 KernelSU / Magisk：开机那会儿 /data 可能还
+    /// 没挂，`/data/adb/ksu` 看不见，首页就会一直写「未 Root」（2026-12-28）。
+    /// 两秒看一次，两个都认出来了就不再打扰。
+    fn root_state_told(&mut self) {
+        if self.root_state_at.elapsed().as_secs() < 2 {
+            return;
+        }
+        self.root_state_at = Instant::now();
+        let ks = self.app.state.kernel_su.as_ref().and_then(|r| r.as_ref().ok()).is_some_and(|s| s.installed);
+        let mg = self.app.state.magisk.as_ref().and_then(|r| r.as_ref().ok()).is_some_and(|s| s.installed);
+        if ks && mg {
+            return;
+        }
+        if !ks {
+            let fresh = root::status(&self.info);
+            if self.app.state.kernel_su.as_ref() != Some(&fresh) {
+                self.app.set_kernel_su(fresh);
+            }
+        }
+        if !mg {
+            let fresh = root::magisk_status(&self.info);
+            if self.app.state.magisk.as_ref() != Some(&fresh) {
+                self.app.set_magisk(fresh);
+            }
+        }
     }
 
     fn root_told(&mut self) -> Result<()> {

@@ -1121,6 +1121,12 @@ impl App {
                             self.shade_drag = None;
                             self.dirty = true;
                         }
+                        // 时间行那支笔左边的固定按钮：经典 ↔ 当前(Madrid) 主题。
+                        // 面板不收起，当场换色（2026-12-28）。
+                        ShadeHit::ThemeToggle => {
+                            fx.extend(self.act(Action::ToggleTheme, now));
+                            fx.push(Effect::Haptic);
+                        }
                         // 编辑时那枚小叉：把这枚拿下来。
                         ShadeHit::TileRemove(tile) => {
                             if self.state.tile_remove(tile) {

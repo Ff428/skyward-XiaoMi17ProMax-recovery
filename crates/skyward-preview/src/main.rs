@@ -1900,6 +1900,7 @@ fn nezha(cfg: &DeviceConfig) -> DeviceInfo {
             quick: false,
             plugged: true,
         }),
+        temperatures: Default::default(),
         slot: Some(Slot::B),
         snapshot: SnapshotState::None,
         boot: Boot { unlocked: Some(true), verified: Some("orange".into()) },

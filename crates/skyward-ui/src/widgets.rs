@@ -2368,6 +2368,98 @@ pub fn progress_bar(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, value: f3
 
 /// A card for a long job: what is under way, a line on where it stands,
 /// and a bar when the share done is known. Returns the card's bottom.
+/// A warning card: the danger colour's soft ground, its title in danger and
+/// the lines of body under it. Returns the card's bottom. 2026-12-28, from
+/// madrid.
+pub fn danger_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, lines: &[&str]) -> f32 {
+    let m = &t.m;
+    let (x, w) = (m.margin, m.w as f32 - m.margin * 2.0);
+    let line_h = m.dp(20.0);
+    let h = m.dp(38.0) + line_h * lines.len() as f32 + m.dp(8.0);
+    c.fill_round_rect(x, top, w, h, m.card_radius, t.pal.danger_soft);
+    let room = w - m.inner * 2.0;
+    c.text_top(&f.title, title, x + m.inner, top + m.dp(14.0), m.dp(15.0), t.pal.danger, Some(room));
+    for (i, line) in lines.iter().enumerate() {
+        c.text_top(&f.body, line, x + m.inner, top + m.dp(38.0) + i as f32 * line_h, m.sub_px, t.pal.subtitle, Some(room));
+    }
+    top + h
+}
+
+/// A progress ring: the track all the way round, the filled arc from the
+/// top going clockwise to `share`. 2026-12-28, from madrid.
+pub fn progress_ring(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, r: f32, thick: f32, share: Option<f32>) {
+    c.stroke_circle(cx, cy, r, thick, t.pal.track);
+    if let Some(v) = share {
+        let steps = (v.clamp(0.0, 1.0) * 360.0) as u32;
+        for i in 0..steps {
+            let a = (-90.0 + i as f32).to_radians();
+            c.fill_circle(cx + r * a.cos(), cy + r * a.sin(), thick / 2.0, t.pal.accent);
+        }
+    }
+}
+
+/// The progress card with a ring and the percentage in its middle: the
+/// Madrid installing page's look, with the name and the line beside the
+/// ring, and the steps ticked, ringed or waiting under them. `steps` empty
+/// keeps only the title and the line. Returns the card's bottom. 2026-12-28,
+/// from madrid.
+pub fn ring_card(
+    c: &mut Canvas,
+    t: &Theme,
+    f: &Fonts,
+    top: f32,
+    title: &str,
+    detail: &str,
+    share: Option<f32>,
+    steps: &[(&str, u8)],
+) -> f32 {
+    let m = &t.m;
+    let (card_x, right) = (m.margin, m.w as f32 - m.margin);
+    let h = m.dp(150.0);
+    c.fill_round_rect(card_x, top, right - card_x, h, m.card_radius, t.pal.card);
+    let r = m.dp(44.0);
+    let thick = m.dp(10.0);
+    let cx = card_x + m.inner + r + thick / 2.0;
+    let cy = top + h / 2.0;
+    progress_ring(c, t, cx, cy, r, thick, share);
+    if let Some(v) = share {
+        let label = format!("{}%", (v.clamp(0.0, 1.0) * 100.0).round() as u32);
+        let px = m.dp(22.0);
+        let tw = c.text_width(&f.title, &label, px);
+        c.text_top(&f.title, &label, cx - tw / 2.0, cy - m.dp(14.0), px, t.pal.text, None);
+    }
+    let tx = cx + r + thick / 2.0 + m.dp(20.0);
+    let room = right - m.inner - tx;
+    if steps.is_empty() {
+        c.text_top(&f.title, title, tx, top + m.dp(46.0), m.row_title_px, t.pal.text, Some(room));
+        c.text_top(&f.body, detail, tx, top + m.dp(76.0), m.sub_px, t.pal.subtitle, Some(room));
+    } else {
+        // The steps beside the ring: done ones ticked, the one under way
+        // ringed in the accent, those after it waiting.
+        c.text_top(&f.title, title, tx, top + m.dp(14.0), m.dp(15.0), t.pal.text, Some(room));
+        let pitch = m.dp(21.0);
+        let d = m.dp(14.0);
+        for (i, (label, state)) in steps.iter().enumerate() {
+            let y = top + m.dp(40.0) + i as f32 * pitch;
+            let cy = y + m.dp(8.0);
+            let sx = tx + d / 2.0;
+            match state {
+                2 => {
+                    c.fill_circle(sx, cy, d / 2.0, t.pal.accent);
+                    let s = d * 0.5;
+                    c.line(sx - s * 0.42, cy + s * 0.02, sx - s * 0.1, cy + s * 0.32, m.stroke, Rgba::rgb(255, 255, 255));
+                    c.line(sx - s * 0.1, cy + s * 0.32, sx + s * 0.44, cy - s * 0.3, m.stroke, Rgba::rgb(255, 255, 255));
+                }
+                1 => c.stroke_circle(sx, cy, d / 2.0 - m.dp(1.0), m.dp(2.0), t.pal.accent),
+                _ => c.stroke_circle(sx, cy, d / 2.0 - m.dp(1.0), m.dp(2.0), t.pal.switch_off),
+            }
+            let ink = if *state == 0 { t.pal.subtitle } else { t.pal.text };
+            c.text_top(&f.body, label, tx + d + m.dp(10.0), y, m.sub_px, ink, Some(room - d - m.dp(10.0)));
+        }
+    }
+    top + h
+}
+
 pub fn progress_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, detail: &str, done: Option<f32>) -> f32 {
     let m = &t.m;
     let (card_x, right) = (m.margin, m.w as f32 - m.margin);
@@ -2769,7 +2861,12 @@ pub fn section_action(c: &mut Canvas, t: &Theme, f: &Fonts, prev_bottom: f32, la
 /// comes from the field under it.
 pub fn wordmark(t: &Theme, f: &Fonts, text: &str, cap_top: f32, px: f32) -> Sprite {
     let face = &f.display;
-    let w = Canvas::new(0, 0).text_width(face, text, px);
+    // 名字长了就按屏宽收一档，不能顶出左右边（2026-12-28）。
+    let probe = Canvas::new(0, 0);
+    let room = t.m.w as f32 - t.m.dp(36.0);
+    let wide = probe.text_width(face, text, px);
+    let px = if wide > room { px * room / wide } else { px };
+    let w = probe.text_width(face, text, px);
     let x = (t.m.w as f32 - w) / 2.0;
     let pad = t.m.dp(4.0);
     let (left, top) = (x - pad, cap_top - px * 0.4);

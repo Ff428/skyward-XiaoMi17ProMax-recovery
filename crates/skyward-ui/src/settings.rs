@@ -51,6 +51,21 @@ pub struct Settings {
     /// 主题号；老设置文件没有这个键，就按 `dark` 推（0 或 1）。
     #[serde(default)]
     pub theme: Option<u8>,
+    /// 界面风格：`classic` 或 `madrid`；空/认不出按经典（2026-12-28）。
+    #[serde(default)]
+    pub skin: String,
+    /// Madrid 皮肤的底色方案：`obsidian` 等，见 [`crate::theme::MadridKind`]。
+    #[serde(default)]
+    pub madrid_theme: String,
+    /// Madrid 皮肤的强调色：`theme`（跟随配色）或 `blue` 等。
+    #[serde(default)]
+    pub madrid_accent: String,
+    /// Madrid 皮肤按时间自动切换昼夜。
+    #[serde(default)]
+    pub madrid_night: bool,
+    /// Madrid 皮肤的首页内置壁纸：0 无、1 山脊、2 轨道、3 点阵（2026-12-28）。
+    #[serde(default)]
+    pub madrid_wallpaper: u8,
     /// 自定义强调色 `[r, g, b]`；没有就用主题自带的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent: Option<[u8; 3]>,
@@ -137,6 +152,12 @@ pub struct Settings {
     /// 旧版的平铺顺序：只读，读到就搬进 `home_rest`。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_order: Vec<String>,
+    /// Madrid 首页工具格的条目 id（最多 8 条，按摆放顺序；2026-12-28）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub madrid_tools: Vec<String>,
+    /// Madrid 首页三张行动卡的条目 id（最多 3 条，按摆放顺序；2026-12-28）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub madrid_actions: Vec<String>,
     /// 旧版高级页的顺序与隐藏名单：只读，读到就丢掉（页面已去掉，2026-11-27）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub advanced_order: Vec<String>,
@@ -244,6 +265,11 @@ impl Settings {
             // 状态里两份不一致，来回一圈就变了（2026-11-28）。
             dark: state.theme == 1 || state.theme == 3,
             theme: Some(state.theme),
+            skin: state.skin.name().to_string(),
+            madrid_theme: state.madrid_theme.name().to_string(),
+            madrid_accent: state.madrid_accent.name().to_string(),
+            madrid_night: state.madrid_night,
+            madrid_wallpaper: state.madrid_wallpaper,
             accent: state.accent.map(|(r, g, b)| [r, g, b]),
             background: state.background.map(|(r, g, b)| [r, g, b]),
             tile_tint: state.tile_tint.map(|(r, g, b)| [r, g, b]),
@@ -302,6 +328,8 @@ impl Settings {
                 state.home_rest.iter().map(|entry| entry.id().to_string()).collect()
             },
             home_order: Vec::new(),
+            madrid_tools: state.madrid_tools.iter().map(|entry| entry.id().to_string()).collect(),
+            madrid_actions: state.madrid_actions.iter().map(|entry| entry.id().to_string()).collect(),
             advanced_order: Vec::new(),
             advanced_hidden: Vec::new(),
         }
@@ -336,6 +364,11 @@ impl Settings {
             state.language_chosen = true;
         }
         state.theme = self.theme.unwrap_or(if self.dark { 1 } else { 0 }).min(3);
+        state.skin = crate::theme::Skin::from_name(&self.skin).unwrap_or_default();
+        state.madrid_theme = crate::theme::MadridKind::from_name(&self.madrid_theme).unwrap_or_default();
+        state.madrid_accent = crate::theme::MadridAccent::from_name(&self.madrid_accent).unwrap_or_default();
+        state.madrid_night = self.madrid_night;
+        state.madrid_wallpaper = self.madrid_wallpaper.min(3);
         state.accent = self.accent.map(|[r, g, b]| (r, g, b));
         state.background = self.background.map(|[r, g, b]| (r, g, b));
         state.tile_tint = self.tile_tint.map(|[r, g, b]| (r, g, b));
@@ -455,6 +488,21 @@ impl Settings {
         state.home_title = self.home_title.clone();
         state.entry_names = self.entry_names.clone();
         state.home_rest_at = self.home_rest_at.filter(|at| *at <= state.home_sections.len());
+        // Madrid 首页布局（2026-12-28）：认不出的 id 丢掉、去重、限数；空着用出厂。
+        let madrid = |ids: &[String], max: usize, factory: &[crate::app::Entry]| -> Vec<crate::app::Entry> {
+            let mut out: Vec<crate::app::Entry> = Vec::new();
+            for id in ids {
+                if let Some(entry) = crate::app::Entry::from_id(id)
+                    && !out.contains(&entry)
+                    && out.len() < max
+                {
+                    out.push(entry);
+                }
+            }
+            if out.is_empty() { factory.to_vec() } else { out }
+        };
+        state.madrid_tools = madrid(&self.madrid_tools, 8, &crate::app::MADRID_TOOLS);
+        state.madrid_actions = madrid(&self.madrid_actions, 3, &crate::app::MADRID_ACTIONS);
     }
 }
 

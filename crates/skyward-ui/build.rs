@@ -233,7 +233,48 @@ fn build_openh264() {
     println!("cargo:warning=openh264: {count} objects + the shim → libskyward_h264.a");
 }
 
+/// 这次构建的编译人员与编译时间，写进环境变量给关于页与规格页显示（照
+/// madrid 分支，2026-12-28）。SKYWARD_BUILD_BY / SKYWARD_BUILD_TIME 可钉死；
+/// 没给就用跑构建的账号名，与本机当前时间（Windows 用 PowerShell 取，
+/// `date` 在 Windows 上不是 GNU 的那个）。
+fn build_facts() {
+    let by = env::var("SKYWARD_BUILD_BY")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| env::var("USER").ok().filter(|name| !name.trim().is_empty()))
+        .or_else(|| env::var("LOGNAME").ok().filter(|name| !name.trim().is_empty()))
+        .or_else(|| env::var("USERNAME").ok().filter(|name| !name.trim().is_empty()))
+        .unwrap_or_else(|| "Skyward".to_string());
+    let time = env::var("SKYWARD_BUILD_TIME")
+        .ok()
+        .filter(|time| !time.trim().is_empty())
+        .or_else(|| {
+            let (program, args): (&str, &[&str]) = if cfg!(windows) {
+                ("powershell", &["-NoProfile", "-Command", "Get-Date -Format 'yyyy-MM-dd HH:mm'"])
+            } else {
+                ("date", &["+%Y-%m-%d %H:%M"])
+            };
+            Command::new(program)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+    println!("cargo:rustc-env=SKYWARD_BUILD_BY={by}");
+    println!("cargo:rustc-env=SKYWARD_BUILD_TIME={time}");
+    println!("cargo:rerun-if-env-changed=SKYWARD_BUILD_BY");
+    println!("cargo:rerun-if-env-changed=SKYWARD_BUILD_TIME");
+    println!("cargo:rerun-if-env-changed=USER");
+    println!("cargo:rerun-if-env-changed=LOGNAME");
+    println!("cargo:rerun-if-env-changed=USERNAME");
+}
+
 fn main() {
+    build_facts();
     build_pinyin();
     build_openh264();
 }

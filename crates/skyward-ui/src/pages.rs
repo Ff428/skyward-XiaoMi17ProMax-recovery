@@ -101,6 +101,10 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::LayoutBrowse => layout_browse(cx),
         Screen::HomeSectionView => home_section_view(cx),
         Screen::Accent => accent(cx),
+        Screen::UiStyle => ui_style(cx),
+        Screen::UiWallpaper => ui_wallpaper(cx),
+        Screen::MadridEdit => madrid_edit(cx),
+        Screen::AllEntries => all_entries(cx),
         Screen::WallpaperBrowse => wallpaper_browse(cx),
         Screen::WallpaperFolder => wallpaper_folder(cx),
         Screen::FileTransfer => file_transfer(cx),
@@ -378,7 +382,592 @@ fn hits(rects: &[Rect], actions: &[Action]) -> Vec<Hit> {
 /// Recovery home, laid out like the Settings root: title, search, a device
 /// card, then grouped entries. The status bar carries the readings: the
 /// slot, the data partition's lock and the battery's temperature.
+/// Madrid 首页设备卡上的 Root 胶囊：已装的 Root 管理器与版本，没装写「未 Root」。
+fn madrid_root_text(cx: &Ctx) -> String {
+    let l = cx.state.lang;
+    if let Some(Ok(k)) = &cx.state.kernel_su
+        && k.installed
+    {
+        // 只要主版本号（3.3.2-8-gaa2bf79f → 3.3.2）：药丸地方小，长串会顶出卡片。
+        return match k.version.as_deref().and_then(|v| v.split(['-', ' ', '+']).next()) {
+            Some(v) => format!("KernelSU {v}"),
+            None => "KernelSU".to_string(),
+        };
+    }
+    if let Some(Ok(m)) = &cx.state.magisk
+        && m.installed
+    {
+        return match m.version.as_deref().and_then(|v| v.split(['-', ' ', '+']).next()) {
+            Some(v) => format!("Magisk {v}"),
+            None => "Magisk".to_string(),
+        };
+    }
+    l.pick(["未 Root", "未 Root", "Not rooted"]).to_string()
+}
+
+/// 一条右箭头，与控件库里的同形（`widgets::chevron` 不对外）。
+fn chevron_at(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
+    let m = &t.m;
+    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
+    let x0 = right - w + sw / 2.0;
+    let x1 = right - sw / 2.0;
+    c.line(x0, cy - h / 2.0 + sw / 2.0, x1, cy, sw, color);
+    c.line(x1, cy, x0, cy + h / 2.0 - sw / 2.0, sw, color);
+}
+
+/// Madrid 皮肤的首页仪表盘（2026-12-28，M2）：顶部设备卡 + 电池卡、硬件摘要条、
+/// 安装主卡、备份/恢复/重启三张行动卡、告警列表、工具格。布局取自 madrid 分支的
+/// `home_with_active`，数据、页面与动作换成本仓库的 `State` / `Screen`。
+fn home_madrid(cx: &Ctx) -> Frame {
+    let (t, f, i, s, l) = (cx.t, cx.f, cx.info, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    // 内置壁纸铺在卡片背后；0 是纯色不铺（2026-12-28）。
+    paint_madrid_wallpaper(&mut c, t, s.madrid_wallpaper);
+    let mut out: Vec<Hit> = Vec::new();
+    let x = m.margin;
+    let w = m.w as f32 - x * 2.0;
+    let top = m.dp(84.0);
+    let card = m.dp(16.0);
+    let hair = m.dp(0.67);
+    let accent = t.pal.accent;
+    let bright = 0.2126 * accent.r as f32 + 0.7152 * accent.g as f32 + 0.0722 * accent.b as f32;
+    let on_accent = if bright > 150.0 { Rgba::rgb(7, 14, 11) } else { Rgba::rgb(255, 255, 255) };
+    let edge = crate::color::mix(t.pal.card, t.pal.text, if t.dark { 0.10 } else { 0.08 });
+    let hairline = crate::color::mix(t.pal.card, t.pal.text, if t.dark { 0.12 } else { 0.10 });
+    let tile = crate::color::mix(t.pal.card, t.pal.text, if t.dark { 0.025 } else { 0.02 });
+    let tile_edge = crate::color::mix(tile, t.pal.text, if t.dark { 0.08 } else { 0.07 });
+    let pad = m.dp(16.67);
+    let inner_x = x + pad;
+
+    // ===== 顶部一行：设备卡 + 电池卡 =====
+    let top_gap = m.dp(6.67);
+    let th = m.dp(126.67);
+    let left_w = (w - top_gap) * 0.6197;
+    let right_x = x + left_w + top_gap;
+    let right_w = w - top_gap - left_w;
+    let left_pad = m.dp(14.67);
+    let lx = x + left_pad;
+
+    c.fill_round_rect(x, top, left_w, th, card, t.pal.card);
+    c.stroke_round_rect(x, top, left_w, th, card, hair, edge);
+    // 设备名照经典首页的账户卡：主人起过名字（device_name）就用它，没起名才
+    // 退回机型；机型放在上面那行小字里（2026-12-28）。
+    let device_named = s.device_name.clone().filter(|n| !n.trim().is_empty());
+    let card_name = device_named.as_deref().unwrap_or(&i.model);
+    let card_caption = match &device_named {
+        Some(_) => i.model.clone(),
+        None => format!("Skyward {RUNNING}"),
+    };
+    c.text_vc(&f.body, &card_caption, lx, top + m.dp(12.0), m.dp(8.0), t.pal.subtitle, None);
+    c.text_vc(&f.strong, card_name, lx, top + m.dp(30.67), m.dp(19.33), t.pal.text, Some(left_w - left_pad * 2.0));
+    let sub = match &i.os_version {
+        Some(v) => format!("{} · {v}", i.codename),
+        None => i.codename.clone(),
+    };
+    c.text_vc(&f.body, &sub, lx, top + m.dp(47.67), m.dp(9.0), t.pal.subtitle, Some(left_w - left_pad * 2.0));
+    c.fill_rect(lx, top + m.dp(59.33), left_w - left_pad * 2.0, hair, hairline);
+
+    c.text_vc(&f.body, l.pick(["存储", "儲存", "Storage"]), lx, top + m.dp(68.33), m.dp(8.33), t.pal.subtitle, None);
+    let bar_w = left_w - left_pad * 2.0;
+    if let Some(free) = i.storage.free {
+        let total = i.storage.total.max(1);
+        let text = format!("{} / {}", fmt::bytes(free), fmt::capacity(total));
+        let vw = c.text_width(&f.body, &text, m.dp(8.33));
+        c.text_vc(&f.body, &text, lx + bar_w - vw, top + m.dp(68.33), m.dp(8.33), t.pal.text, None);
+        let bar_y = top + m.dp(78.67);
+        let bar_h = m.dp(4.0);
+        c.fill_round_rect(lx, bar_y, bar_w, bar_h, bar_h / 2.0, t.pal.track);
+        let shown = (free as f32 / total as f32).clamp(0.0, 1.0);
+        c.fill_round_rect(lx, bar_y, bar_w * shown, bar_h, bar_h / 2.0, accent);
+    }
+
+    let pill_y = top + m.dp(92.67);
+    let pill_h = m.dp(15.33);
+    let pill_px = m.dp(8.0);
+    let mut pill_x = lx;
+    let slot_text = i.slot.map(|slot| format!("{} {}", l.pick(["槽位", "槽位", "Slot"]), slot.letter()));
+    let data_text = fmt::data(l, &s.data).to_string();
+    let root_text = madrid_root_text(cx);
+    for (text, dot) in [(slot_text, accent), (Some(data_text), t.pal.text), (Some(root_text), accent)] {
+        if let Some(text) = text {
+            let tw = c.text_width(&f.body, &text, pill_px);
+            let pw = tw + m.dp(19.33);
+            c.fill_round_rect(pill_x, pill_y, pw, pill_h, pill_h / 2.0, crate::color::mix(t.pal.card, t.pal.text, 0.05));
+            c.stroke_round_rect(pill_x, pill_y, pw, pill_h, pill_h / 2.0, hair, crate::color::mix(t.pal.card, t.pal.text, 0.12));
+            c.fill_circle(pill_x + m.dp(6.67), pill_y + pill_h / 2.0, m.dp(2.0), dot);
+            c.text_vc(&f.body, &text, pill_x + m.dp(14.33), pill_y + pill_h / 2.0, pill_px, t.pal.text, None);
+            pill_x += pw + m.dp(4.0);
+        }
+    }
+
+    // 电池卡：电量环 + 健康/循环/温度/电压两行。
+    let na = "—".to_string();
+    let health = i
+        .battery
+        .as_ref()
+        .and_then(|b| match (b.full, b.design) {
+            (Some(full), Some(design)) if design > 0 => Some(format!("{}%", (full * 100 + design / 2) / design)),
+            _ => None,
+        })
+        .unwrap_or_else(|| na.clone());
+    let cycles = i
+        .battery
+        .as_ref()
+        .and_then(|b| b.cycles.map(|n| tr!(l, "{n} 次", "{n} 次", "{n}").to_string()))
+        .unwrap_or_else(|| na.clone());
+    let temp = i.battery.as_ref().and_then(|b| b.temp.map(fmt::celsius)).unwrap_or_else(|| na.clone());
+    let voltage = i.battery.as_ref().and_then(|b| b.voltage.map(fmt::volts)).unwrap_or_else(|| na.clone());
+
+    c.fill_round_rect(right_x, top, right_w, th, card, t.pal.card);
+    c.stroke_round_rect(right_x, top, right_w, th, card, hair, edge);
+    c.text_vc(&f.body, l.pick(["电池", "電池", "Battery"]), right_x + m.dp(10.67), top + m.dp(12.0), m.dp(8.0), t.pal.subtitle, None);
+    let ring_cx = right_x + right_w / 2.0;
+    let ring_cy = top + m.dp(48.67);
+    let ring_r = m.dp(20.67);
+    let ring_t = m.dp(3.67);
+    c.stroke_circle(ring_cx, ring_cy, ring_r, ring_t, t.pal.track);
+    if let Some(b) = &i.battery {
+        let level = b.level.min(100);
+        let sweep = std::f32::consts::TAU * level as f32 / 100.0;
+        if sweep > 0.0 {
+            c.stroke_arc(ring_cx, ring_cy, ring_r, -std::f32::consts::FRAC_PI_2, sweep, ring_t, accent);
+        }
+        // 环里只放电量；充电状态（带瓦数，照经典首页那一格）挪到环下面一行：
+        // 「充电中 · 7.9W」比环内径宽，放在环里会压到圆环（2026-12-28）。
+        c.text_center(&f.heading, &format!("{level}%"), ring_cx, ring_cy, m.dp(13.33), t.pal.text);
+        let charging = b.charging();
+        let status = if charging {
+            let tenths = b.watts().map(|w| (w * 10.0).round() as u32).filter(|t| *t > 0);
+            match tenths {
+                Some(t) => format!("{} · {}", l.pick(["充电中", "充電中", "Charging"]), fmt::watts(t)),
+                None => l.pick(["充电中", "充電中", "Charging"]).to_string(),
+            }
+        } else {
+            fmt::charge(l, b.charge).to_string()
+        };
+        c.text_center(&f.body, &status, ring_cx, top + m.dp(79.33), m.dp(7.0), if charging { accent } else { t.pal.subtitle });
+    } else {
+        c.text_center(&f.heading, "--", ring_cx, ring_cy, m.dp(13.33), t.pal.subtitle);
+    }
+    let small = m.dp(8.33);
+    let line1 = format!("{} {} · {} {}", l.pick(["健康", "健康", "Health"]), health, l.pick(["循环", "循環", "Cycles"]), cycles);
+    let lw1 = c.text_width(&f.body, &line1, small);
+    c.text_vc(&f.body, &line1, ring_cx - lw1 / 2.0, top + m.dp(95.0), small, crate::color::mix(t.pal.text, t.pal.subtitle, 0.15), Some(right_w - m.dp(16.0)));
+    let line2 = format!("{} {} · {} {}", l.pick(["温度", "溫度", "Temp"]), temp, l.pick(["电压", "電壓", "Voltage"]), voltage);
+    let lw2 = c.text_width(&f.body, &line2, small);
+    c.text_vc(&f.body, &line2, ring_cx - lw2 / 2.0, top + m.dp(108.67), small, crate::color::mix(t.pal.text, t.pal.subtitle, 0.15), Some(right_w - m.dp(16.0)));
+    // 两张卡各有各的去处（2026-12-28）：设备卡进关于本机，电池卡进充电设置。
+    out.push(Hit { rect: Rect::new(x, top, left_w, th), action: Action::Open(Screen::About) });
+    out.push(Hit { rect: Rect::new(right_x, top, right_w, th), action: Action::Open(Screen::Charge) });
+
+    // ===== 一条轻摘要：SoC / RAM / 屏，Android / 补丁 / 内核，BL / 验证启动 =====
+    let dy = top + th + m.dp(6.67);
+    let dh = m.dp(53.33);
+    let strip_bg = if t.dark { crate::color::mix(t.pal.card, Rgba::rgb(0, 0, 0), 0.25) } else { t.pal.card };
+    c.fill_round_rect(x, dy, w, dh, m.dp(10.67), strip_bg);
+    c.stroke_round_rect(x, dy, w, dh, m.dp(10.67), hair, edge);
+    let strip_pad = m.dp(14.67);
+    let soc_text = soc(l, i).unwrap_or("—").to_string();
+    let mut facts: Vec<String> = Vec::new();
+    facts.push(format!("{} RAM", fmt::ram(i.ram_kib).replace(' ', "")));
+    if let (Some(screen), Some(panel)) = (i.screen, i.panel) {
+        facts.push(format!("{screen:.1}″ {}×{}", panel.0, panel.1));
+    }
+    let hw_right = facts.join(" · ");
+    c.text_vc(&f.heading, &soc_text, x + strip_pad, dy + m.dp(14.0), m.dp(8.67), crate::color::mix(t.pal.text, t.pal.subtitle, 0.15), None);
+    let hw_w = c.text_width(&f.body, &hw_right, m.dp(8.0));
+    c.text_vc(&f.body, &hw_right, x + w - strip_pad - hw_w, dy + m.dp(14.0), m.dp(8.0), t.pal.subtitle, None);
+    let mut sys_parts: Vec<String> = Vec::new();
+    if let Some(android) = &i.android {
+        sys_parts.push(format!("Android {android}"));
+    }
+    if let Some(p) = &i.security_patch {
+        sys_parts.push(fmt::patch(l, p));
+    }
+    if !i.kernel.is_empty() {
+        sys_parts.push(format!("{} {}", l.pick(["内核", "核心", "Kernel"]), i.kernel.split('-').next().unwrap_or(&i.kernel)));
+    }
+    let sys_line = sys_parts.join(" · ");
+    c.text_vc(&f.body, &sys_line, x + strip_pad, dy + m.dp(27.67), small, crate::color::mix(t.pal.text, t.pal.subtitle, 0.10), Some(w - strip_pad * 2.0));
+    let mut sec_parts: Vec<String> = Vec::new();
+    if let Some(unlocked) = i.boot.unlocked {
+        let word = l.pick(if unlocked { ["已解锁", "已解鎖", "Unlocked"] } else { ["已锁定", "已鎖定", "Locked"] });
+        sec_parts.push(format!("Bootloader {word}"));
+    }
+    if let Some(verified) = &i.boot.verified {
+        sec_parts.push(format!(
+            "{} {}",
+            l.pick(["验证启动", "驗證啟動", "Verified boot"]),
+            fmt::verified(l, verified)
+        ));
+    }
+    let sec_line = sec_parts.join(" · ");
+    c.text_vc(&f.body, &sec_line, x + strip_pad, dy + m.dp(41.33), small, accent, Some(w - strip_pad * 2.0));
+    let mut y = dy + dh;
+
+    // ===== 安装主卡：大标题、格式标签与右箭头 =====
+    let install_y = y + m.dp(8.0);
+    let install_h = m.dp(110.0);
+    c.fill_round_rect(x, install_y, w, install_h, card, accent);
+    c.stroke_round_rect(x + 1.0, install_y + 1.0, w - 2.0, install_h - 2.0, card - 1.0, hair, crate::color::mix(accent, Rgba::rgb(255, 255, 255), 0.30));
+    c.text_vc(&f.strong, l.pick(["安装", "安裝", "Install"]), inner_x, install_y + m.dp(33.67), m.dp(28.0), on_accent, None);
+    c.text_vc(&f.body, l.pick(["刷机包、镜像与系统更新", "刷機包、映像與系統更新", "Packages, images and updates"]), inner_x, install_y + m.dp(61.0), m.dp(10.33), crate::color::mix(on_accent, accent, 0.20), None);
+    let mut chip_x = inner_x;
+    let chip_y = install_y + m.dp(74.67);
+    let chip_h = m.dp(15.33);
+    for label in ["ZIP", "IMG", "OTA"] {
+        let chip_px = m.dp(8.0);
+        let tw = c.text_width(&f.body, label, chip_px);
+        let cw = tw + m.dp(14.0);
+        c.fill_round_rect(chip_x, chip_y, cw, chip_h, chip_h / 2.0, crate::color::mix(accent, Rgba::rgb(0, 0, 0), 0.14));
+        c.stroke_round_rect(chip_x, chip_y, cw, chip_h, chip_h / 2.0, hair, crate::color::mix(accent, Rgba::rgb(0, 0, 0), 0.30));
+        c.text_center(&f.body, label, chip_x + cw / 2.0, chip_y + chip_h / 2.0, chip_px, on_accent);
+        chip_x += cw + m.dp(4.0);
+    }
+    let bs = m.dp(64.0);
+    let bxx = x + w - m.dp(13.33) - bs;
+    let byy = install_y + (install_h - bs) / 2.0;
+    let icon_bg = crate::color::mix(accent, Rgba::rgb(0, 0, 0), 0.82);
+    c.fill_round_rect(bxx, byy, bs, bs, m.dp(18.67), icon_bg);
+    c.stroke_round_rect(bxx, byy, bs, bs, m.dp(18.67), hair, crate::color::mix(icon_bg, accent, 0.30));
+    let arrow = crate::color::mix(accent, Rgba::rgb(255, 255, 255), 0.35);
+    let (acx, acy) = (bxx + bs / 2.0, byy + bs / 2.0);
+    let aw = m.dp(9.0);
+    c.line(acx - aw * 0.45, acy - aw, acx + aw * 0.5, acy, m.dp(3.0), arrow);
+    c.line(acx + aw * 0.5, acy, acx - aw * 0.45, acy + aw, m.dp(3.0), arrow);
+    out.push(Hit { rect: Rect::new(x, install_y, w, install_h), action: Action::Open(Screen::Install) });
+    y = install_y + install_h + m.dp(8.0);
+
+    // ===== 三张安静的行动卡：出厂是备份 / 恢复 / 重启，可在「编辑首页」里换掉、挪位 =====
+    let ay = y;
+    let ah = m.dp(104.0);
+    let action_gap = m.dp(6.67);
+    let cw = (w - action_gap * 2.0) / 3.0;
+    let actions: Vec<Entry> = s.madrid_actions.iter().copied().filter(|entry| home_offers(cx, *entry)).take(3).collect();
+    for (k, entry) in actions.iter().enumerate() {
+        let bx = x + (cw + action_gap) * k as f32;
+        let color = home_color(*entry);
+        c.fill_round_rect(bx, ay, cw, ah, m.dp(13.33), t.pal.card);
+        c.stroke_round_rect(bx, ay, cw, ah, m.dp(13.33), hair, edge);
+        let icx = bx + m.dp(27.33);
+        let icy = ay + m.dp(26.33);
+        c.fill_circle(icx, icy, m.dp(16.0), crate::color::mix(t.pal.card, color, if t.dark { 0.20 } else { 0.13 }));
+        icons::glyph(&mut c, entry.icon(), icx, icy, m.dp(17.0), color);
+        chevron_at(&mut c, t, bx + cw - m.dp(18.0), ay + m.dp(26.0), t.pal.chevron);
+        let ink = if *entry == Entry::Wipe { t.pal.danger } else { t.pal.text };
+        c.text_vc(&f.heading, entry.shown(l, &s.entry_names), bx + m.dp(11.33), ay + m.dp(68.67), m.dp(15.33), ink, Some(cw - m.dp(20.0)));
+        if let Some(note) = madrid_entry_note(l, *entry) {
+            c.text_vc(&f.body, note, bx + m.dp(11.33), ay + m.dp(87.33), m.dp(9.0), t.pal.subtitle, Some(cw - m.dp(20.0)));
+        }
+        out.push(Hit { rect: Rect::new(bx, ay, cw, ah), action: entry.action() });
+    }
+    if !actions.is_empty() {
+        y = ay + ah + m.dp(20.0);
+    }
+
+    // ===== 告警：电量太低、待合并的更新、下次启动的槽位、双系统起不来 =====
+    let low = match i.battery.as_ref().and_then(skyward_install::battery_refusal) {
+        Some(Refusal::Battery { level, charging }) => Some(fmt::battery_low(l, level, charging)),
+        _ => None,
+    };
+    let next = match (i.slot, &s.boot_slots) {
+        (Some(now), Some(Ok(slots))) if slots.active != now => Some(fmt::next_boot(l, slots.active, now)),
+        _ => None,
+    };
+    let mut alerts: Vec<Row> = Vec::new();
+    let mut opens: Vec<Option<Action>> = Vec::new();
+    if let Some((title, note)) = &low {
+        alerts.push(Row::new(title).icon(RED, Icon::Battery).subtitle(note).trail(Trail::None));
+        opens.push(None);
+    }
+    if let Some(note) = fmt::snapshot_note(l, &i.snapshot) {
+        alerts.push(Row::new(fmt::snapshot(l, &i.snapshot)).icon(ORANGE, Icon::Layers).subtitle(note).trail(Trail::Arrow));
+        opens.push(Some(Action::Open(Screen::Update)));
+    }
+    if let Some((title, note)) = &next {
+        alerts.push(Row::new(title).icon(ORANGE, Icon::Power).subtitle(note).trail(Trail::Arrow));
+        opens.push(Some(Action::Open(Screen::Slot)));
+    }
+    if s.system_notice.is_some() {
+        let why = l.pick(["点按查看原因", "點按查看原因", "Tap to see why"]);
+        alerts.push(Row::new(l.pick(SECOND_FAILED)).icon(RED, Icon::Systems).subtitle(why).trail(Trail::Arrow));
+        opens.push(Some(Action::Open(Screen::Systems)));
+    }
+    if !alerts.is_empty() {
+        let list = widgets::list(&mut c, t, f, y, &alerts);
+        for (&rect, open) in list.rows.iter().zip(&opens) {
+            if let Some(action) = open {
+                out.push(Hit { rect, action: *action });
+            }
+        }
+        y = list.bottom + m.card_gap;
+    }
+
+    // ===== 工具：一张卡里的两列格子，由「编辑首页」挑选与排序（最多 8 个）=====
+    let tools: Vec<Entry> = s.madrid_tools.iter().copied().filter(|entry| home_offers(cx, *entry)).take(8).collect();
+    let tools_y = y;
+    let cell_x = x + m.dp(8.0);
+    let cell_gap = m.dp(6.0);
+    let cell_w = (w - m.dp(16.0) - cell_gap) / 2.0;
+    let cell_h = m.dp(78.67);
+    let grid_rows = tools.len().div_ceil(2);
+    let body_h = if grid_rows == 0 {
+        m.dp(34.0)
+    } else {
+        grid_rows as f32 * cell_h + grid_rows.saturating_sub(1) as f32 * cell_gap + m.dp(8.0)
+    };
+    let tools_h = m.dp(32.0) + body_h;
+    let tools_bg = if t.dark { crate::color::mix(t.pal.card, Rgba::rgb(0, 0, 0), 0.25) } else { t.pal.card };
+    c.fill_round_rect(x, tools_y, w, tools_h, card, tools_bg);
+    c.stroke_round_rect(x, tools_y, w, tools_h, card, hair, edge);
+    let tools_label = format!("{} · {}", l.pick(["工具", "工具", "Tools"]), tools.len());
+    c.text_vc(&f.heading, &tools_label, x + pad, tools_y + m.dp(17.0), m.dp(10.0), crate::color::mix(t.pal.text, t.pal.subtitle, 0.2), None);
+    // 标题右边两枚入口：铅笔进「编辑首页」，文字「全部 ›」进全部功能列表（2026-12-28）。
+    let edit_d = m.dp(26.0);
+    let edit_cx = x + w - pad - edit_d / 2.0 + m.dp(4.0);
+    let edit_cy = tools_y + m.dp(17.0);
+    widgets::icon_button(&mut c, t, edit_cx, edit_cy, edit_d, t.pal.subtitle, Icon::Pencil);
+    let edit_reach = m.dp(20.0);
+    out.push(Hit { rect: Rect::new(edit_cx - edit_reach, edit_cy - edit_reach, edit_reach * 2.0, edit_reach * 2.0), action: Action::Open(Screen::MadridEdit) });
+    let all_text = l.pick(["全部 ›", "全部 ›", "All ›"]);
+    let all_w = c.text_width(&f.body, all_text, m.dp(9.0));
+    let all_right = edit_cx - edit_d / 2.0 - m.dp(10.0);
+    c.text_vc(&f.body, all_text, all_right - all_w, edit_cy, m.dp(9.0), accent, None);
+    out.push(Hit { rect: Rect::new(all_right - all_w - m.dp(10.0), edit_cy - m.dp(16.0), all_w + m.dp(20.0), m.dp(32.0)), action: Action::Open(Screen::AllEntries) });
+
+    let cell_y0 = tools_y + m.dp(32.0);
+    if tools.is_empty() {
+        let note = l.pick(["还没有摆工具：点右上角铅笔挑几个", "還沒有擺工具：點右上角鉛筆挑幾個", "No tools yet: tap the pencil above to pick some"]);
+        c.text_vc(&f.body, note, x + pad, cell_y0 + m.dp(17.0), m.dp(9.0), t.pal.subtitle, Some(w - pad * 2.0));
+    }
+    for (k, entry) in tools.iter().enumerate() {
+        let col = k % 2;
+        let row = k / 2;
+        let tx = cell_x + (cell_w + cell_gap) * col as f32;
+        let ty = cell_y0 + (cell_h + cell_gap) * row as f32;
+        c.fill_round_rect(tx, ty, cell_w, cell_h, m.dp(10.0), tile);
+        c.stroke_round_rect(tx, ty, cell_w, cell_h, m.dp(10.0), hair, tile_edge);
+        let icx = tx + m.dp(21.0);
+        let icy = ty + cell_h / 2.0;
+        let tint = home_color(*entry);
+        c.fill_circle(icx, icy, m.dp(14.0), crate::color::mix(tile, tint, if t.dark { 0.22 } else { 0.12 }));
+        let icon = entry.icon();
+        let gsize = match icon {
+            Icon::Wlan => m.dp(18.67),
+            Icon::Gear => m.dp(13.33),
+            _ => m.dp(15.33),
+        };
+        icons::glyph(&mut c, icon, icx, icy, gsize, tint);
+        let ink = if *entry == Entry::Wipe { t.pal.danger } else { t.pal.text };
+        let value_px = m.dp(9.0);
+        // 值太长就不显示（把位置留给标题，别把「第二系统」压成「第二…」）。
+        let value = madrid_tool_value(cx, *entry).filter(|v| {
+            c.text_width(&f.body, v, value_px) <= cell_w - m.dp(42.67) - m.dp(22.0) - m.dp(58.0)
+        });
+        let mut vw = 0.0;
+        if let Some(value) = value.as_deref() {
+            vw = c.text_width(&f.body, value, value_px);
+            let max_v = cell_w - m.dp(42.67) - m.dp(22.0) - m.dp(10.0);
+            c.text_vc(&f.body, value, tx + cell_w - m.dp(22.0) - vw, icy, value_px, t.pal.subtitle, Some(max_v));
+        }
+        let title_max = (cell_w - m.dp(42.67) - m.dp(22.0) - vw - if vw > 0.0 { m.dp(4.0) } else { 0.0 }).max(m.dp(20.0));
+        c.text_vc(&f.heading, entry.shown(l, &s.entry_names), tx + m.dp(42.67), icy, m.dp(14.33), ink, Some(title_max));
+        chevron_at(&mut c, t, tx + cell_w - m.dp(12.0), icy, t.pal.chevron);
+        out.push(Hit { rect: Rect::new(tx, ty, cell_w, cell_h), action: entry.action() });
+    }
+    let footer_y = tools_y + tools_h + m.dp(14.0);
+    c.text_center(&f.body, &format!("卑鄙坑Baby Recovery {RUNNING}"), x + w / 2.0, footer_y, m.dp(8.0), t.pal.value);
+    let bottom = footer_y + m.dp(10.0);
+    let height = fitted(t, bottom);
+    let title = match cx.state.home_title.is_empty() {
+        true => std::borrow::Cow::Borrowed(HOME_TITLE),
+        false => std::borrow::Cow::Owned(cx.state.home_title.clone()),
+    };
+    Frame { back: false, header: false, fold: None, ..Frame::new(t, c.crop_height(height), out, title, top) }
+}
+
+/// Madrid 首页工具格某一条右边的小字值（照经典首页：WLAN、第二系统、解密、
+/// 文件传输有值，其余留空）（2026-12-28）。
+fn madrid_tool_value(cx: &Ctx, entry: Entry) -> Option<String> {
+    let (s, l) = (cx.state, cx.state.lang);
+    match entry {
+        Entry::Wlan => s.wlan.as_ref().map(|w| fmt::wlan_value(l, w).to_string()),
+        Entry::Systems => systems_value(cx),
+        Entry::Decrypt => Some(fmt::data(l, &s.data).to_string()),
+        Entry::FileTransfer => Some(l.pick(if s.file_transfer { ["开", "開", "On"] } else { ["关", "關", "Off"] }).to_string()),
+        _ => None,
+    }
+}
+
+/// Madrid 行动卡/编辑页里一条的说明小字（2026-12-28）：每条一句短说明。
+fn madrid_entry_note(l: Lang, entry: Entry) -> Option<&'static str> {
+    Some(match entry {
+        Entry::Wlan => l.pick(["无线网络", "無線網路", "Wireless networks"]),
+        Entry::Files => l.pick(["浏览内部存储与 U 盘", "瀏覽內部儲存與 U 盤", "Browse storage and USB"]),
+        Entry::Modules => l.pick(["管理 Magisk / KernelSU 模块", "管理 Magisk / KernelSU 模組", "Magisk / KernelSU modules"]),
+        Entry::DataApps => l.pick(["管理已安装的应用", "管理已安裝的應用程式", "Installed apps"]),
+        Entry::Install => l.pick(["刷机包、镜像与更新", "刷機包、映像與更新", "Packages, images, updates"]),
+        Entry::Backup => l.pick(["备份分区", "備份分區", "Save partitions"]),
+        Entry::Restore => l.pick(["恢复备份", "還原備份", "Restore a backup"]),
+        Entry::Systems => l.pick(["第二系统", "第二系統", "Second system"]),
+        Entry::Settings => l.pick(["亮度、振动与更多", "亮度、震動與更多", "Brightness, vibration, more"]),
+        Entry::Reboot => l.pick(["重启或关机", "重啟或關機", "Reboot or power off"]),
+        Entry::Wipe => l.pick(["清除数据", "清除資料", "Erase data"]),
+        Entry::SkywardUpdate => l.pick(["检查新版本", "檢查新版本", "Check for updates"]),
+        Entry::HomeOrder => l.pick(["经典首页排序", "經典首頁排序", "Classic home order"]),
+        Entry::FileTransfer => l.pick(["adb 与文件传输", "adb 與檔案傳輸", "ADB and file transfer"]),
+        Entry::Decrypt => l.pick(["解密 data 分区", "解密 data 分割區", "Decrypt the data partition"]),
+        Entry::Terminal => l.pick(["命令行", "命令列", "Command line"]),
+        Entry::Partitions => l.pick(["分区管理", "分割區管理", "Partitions"]),
+        Entry::Serve => l.pick(["无线传文件", "無線傳檔案", "Wireless file server"]),
+        Entry::Fetch => l.pick(["网络下载", "網路下載", "Download"]),
+        Entry::Avb => l.pick(["校验启动", "校驗啟動", "Verified boot"]),
+        Entry::Root => l.pick(["Root 管理", "Root 管理", "Root"]),
+        Entry::Update => l.pick(["系统更新", "系統更新", "System update"]),
+        Entry::Logs => l.pick(["导出日志", "匯出記錄", "Export logs"]),
+        Entry::Charge => l.pick(["充电设置", "充電設定", "Charging"]),
+        Entry::Usb => l.pick(["U 盘管理", "USB 隨身碟管理", "USB drive"]),
+        Entry::Relabel => l.pick(["修复 SELinux 上下文", "修復 SELinux 上下文", "Fix SELinux contexts"]),
+        Entry::Tasks => l.pick(["任务", "任務", "Tasks"]),
+        Entry::Record => l.pick(["录屏", "錄影", "Screen recording"]),
+        Entry::Mount => l.pick(["挂载分区", "掛載分割區", "Mount partitions"]),
+        Entry::Filesystems => l.pick(["文件系统", "檔案系統", "Filesystems"]),
+        Entry::Shutdown => l.pick(["关机", "關機", "Power off"]),
+    })
+}
+
+/// 全部功能（2026-12-28）：Madrid 皮肤下也能一眼找到所有首页条目，点一条直接
+/// 打开；想摆到 Madrid 首页的工具格，去「编辑首页」挑。
+pub fn all_entries(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let entries: Vec<Entry> = crate::app::ALL_ORDER.iter().copied().filter(|entry| home_offers(cx, *entry)).collect();
+    let rows: Vec<Row> = entries
+        .iter()
+        .map(|entry| Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Arrow))
+        .collect();
+    let list = widgets::list(&mut c, t, f, top, &rows);
+    out.extend(hits(&list.rows, &entries.iter().map(|entry| entry.action()).collect::<Vec<_>>()));
+    let note = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        list.bottom,
+        l.pick([
+            "这里列出全部功能，点一条直接打开；想换到首页的工具格，点首页「工具」右上角的铅笔。",
+            "這裡列出全部功能，點一條直接打開；想換到首頁的工具格，點首頁「工具」右上角的鉛筆。",
+            "Every feature in one list: tap one to open it. To put one on the home tools grid, use the pencil on the Tools card.",
+        ]),
+    );
+    Frame::new(t, fit(c, t, note), out, l.pick(["全部功能", "全部功能", "All features"]), top)
+}
+
+/// 编辑首页（2026-12-28）：Madrid 皮肤的三张行动卡与八个工具格，各一列。
+/// 点一条拎起来，再点同列另一条放到它前面，再点自己放下；右侧圆钮移除；
+/// 下面「可添加」里点一条加到该列末尾（行动卡最多 3、工具格最多 8）。
+pub fn madrid_edit(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let hint = l.pick([
+        "点一条拎起来，再点同列另一条放到它前面；再点自己放下。右侧圆钮移除。",
+        "點一條拎起來，再點同列另一條放到它前面；再點自己放下。右側圓鈕移除。",
+        "Tap an entry to pick it up, tap another in the same list to put it before it; tap itself to drop it. The round button removes it.",
+    ]);
+    let lists: [(u8, Vec<Entry>, usize, Text); 2] = [
+        (0, s.madrid_actions.clone(), 3, ["行动卡", "行動卡", "Action cards"]),
+        (1, s.madrid_tools.clone(), 8, ["工具格", "工具格", "Tools"]),
+    ];
+    let mut y = top;
+    for (which, chosen, max, title) in lists {
+        let label = format!("{} · {}/{}", l.pick(title), chosen.len(), max);
+        y = widgets::section_bar(&mut c, t, f, y, &label);
+        if chosen.is_empty() {
+            y = widgets::footnote(&mut c, t, f, y, l.pick(["这一列是空的，从下面「可添加」里挑", "這一列是空的，從下面「可新增」裡挑", "Nothing here yet: add from the list below"]));
+        } else {
+            let rows: Vec<Row> = chosen
+                .iter()
+                .map(|entry| {
+                    let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Button);
+                    if s.madrid_pick == Some((which, *entry)) {
+                        row = row.subtitle(hint);
+                    }
+                    row
+                })
+                .collect();
+            let list = widgets::list(&mut c, t, f, y, &rows);
+            let actions: Vec<Action> = chosen
+                .iter()
+                .map(|entry| match s.madrid_pick {
+                    Some((picked_list, picked)) if picked_list == which && picked == *entry => Action::MadridPick(which, *entry),
+                    Some((picked_list, _)) if picked_list == which => Action::MadridPlace(which, *entry),
+                    _ => Action::MadridPick(which, *entry),
+                })
+                .collect();
+            out.extend(hits(&list.rows, &actions));
+            // 每行右端一枚圆钮：把这一条从这一列移除。
+            let d = m.dp(30.0);
+            for (k, row) in list.rows.iter().enumerate() {
+                let cx0 = row.x + row.w - m.inner - d / 2.0;
+                let cy0 = row.y + row.h / 2.0;
+                widgets::icon_button(&mut c, t, cx0, cy0, d, t.pal.subtitle, Icon::Wipe);
+                out.push(Hit {
+                    rect: Rect::new(cx0 - d / 2.0 - m.dp(6.0), cy0 - d / 2.0 - m.dp(6.0), d + m.dp(12.0), d + m.dp(12.0)),
+                    action: Action::MadridRemove(which, chosen[k]),
+                });
+            }
+            y = list.bottom;
+        }
+        // 可添加：所有还没在这一列里的条目（这台机上能用的）。
+        if chosen.len() >= max {
+            y = widgets::footnote(&mut c, t, f, y, l.pick(["已选满：先移除一个，再从下面换别的", "已選滿：先移除一個，再從下面換別的", "Full: remove one before adding another"]));
+        } else {
+            let candidates: Vec<Entry> = crate::app::ALL_ORDER.iter().copied().filter(|entry| home_offers(cx, *entry) && !chosen.contains(entry)).collect();
+            let label = format!("{} · {}", l.pick(["可添加", "可新增", "Add"]), l.pick(title));
+            y = widgets::section(&mut c, t, f, y, &label);
+            if candidates.is_empty() {
+                y = widgets::footnote(&mut c, t, f, y, l.pick(["没有可添加的了", "沒有可新增的了", "Nothing left to add"]));
+            } else {
+                let rows: Vec<Row> = candidates
+                    .iter()
+                    .map(|entry| Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Arrow))
+                    .collect();
+                let list = widgets::list(&mut c, t, f, y, &rows);
+                let actions: Vec<Action> = candidates.iter().map(|entry| Action::MadridAdd(which, *entry)).collect();
+                out.extend(hits(&list.rows, &actions));
+                y = list.bottom;
+            }
+        }
+        y += m.dp(10.0);
+    }
+    // 恢复默认。
+    let reset = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["恢复默认布局", "恢復預設佈局", "Restore the default layout"]))]);
+    out.extend(hits(&reset.rows, &[Action::MadridHomeReset]));
+    let note = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        reset.bottom,
+        l.pick([
+            "行动卡最多 3 个、工具格最多 8 个；首页「工具」卡片上的「全部 ›」能看全部功能。",
+            "行動卡最多 3 個、工具格最多 8 個；首頁「工具」卡片上的「全部 ›」能看全部功能。",
+            "Up to 3 action cards and 8 tools. The All › link on the Tools card lists every feature.",
+        ]),
+    );
+    Frame::new(t, fit(c, t, note), out, l.pick(["编辑首页", "編輯首頁", "Edit home"]), top)
+}
+
 pub fn home(cx: &Ctx) -> Frame {
+    // Madrid 皮肤的首页是另一套仪表盘（2026-12-28，M2）；经典皮肤走下面原有的。
+    if cx.state.skin == crate::theme::Skin::Madrid {
+        return home_madrid(cx);
+    }
     let (t, f, i, s, l) = (cx.t, cx.f, cx.info, cx.state, cx.state.lang);
     // 四屏：条目全展开时三屏装不下最后一条（2026-12-02，上游 v0.5.42）。
     let mut c = long_page_n(cx, 4);
@@ -1499,20 +2088,55 @@ pub fn settings(cx: &Ctx) -> Frame {
     let mut c = long_page(cx);
     let mut out = Vec::new();
     let top = t.m.content_top;
-    let themes = widgets::theme_picker(&mut c, t, f, l, top + t.m.dp(8.9));
-    // 四套主题：亮、暗、柔光、暗光，按 id 选（2026-11-28）。
-    out.extend(hits(&themes.rows, &[Action::Theme(0), Action::Theme(1), Action::Theme(2), Action::Theme(3)]));
-    // 主题颜色紧跟着四套主题：壁纸、前景、压暗、磁贴底色都在那一页
-    // （2026-11-28 主人要求挪到亮度上面）。
-    let accent = widgets::list(
-        &mut c,
-        t,
-        f,
-        themes.bottom + t.m.card_gap,
-        &[Row::new(l.pick(["主题颜色", "主題顏色", "Colours"])).icon(PURPLE, Icon::Gear).trail(Trail::Arrow)],
-    );
-    out.extend(hits(&accent.rows, &[Action::Open(Screen::Accent)]));
-    let mut y = widgets::section(&mut c, t, f, accent.bottom, l.pick(["亮度", "亮度", "Brightness"]));
+    // Madrid 皮肤：经典的四套主题与「主题颜色」在 Madrid 下不起作用，换成一行
+    // 「外观」直接进 Madrid 的主题页（2026-12-28）。
+    let after_style = if s.skin == crate::theme::Skin::Madrid {
+        let look = widgets::list(
+            &mut c,
+            t,
+            f,
+            top + t.m.dp(8.9),
+            &[Row::new(l.pick(["外观", "外觀", "Appearance"]))
+                .icon(PURPLE, Icon::Gear)
+                .subtitle(l.pick([
+                    "主题配色、强调色、内置壁纸与自动夜间，以及切换回经典界面",
+                    "主題配色、強調色、內建桌布與自動夜間，以及切換回經典介面",
+                    "Colour schemes, accents, built-in wallpapers and night switching, plus the way back to the classic skin",
+                ]))
+                .trail(Trail::Arrow)],
+        );
+        out.extend(hits(&look.rows, &[Action::Open(Screen::UiStyle)]));
+        look.bottom
+    } else {
+        let themes = widgets::theme_picker(&mut c, t, f, l, top + t.m.dp(8.9));
+        // 四套主题：亮、暗、柔光、暗光，按 id 选（2026-11-28）。
+        out.extend(hits(&themes.rows, &[Action::Theme(0), Action::Theme(1), Action::Theme(2), Action::Theme(3)]));
+        // 主题颜色紧跟着四套主题：壁纸、前景、压暗、磁贴底色都在那一页
+        // （2026-11-28 主人要求挪到亮度上面）。
+        let accent = widgets::list(
+            &mut c,
+            t,
+            f,
+            themes.bottom + t.m.card_gap,
+            &[Row::new(l.pick(["主题颜色", "主題顏色", "Colours"])).icon(PURPLE, Icon::Gear).trail(Trail::Arrow)],
+        );
+        out.extend(hits(&accent.rows, &[Action::Open(Screen::Accent)]));
+        // 界面风格：经典 / Madrid（2026-12-28）。
+        let skin_name = l.pick(match s.skin {
+            crate::theme::Skin::Classic => ["经典", "經典", "Classic"],
+            crate::theme::Skin::Madrid => ["Madrid", "Madrid", "Madrid"],
+        });
+        let style = widgets::list(
+            &mut c,
+            t,
+            f,
+            accent.bottom + t.m.card_gap,
+            &[Row::new(l.pick(["界面风格", "介面風格", "Interface style"])).trail(Trail::Value(skin_name))],
+        );
+        out.extend(hits(&style.rows, &[Action::Open(Screen::UiStyle)]));
+        style.bottom
+    };
+    let mut y = widgets::section(&mut c, t, f, after_style, l.pick(["亮度", "亮度", "Brightness"]));
     let off = fmt::screen_off(l, SCREEN_OFF[s.screen_off]);
     let below = Row::new(l.pick(SCREEN_TIMEOUT)).trail(Trail::Value(&off));
     let slider = widgets::slider_card(&mut c, t, f, y, Caption::Sun, l.pick(["屏幕亮度", "螢幕亮度", "Screen brightness"]), s.brightness, Some(below), 4);
@@ -1552,6 +2176,398 @@ pub fn settings(cx: &Ctx) -> Frame {
     // 终端不在这里：同一个东西开两个入口反而添乱（2026-11-17）。关于与更新
     // 也一样，更新在首页底部单独一栏。
     Frame::new(t, fit(c, t, bottom), out, l.pick(SETTINGS), top)
+}
+
+/// 界面风格（皮肤）：经典或 Madrid；Madrid 下再选底色方案、强调色与自动
+/// 夜间（2026-12-28）。
+pub fn ui_style(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let title = l.pick(["界面风格", "介面風格", "Interface style"]);
+
+    // Madrid 皮肤：这套页面画成 madrid 的「外观」页 —— 四套底色预览卡、强调色、
+    // 壁纸入口与自动夜间（2026-12-28）。
+    if s.skin == crate::theme::Skin::Madrid {
+        return ui_style_madrid(cx);
+    }
+
+    // 经典界面：两种风格各一行，带一句说明。
+    let y = widgets::section_first(&mut c, t, f, top, title);
+    let mut rows = Vec::new();
+    let mut actions = Vec::new();
+    for skin in crate::theme::Skin::ALL {
+        let (name, note) = match skin {
+            crate::theme::Skin::Classic => (
+                l.pick(["经典", "經典", "Classic"]),
+                l.pick([
+                    "原有界面：四套主题、自定义强调色与壁纸、可编辑的首页分组与控制中心磁贴",
+                    "原有介面：四套主題、自訂強調色與桌布、可編輯的首頁分組與控制中心磁貼",
+                    "The original pages: four themes, custom accent and wallpaper, editable home groups and tiles",
+                ]),
+            ),
+            crate::theme::Skin::Madrid => (
+                l.pick(["Madrid", "Madrid", "Madrid"]),
+                l.pick([
+                    "Madrid 配色：曜石 / 石墨 / 极夜 / 晨雾四套底色、八种强调色与自动夜间",
+                    "Madrid 配色：曜石 / 石墨 / 極夜 / 晨霧四套底色、八種強調色與自動夜間",
+                    "Madrid colours: Obsidian, Graphite, Midnight and Dawn, eight accents and night switching",
+                ]),
+            ),
+        };
+        rows.push(Row::new(name).subtitle(note).trail(Trail::Check(s.skin == skin)));
+        actions.push(Action::Skin(skin));
+    }
+    let skins = widgets::list(&mut c, t, f, y, &rows);
+    out.extend(hits(&skins.rows, &actions));
+    let mut y = skins.bottom;
+
+    y = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        y + m.card_gap,
+        l.pick([
+            "经典界面继续在「主题颜色」页里设置四套主题（亮、暗、柔光、暗光）、自定义强调色与壁纸；切到 Madrid 后，首页、快捷面板、安装页、外观与内置壁纸都换成 Madrid 风格。",
+            "經典介面繼續在「主題顏色」頁裡設定四套主題（亮、暗、柔光、暗光）、自訂強調色與桌布；切到 Madrid 後，首頁、快捷面板、安裝頁、外觀與內建桌布都換成 Madrid 風格。",
+            "The classic pages keep their four themes, custom accent and wallpaper on the Colours page; the Madrid skin swaps the home page, quick shade, install pages, appearance and built-in wallpapers.",
+        ]),
+    );
+
+    Frame::new(t, fit(c, t, y), out, title, top)
+}
+
+/// Madrid 皮肤的外观页：照 madrid 的 theme 页 —— 四套底色以 2×2 预览卡挑，
+/// 下方是强调色、壁纸入口与自动夜间，末尾留切回经典界面的入口（2026-12-28）。
+fn ui_style_madrid(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let title = l.pick(["外观", "外觀", "Appearance"]);
+    let gap = m.dp(12.0);
+    let w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+    let h = m.dp(140.0);
+    for (i, kind) in crate::theme::MadridKind::ALL.iter().enumerate() {
+        let x = m.margin + (i % 2) as f32 * (w + gap);
+        let y = top + (i / 2) as f32 * (h + gap);
+        let mut pal = *kind.palette();
+        if let Some(color) = s.madrid_accent.color(kind.dark()) {
+            pal.accent = color;
+        }
+        c.fill_round_rect(x, y, w, h, m.dp(22.0), pal.card);
+        // 一张缩小的页面：底色、卡片、标题与一枚开关。
+        let (px, py) = (x + m.dp(10.0), y + m.dp(10.0));
+        let (pw, ph) = (w - m.dp(20.0), m.dp(64.0));
+        c.fill_round_rect(px, py, pw, ph, m.dp(12.0), pal.bg);
+        c.fill_round_rect(px + m.dp(9.0), py + m.dp(10.0), pw * 0.42, m.dp(5.0), m.dp(2.5), pal.text);
+        c.fill_round_rect(px + m.dp(9.0), py + m.dp(19.0), pw * 0.28, m.dp(4.0), m.dp(2.0), pal.subtitle);
+        let (kx, ky) = (px + m.dp(9.0), py + m.dp(29.0));
+        let (kw, kh) = (pw - m.dp(18.0), m.dp(27.0));
+        c.fill_round_rect(kx, ky, kw, kh, m.dp(8.0), pal.card);
+        c.fill_round_rect(kx + m.dp(7.0), ky + m.dp(8.0), kw * 0.42, m.dp(4.0), m.dp(2.0), pal.text);
+        c.fill_round_rect(kx + m.dp(7.0), ky + m.dp(15.0), kw * 0.27, m.dp(3.5), m.dp(1.75), pal.subtitle);
+        let tw = m.dp(18.0);
+        let th = m.dp(9.0);
+        let tx = kx + kw - m.dp(7.0) - tw;
+        let ty = ky + kh / 2.0 - th / 2.0;
+        c.fill_round_rect(tx, ty, tw, th, th / 2.0, pal.accent);
+        c.fill_circle(tx + tw - th / 2.0, ty + th / 2.0, th / 2.0 - m.dp(1.2), pal.bg);
+        let (name, note) = madrid_kind_text(l, *kind);
+        c.text_top(&f.heading, name, x + m.dp(14.0), y + m.dp(82.0), m.row_title_px, pal.text, Some(w - m.dp(28.0)));
+        c.text_top(&f.body, note, x + m.dp(14.0), y + m.dp(104.0), m.sub_px, pal.subtitle, Some(w - m.dp(28.0)));
+        if s.madrid_theme == *kind {
+            c.stroke_round_rect(x + m.dp(1.0), y + m.dp(1.0), w - m.dp(2.0), h - m.dp(2.0), m.dp(21.0), m.dp(2.0), pal.accent);
+        }
+        out.push(Hit { rect: Rect::new(x, y, w, h), action: Action::MadridKind(*kind) });
+    }
+    let grid_bottom = top + 2.0 * (h + gap) - gap;
+
+    // 强调色：跟随配色一行 + 八种预设色块。
+    let label = widgets::section(&mut c, t, f, grid_bottom + m.dp(18.0), l.pick(["强调色", "強調色", "Accent colour"]));
+    let follow = widgets::list(
+        &mut c,
+        t,
+        f,
+        label,
+        &[Row::new(l.pick(["跟随配色", "跟隨配色", "Use the scheme's own"])).trail(Trail::Check(
+            s.madrid_accent == crate::theme::MadridAccent::Theme,
+        ))],
+    );
+    out.extend(hits(&follow.rows, &[Action::MadridAccent(crate::theme::MadridAccent::Theme)]));
+    let card_y = follow.bottom + m.card_gap;
+    let card_h = m.dp(74.0);
+    c.fill_round_rect(m.margin, card_y, m.w as f32 - m.margin * 2.0, card_h, m.card_radius, t.pal.card);
+    let accents = crate::theme::MadridAccent::PRESETS;
+    let d = m.dp(34.0);
+    let gaps = (accents.len() as f32) - 1.0;
+    let inner_w = m.w as f32 - m.margin * 2.0 - m.inner * 2.0;
+    let step = (inner_w - d) / gaps;
+    let cy = card_y + card_h / 2.0;
+    for (i, accent) in accents.iter().enumerate() {
+        let ax = m.margin + m.inner + d / 2.0 + i as f32 * step;
+        let color = accent.color(s.madrid_theme.dark()).unwrap_or(t.pal.accent);
+        c.fill_circle(ax, cy, d / 2.0, color);
+        if s.madrid_accent == *accent {
+            c.stroke_circle(ax, cy, d / 2.0 + m.dp(4.0), m.dp(2.0), t.pal.text);
+        }
+        let reach = m.dp(19.0);
+        out.push(Hit { rect: Rect::new(ax - reach, cy - reach, reach * 2.0, reach * 2.0), action: Action::MadridAccent(*accent) });
+    }
+    let mut y = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        card_y + card_h,
+        l.pick([
+            "八种强调色：蓝、绿、紫、橙、粉、红、青、金。选中的颜色用于开关、滑块与高亮；重新选择配色会恢复该配色自带的强调色。",
+            "八種強調色：藍、綠、紫、橙、粉、紅、青、金。選中的顏色用於開關、滑桿與高亮；重新選擇配色會恢復該配色自帶的強調色。",
+            "Eight accents: blue, green, purple, orange, pink, red, teal and gold. The chosen colour paints switches, sliders and highlights; picking a scheme again brings its own accent back.",
+        ]),
+    );
+
+    // 壁纸：进选择页。
+    let wp = widgets::list(
+        &mut c,
+        t,
+        f,
+        y + m.dp(8.0),
+        &[Row::new(l.pick(["壁纸", "桌布", "Wallpaper"])).trail(Trail::Value(l.pick(madrid_wallpaper_name(s.madrid_wallpaper))))],
+    );
+    out.extend(hits(&wp.rows, &[Action::Open(Screen::UiWallpaper)]));
+    y = wp.bottom;
+
+    // 自动夜间。
+    let night = widgets::list(
+        &mut c,
+        t,
+        f,
+        y + m.dp(8.0),
+        &[Row::new(l.pick(["夜间自动深色", "夜間自動深色", "Dark at night"]))
+            .subtitle(l.pick([
+                "按所选时区，07:00–19:00 使用晨雾（浅色），其余时间使用曜石（深色）",
+                "按所選時區，07:00–19:00 使用晨霧（淺色），其餘時間使用曜石（深色）",
+                "By the chosen time zone: Dawn from 07:00 to 19:00, Obsidian for the rest",
+            ]))
+            .trail(Trail::Switch(s.madrid_night))],
+    );
+    out.extend(hits(&night.rows, &[Action::Toggle(Switch::MadridNight)]));
+    y = widgets::footnote(
+        &mut c,
+        t,
+        f,
+        night.bottom,
+        l.pick([
+            "只换配色，页面布局不变；开启后按时间自动切换昼夜，上面选的配色暂不生效。",
+            "只換配色，頁面佈局不變；開啟後按時間自動切換晝夜，上面選的配色暫不生效。",
+            "Colours only: the layout stays. When night switching is on it swaps day and night by the clock and sets the scheme above aside.",
+        ]),
+    );
+
+    // 切回经典界面。
+    let y0 = widgets::section(&mut c, t, f, y + m.dp(18.0), l.pick(["界面风格", "介面風格", "Interface style"]));
+    let skins = widgets::list(
+        &mut c,
+        t,
+        f,
+        y0,
+        &[
+            Row::new(l.pick(["经典", "經典", "Classic"]))
+                .subtitle(l.pick([
+                    "原有界面：四套主题、自定义强调色与相册壁纸、可编辑的首页分组与控制中心磁贴",
+                    "原有介面：四套主題、自訂強調色與相簿桌布、可編輯的首頁分組與控制中心磁貼",
+                    "The original pages: four themes, custom accent and photo wallpaper, editable home groups and tiles",
+                ]))
+                .trail(Trail::Check(false)),
+            Row::new(l.pick(["Madrid", "Madrid", "Madrid"]))
+                .subtitle(l.pick([
+                    "仪表盘首页、快捷面板、安装页 v2、外观与内置壁纸",
+                    "儀表板首頁、快捷面板、安裝頁 v2、外觀與內建桌布",
+                    "Dashboard home, quick shade, install v2, appearance and built-in wallpapers",
+                ]))
+                .trail(Trail::Check(true)),
+        ],
+    );
+    out.extend(hits(&skins.rows, &[Action::Skin(crate::theme::Skin::Classic), Action::Skin(crate::theme::Skin::Madrid)]));
+    Frame::new(t, fit(c, t, skins.bottom), out, title, top)
+}
+
+/// Madrid 底色的名字与一句说明，照 madrid 的 theme 页。
+fn madrid_kind_text(l: Lang, kind: crate::theme::MadridKind) -> (&'static str, &'static str) {
+    use crate::theme::MadridKind::*;
+    match kind {
+        Obsidian => (l.pick(["曜石", "曜石", "Obsidian"]), l.pick(["黑底 · 绿强调", "黑底 · 綠強調", "Black ground, green accent"])),
+        Graphite => (l.pick(["石墨", "石墨", "Graphite"]), l.pick(["深灰底 · 蓝强调", "深灰底 · 藍強調", "Deep grey, blue accent"])),
+        Midnight => (l.pick(["极夜", "極夜", "Midnight"]), l.pick(["纯黑底 · 橙强调", "純黑底 · 橙強調", "Black ground, orange accent"])),
+        Dawn => (l.pick(["晨雾", "晨霧", "Dawn"]), l.pick(["浅色底 · 靛蓝强调", "淺色底 · 靛藍強調", "Light ground, indigo accent"])),
+    }
+}
+
+/// Madrid 内置壁纸的名字：0 无、1 山脊、2 轨道、3 点阵。
+fn madrid_wallpaper_name(which: u8) -> Text {
+    match which {
+        1 => ["山脊", "山脊", "Ridge"],
+        2 => ["轨道", "軌道", "Orbit"],
+        3 => ["点阵", "點陣", "Dots"],
+        _ => ["无", "無", "None"],
+    }
+}
+
+/// 山脊壁纸的一层：每段折线底下填到 base，折线本身描一条混了强调色的边。
+fn madrid_wallpaper_ridge_layer(c: &mut Canvas, x0: f32, y0: f32, w: f32, h: f32, pts: &[(f32, f32)], base: f32, fill: Rgba, edge: Rgba, thick: f32) {
+    for p in pts.windows(2) {
+        let (ax, ay) = (x0 + p[0].0 * w, y0 + p[0].1 * h);
+        let (bx, by) = (x0 + p[1].0 * w, y0 + p[1].1 * h);
+        c.fill_convex(&[(ax, ay), (bx, by), (bx, base), (ax, base)], fill);
+        c.line(ax, ay, bx, by, thick, edge);
+    }
+    if base < y0 + h {
+        c.fill_rect(x0, base, w, y0 + h - base, fill);
+    }
+}
+
+/// Madrid 皮肤的首页内置壁纸，照 madrid 分支的程序化图案：山脊、轨道、点阵。
+/// 铺在首页卡片背后，卡片保持不透明；0 是纯色，不铺（2026-12-28）。
+fn paint_madrid_wallpaper(c: &mut Canvas, t: &Theme, which: u8) {
+    use crate::color::mix;
+    if which == 0 {
+        return;
+    }
+    let w = t.m.w as f32;
+    let h = t.m.h as f32;
+    let accent = t.pal.accent;
+    let thick = t.m.dp(1.0);
+    match which {
+        1 => {
+            c.fill_rect(0.0, 0.0, w, h, Rgba::rgb(0x0b, 0x14, 0x20));
+            for i in 0..28u32 {
+                let sx = w * (((i * 37) % 97) as f32 + 0.5) / 97.0;
+                let sy = t.m.dp(4.0) + t.m.dp(62.0) * (((i * 53) % 89) as f32 / 89.0);
+                c.fill_circle(sx, sy, t.m.dp(0.5) + t.m.dp(0.4) * (i % 2) as f32, mix(Rgba::rgb(0x0b, 0x14, 0x20), Rgba::rgb(255, 255, 255), 0.32));
+            }
+            c.fill_circle(w * 0.80, h * 0.047, t.m.dp(22.0), mix(accent, Rgba::rgb(255, 255, 255), 0.08));
+            let far = Rgba::rgb(0x39, 0x50, 0x66);
+            let mid = Rgba::rgb(0x22, 0x32, 0x47);
+            let near = Rgba::rgb(0x0a, 0x10, 0x17);
+            madrid_wallpaper_ridge_layer(c, 0.0, 0.0, w, h, &[(0.0, 0.64), (0.10, 0.50), (0.20, 0.60), (0.33, 0.39), (0.43, 0.57), (0.55, 0.48), (0.68, 0.65), (0.79, 0.55), (0.90, 0.64), (1.0, 0.57)], h * 0.64, far, mix(far, accent, 0.42), thick);
+            madrid_wallpaper_ridge_layer(c, 0.0, 0.0, w, h, &[(0.0, 0.77), (0.15, 0.63), (0.27, 0.73), (0.39, 0.55), (0.51, 0.74), (0.63, 0.62), (0.78, 0.79), (0.92, 0.68), (1.0, 0.74)], h * 0.77, mid, mix(mid, accent, 0.32), thick);
+            madrid_wallpaper_ridge_layer(c, 0.0, 0.0, w, h, &[(0.0, 0.88), (0.14, 0.77), (0.28, 0.88), (0.42, 0.76), (0.58, 0.92), (0.72, 0.80), (0.87, 0.92), (1.0, 0.82)], h * 0.88, near, mix(near, accent, 0.43), thick);
+        }
+        2 => {
+            c.fill_rect(0.0, 0.0, w, h, Rgba::rgb(0x0b, 0x0d, 0x14));
+            let cx = w * 0.70;
+            let cy = h * 0.045;
+            for (i, k) in [0.17f32, 0.29, 0.42, 0.56, 0.71].iter().enumerate() {
+                let r = w * *k;
+                c.stroke_circle(cx, cy, r, t.m.dp(1.0), mix(Rgba::rgb(0x2b, 0x30, 0x40), accent, i as f32 * 0.12));
+            }
+            c.fill_circle(cx - w * 0.42, cy + w * 0.42, t.m.dp(4.0), accent);
+            c.fill_circle(cx + w * 0.56, cy + w * 0.56, t.m.dp(4.0), Rgba::rgb(0x6e, 0xa8, 0xff));
+            c.fill_circle(cx, cy, t.m.dp(7.0), mix(accent, Rgba::rgb(255, 255, 255), 0.12));
+        }
+        3 => {
+            let bg = Rgba::rgb(0x0b, 0x0b, 0x0d);
+            c.fill_rect(0.0, 0.0, w, h, bg);
+            let step = t.m.dp(20.0);
+            let mut j = 0i32;
+            let mut y = step * 0.5;
+            while y < h {
+                let mut i = 0i32;
+                let mut x = step * 0.5;
+                while x < w {
+                    let t01 = 0.25 + 0.55 * (i as f32 / (w / step)) * (j as f32 / (h / step));
+                    let r = t.m.dp(0.8) + t.m.dp(0.6) * t01;
+                    let col = if (i * 17 + j * 31) % 43 == 0 { accent } else { mix(bg, Rgba::rgb(0xd1, 0xd7, 0xe0), 0.10 + t01 * 0.16) };
+                    c.fill_circle(x, y, r, col);
+                    i += 1;
+                    x += step;
+                }
+                j += 1;
+                y += step;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 一张壁纸的缩略示意，画在选择卡的预览区里。
+fn paint_madrid_wallpaper_sample(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, h: f32, which: u8) {
+    use crate::color::mix;
+    let thick = t.m.dp(0.67);
+    match which {
+        1 => {
+            c.fill_rect(x, y, w, h, Rgba::rgb(0x0b, 0x14, 0x20));
+            c.fill_circle(x + w * 0.78, y + h * 0.35, h * 0.15, t.pal.accent);
+            madrid_wallpaper_ridge_layer(c, x, y, w, h, &[(0.0, 0.62), (0.12, 0.42), (0.25, 0.62), (0.38, 0.34), (0.50, 0.60), (0.65, 0.48), (0.78, 0.68), (0.90, 0.55), (1.0, 0.68)], y + h * 0.75, Rgba::rgb(0x39, 0x50, 0x66), mix(Rgba::rgb(0x39, 0x50, 0x66), t.pal.accent, 0.42), thick);
+            madrid_wallpaper_ridge_layer(c, x, y, w, h, &[(0.0, 0.82), (0.16, 0.68), (0.30, 0.82), (0.46, 0.64), (0.62, 0.86), (0.78, 0.72), (0.92, 0.86), (1.0, 0.80)], y + h * 0.94, Rgba::rgb(0x1a, 0x28, 0x37), mix(Rgba::rgb(0x1a, 0x28, 0x37), t.pal.accent, 0.36), thick);
+        }
+        2 => {
+            c.fill_rect(x, y, w, h, Rgba::rgb(0x0b, 0x0d, 0x14));
+            let cx = x + w * 0.65;
+            let cy = y + h * 0.5;
+            for (i, k) in [0.17f32, 0.29, 0.42, 0.56].iter().enumerate() {
+                c.stroke_circle(cx, cy, h * *k, thick, mix(Rgba::rgb(0x2b, 0x30, 0x40), t.pal.accent, i as f32 * 0.14));
+            }
+            c.fill_circle(cx + h * 0.29 * 0.86, cy - h * 0.29 * 0.5, h * 0.035, t.pal.accent);
+            c.fill_circle(cx, cy, h * 0.04, mix(t.pal.accent, Rgba::rgb(255, 255, 255), 0.12));
+        }
+        3 => {
+            c.fill_rect(x, y, w, h, Rgba::rgb(0x0b, 0x0b, 0x0d));
+            let step = (h / 8.0).max(t.m.dp(3.0));
+            let mut yy = y + step * 0.5;
+            let mut j = 0;
+            while yy < y + h {
+                let mut xx = x + step * 0.5;
+                let mut i = 0;
+                while xx < x + w {
+                    let col = if (i + j * 3) % 23 == 0 { t.pal.accent } else { mix(Rgba::rgb(0x0b, 0x0b, 0x0d), Rgba::rgb(0xd1, 0xd7, 0xe0), 0.16 + ((i + j) % 5) as f32 * 0.03) };
+                    c.fill_circle(xx, yy, (h * 0.008).max(1.1), col);
+                    i += 1;
+                    xx += step;
+                }
+                j += 1;
+                yy += step;
+            }
+        }
+        _ => {
+            c.fill_rect(x, y, w, h, Rgba::rgb(0, 0, 0));
+            c.line(x + w * 0.38, y + h * 0.4, x + w * 0.62, y + h * 0.6, thick * 2.0, Rgba::rgb(0x3a, 0x3d, 0x44));
+            c.line(x + w * 0.62, y + h * 0.4, x + w * 0.38, y + h * 0.6, thick * 2.0, Rgba::rgb(0x3a, 0x3d, 0x44));
+        }
+    }
+}
+
+/// Madrid 皮肤的内置壁纸页：四张卡（无 / 山脊 / 轨道 / 点阵），选中描边。
+fn ui_wallpaper(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let gap = m.dp(12.0);
+    let w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
+    let h = m.dp(146.0);
+    for i in 0..4u8 {
+        let x = m.margin + (i % 2) as f32 * (w + gap);
+        let y = top + (i / 2) as f32 * (h + gap);
+        c.fill_round_rect(x, y, w, h, m.dp(22.0), t.pal.card);
+        paint_madrid_wallpaper_sample(&mut c, t, x + m.dp(10.0), y + m.dp(10.0), w - m.dp(20.0), h - m.dp(56.0), i);
+        c.text_top(&f.heading, l.pick(madrid_wallpaper_name(i)), x + m.dp(16.0), y + h - m.dp(37.0), m.row_title_px, t.pal.text, Some(w - m.dp(32.0)));
+        if s.madrid_wallpaper == i {
+            c.stroke_round_rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, m.dp(21.0), m.dp(2.0), t.pal.accent);
+        }
+        out.push(Hit { rect: Rect::new(x, y, w, h), action: Action::MadridWallpaper(i) });
+    }
+    let bottom = top + 2.0 * (h + gap) - gap;
+    let note = widgets::footnote(&mut c, t, f, bottom + m.dp(6.0), l.pick([
+        "壁纸显示在首页背景，卡片仍保持深色，文字清晰易读。",
+        "桌布顯示在首頁背景，卡片仍保持深色，文字清晰易讀。",
+        "The wallpaper sits behind the home page; the cards stay opaque so the text stays readable.",
+    ]));
+    Frame::new(t, c.crop_height(fitted(t, note)), out, l.pick(["壁纸", "桌布", "Wallpaper"]), top)
 }
 
 /// What the settings page says beside its Skyward update entry: an update
@@ -1713,7 +2729,7 @@ pub fn mount(cx: &Ctx) -> Frame {
 }
 
 /// Who made the recovery, as the About page names them under its version.
-const AUTHOR: &str = "© 2026 Skyward";
+const AUTHOR: &str = "© 2026 卑鄙坑Baby";
 
 /// The wordmark drawn over the About page's colour field.
 const WORDMARK: &str = "Skyward";
@@ -1753,6 +2769,12 @@ const DATA_PART: Text = ["data 分区", "data 分割區", "data partition"];
 
 /// 设备卡上那一排读数各自的说明：数值在上，这一行在下。
 const SLOT_NOW: Text = ["当前槽位", "當前槽位", "Current slot"];
+/// 规格/关于页里的 CPU 与 Wi-Fi 温度标签（2026-12-28，照 madrid）。
+const CPU_TEMPERATURE: Text = ["CPU 温度", "CPU 溫度", "CPU temperature"];
+const WIFI_TEMPERATURE: Text = ["Wi-Fi 温度", "Wi-Fi 溫度", "Wi-Fi temperature"];
+/// 编译人员与编译时间（2026-12-28，照 madrid）。
+const BUILT_BY: Text = ["编译人员", "編譯人員", "Built by"];
+const BUILT_AT: Text = ["编译时间", "編譯時間", "Built at"];
 const DATA_FIGURE: Text = ["数据分区", "資料分區", "Data"];
 const FREE_SPACE: Text = ["可用空间", "可用空間", "Free space"];
 const CHARGING_NOW: Text = ["充电中", "充電中", "Charging"];
@@ -1810,10 +2832,29 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
     if let Some(p) = i.panel {
         specs.push((l.pick(RESOLUTION), fmt::panel(p)));
     }
+    // CPU 与 Wi-Fi 温度（2026-12-28）：有读数的才列。
+    if let Some(v) = i.temperatures.cpu {
+        specs.push((l.pick(CPU_TEMPERATURE), fmt::celsius(v)));
+    }
+    if let Some(v) = i.temperatures.wifi {
+        specs.push((l.pick(WIFI_TEMPERATURE), fmt::celsius(v)));
+    }
     let y = widgets::spec_card(c, t, f, summary.bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
     let links = widgets::list_toned(c, t, f, y + m.card_gap, &[Row::new(l.pick(SPECS)), Row::new(l.pick(LOGS))], &tone);
     out.extend(hits(&links.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::Logs)]));
-    (out, summary.rows[0].y, links.bottom)
+    // 编译信息（照 madrid，2026-12-28）：编译人员与编译时间各一行。
+    let built = widgets::list_toned(
+        c,
+        t,
+        f,
+        links.bottom + m.card_gap,
+        &[
+            Row::new(l.pick(BUILT_BY)).trail(Trail::Text(env!("SKYWARD_BUILD_BY"))),
+            Row::new(l.pick(BUILT_AT)).trail(Trail::Text(env!("SKYWARD_BUILD_TIME"))),
+        ],
+        &tone,
+    );
+    (out, summary.rows[0].y, built.bottom)
 }
 
 /// Every reading the recovery has, modelled on the stock「全部参数与信息」.
@@ -1853,6 +2894,8 @@ pub fn specs(cx: &Ctx) -> Frame {
     }
     y = widgets::info_card(&mut c, t, f, y + gap, &[
         (l.pick(["Recovery 版本", "Recovery 版本", "Recovery version"]), format!("{HOME_TITLE} {RUNNING}")),
+        (l.pick(BUILT_BY), env!("SKYWARD_BUILD_BY").to_string()),
+        (l.pick(BUILT_AT), env!("SKYWARD_BUILD_TIME").to_string()),
         (l.pick(["内核版本", "核心版本", "Kernel version"]), i.kernel.clone()),
     ]);
 
@@ -1884,6 +2927,13 @@ pub fn specs(cx: &Ctx) -> Frame {
         }
         if let Some(v) = b.voltage {
             rows.push((l.pick(["电压", "電壓", "Voltage"]), fmt::volts(v)));
+        }
+        // CPU 与 Wi-Fi 温度（照 madrid，2026-12-28）。
+        if let Some(v) = i.temperatures.cpu {
+            rows.push((l.pick(CPU_TEMPERATURE), fmt::celsius(v)));
+        }
+        if let Some(v) = i.temperatures.wifi {
+            rows.push((l.pick(WIFI_TEMPERATURE), fmt::celsius(v)));
         }
         y = widgets::info_card(&mut c, t, f, y + gap, &rows);
     }
@@ -2227,7 +3277,288 @@ pub fn reboot(cx: &Ctx) -> Frame {
 
 /// Installing, opened from the home page: the system on the phone now, and
 /// where a package can come from.
+/// 画在 Madrid 安装页选项卡片里的小开关（整行才是命中区）。
+fn madrid_switch(c: &mut Canvas, t: &Theme, x: f32, cy: f32, on: bool) {
+    let m = &t.m;
+    let w = m.dp(34.67);
+    let h = m.dp(18.67);
+    let r = h / 2.0;
+    c.fill_round_rect(x, cy - r, w, h, r, if on { t.pal.accent } else { crate::color::mix(t.pal.card, t.pal.text, 0.10) });
+    let kr = (h - m.dp(4.0)) / 2.0;
+    let kx = if on { x + w - r } else { x + r };
+    c.fill_circle(kx, cy, kr, Rgba::rgb(255, 255, 255));
+}
+
+/// Madrid 皮肤下的安装页 v2（2026-12-28，M2）：顶部「当前系统 + 目标槽位」摘要卡、
+/// 安装方式（内部存储主卡 + U 盘 / adb sideload 两卡）、安装包格式卡、选项卡、
+/// 备份提示卡。布局取自 madrid 分支的 install()；选项换成本仓库有的三样：验证
+/// 签名、自动重新刷入 Skyward、电量门槛。
+fn install_madrid(cx: &Ctx) -> Frame {
+    let (t, f, i, s, l) = (cx.t, cx.f, cx.info, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let top = m.content_top;
+    let x = m.margin;
+    let w = m.w as f32 - x * 2.0;
+    let mut out = Vec::new();
+    let accent = t.pal.accent;
+    let bright = 0.2126 * accent.r as f32 + 0.7152 * accent.g as f32 + 0.0722 * accent.b as f32;
+    let on_accent = if bright > 150.0 { Rgba::rgb(7, 14, 11) } else { Rgba::rgb(255, 255, 255) };
+    let hair = m.dp(0.67);
+    let edge = crate::color::mix(t.pal.card, t.pal.text, if t.dark { 0.10 } else { 0.08 });
+    let hairline = crate::color::mix(t.pal.card, t.pal.text, if t.dark { 0.12 } else { 0.10 });
+    let r_card = m.dp(16.0);
+
+    let data = &s.data;
+    let (storage, from_storage) = if data.storage_open() {
+        (l.pick(["选择内部存储中的更新包或镜像", "選擇內部儲存空間中的更新檔或映像檔", "Choose a package or image in internal storage"]), Action::Open(Screen::Choose(Place::Storage)))
+    } else if *data == Data::Erased {
+        (l.pick(DATA_ERASED), Action::Open(Screen::Decrypt))
+    } else {
+        (l.pick(DECRYPT_NEEDED), Action::Open(Screen::Decrypt))
+    };
+    let usb = match &s.usb_drive {
+        Some(UsbDrive::Shown) => l.pick(["选择 U 盘中的更新包或镜像", "選擇 USB 隨身碟中的更新檔或映像檔", "Choose a package or image on the USB drive"]),
+        Some(UsbDrive::Unreadable(_)) => l.pick(USB_DRIVE_UNREADABLE),
+        None => l.pick(USB_DRIVE_WANTED),
+    };
+    let sideload = l.pick(["在电脑上运行 adb sideload", "在電腦上執行 adb sideload", "Run adb sideload on the computer"]);
+
+    // ===== 顶部摘要：当前系统 + 槽位框（当前 → 目标）=====
+    let sy = top;
+    let sh = m.dp(110.0);
+    c.fill_round_rect(x, sy, w, sh, r_card, t.pal.card);
+    c.stroke_round_rect(x, sy, w, sh, r_card, hair, edge);
+    let lx = x + m.dp(13.33);
+    c.text_vc(&f.body, l.pick(["当前系统", "目前系統", "Current system"]), lx, sy + m.dp(13.0), m.dp(8.67), t.pal.subtitle, None);
+    let os_text = i.os_version.clone().unwrap_or_else(|| "—".to_string());
+    c.text_vc(&f.strong, &os_text, lx, sy + m.dp(30.67), m.dp(14.67), t.pal.text, Some(w - m.dp(94.0)));
+    let mut subline = String::new();
+    if let Some(android) = &i.android {
+        subline.push_str(&format!("Android {android}"));
+    }
+    if let Some(p) = &i.security_patch {
+        if !subline.is_empty() {
+            subline.push_str(" · ");
+        }
+        subline.push_str(&format!("{} {:04}-{:02}-{:02}", l.pick(SECURITY_PATCH), p.year, p.month, p.day));
+    }
+    c.text_vc(&f.body, &subline, lx, sy + m.dp(46.67), m.dp(8.33), t.pal.subtitle, Some(w - m.dp(94.0)));
+    c.fill_rect(lx, sy + m.dp(58.0), w - m.dp(26.67), hair, hairline);
+    if let Some(slot) = i.slot {
+        let (this_slot, next_slot) = (slot.letter(), slot.other().letter());
+        let detail = tr!(
+            l,
+            "{this_slot}，系统更新将安装到槽位 {next_slot}",
+            "{this_slot}，系統更新將安裝到槽位 {next_slot}",
+            "{this_slot}, and a system update installs to slot {next_slot}"
+        );
+        c.text_vc(&f.body, &detail, lx, sy + m.dp(74.0), m.dp(8.67), accent, Some(w - m.dp(40.0)));
+        let bs = m.dp(29.33);
+        let box_gap = m.dp(13.33);
+        let right = x + w - m.dp(13.33);
+        let bx = right - bs * 2.0 - box_gap;
+        let by = sy + m.dp(14.0);
+        let label_y = sy + m.dp(7.33);
+        let px = m.dp(7.33);
+        for (label, cx0) in [
+            (l.pick(["当前", "目前", "Current"]), bx + bs / 2.0),
+            (l.pick(["目标槽位", "目標槽位", "Target slot"]), bx + bs + box_gap + bs / 2.0),
+        ] {
+            let lw = c.text_width(&f.body, label, px);
+            c.text_vc(&f.body, label, cx0 - lw / 2.0, label_y, px, t.pal.subtitle, None);
+        }
+        c.fill_round_rect(bx, by, bs, bs, m.dp(10.0), accent);
+        c.text_center(&f.strong, &slot.letter().to_string(), bx + bs / 2.0, by + bs / 2.0, m.dp(14.67), on_accent);
+        let ax = bx + bs + box_gap;
+        c.fill_round_rect(ax, by, bs, bs, m.dp(10.0), crate::color::mix(t.pal.card, accent, 0.12));
+        c.stroke_round_rect(ax, by, bs, bs, m.dp(10.0), m.dp(1.0), accent);
+        c.text_center(&f.strong, &slot.other().letter().to_string(), ax + bs / 2.0, by + bs / 2.0, m.dp(14.67), accent);
+        let mid_y = by + bs / 2.0;
+        let a0 = bx + bs + m.dp(2.33);
+        let a1 = ax - m.dp(1.67);
+        c.line(a0, mid_y, a1, mid_y, m.dp(1.33), t.pal.subtitle);
+        c.fill_convex(&[(a1 - m.dp(2.67), mid_y - m.dp(2.0)), (a1, mid_y), (a1 - m.dp(2.67), mid_y + m.dp(2.0))], t.pal.subtitle);
+    }
+    let mut y = sy + sh;
+
+    // ===== 安装方式 =====
+    let ways_y = y + m.dp(12.0);
+    c.text_vc(&f.heading, l.pick(["安装方式", "安裝方式", "Ways to install"]), x, ways_y, m.dp(9.33), crate::color::mix(t.pal.text, t.pal.subtitle, 0.2), None);
+    y = ways_y + m.dp(12.67);
+
+    // 内部存储：强调色的主卡。
+    let primary_h = m.dp(72.0);
+    c.fill_round_rect(x, y, w, primary_h, m.dp(13.33), crate::color::mix(t.pal.card, accent, 0.10));
+    c.stroke_round_rect(x, y, w, primary_h, m.dp(13.33), hair, crate::color::mix(edge, accent, 0.32));
+    let icx = x + m.dp(30.0);
+    let icy = y + primary_h / 2.0;
+    c.fill_circle(icx, icy, m.dp(16.67), accent);
+    icons::glyph(&mut c, Icon::Phone, icx, icy, m.dp(18.67), on_accent);
+    let ptx = icx + m.dp(27.33);
+    c.text_vc(&f.strong, install_title(l, Source::File(Place::Storage)), ptx, y + m.dp(26.0), m.dp(12.0), t.pal.text, None);
+    c.text_vc(&f.body, storage, ptx, y + m.dp(44.0), m.dp(8.67), t.pal.subtitle, Some(w - m.dp(62.0)));
+    chevron_at(&mut c, t, x + w - m.dp(18.0), icy, accent);
+    out.push(Hit { rect: Rect::new(x, y, w, primary_h), action: from_storage });
+    y += primary_h + m.dp(6.67);
+
+    let mgap = m.dp(6.67);
+    let mw = (w - mgap) / 2.0;
+    let mh = m.dp(68.0);
+    let bx1 = x;
+    let bx2 = x + mw + mgap;
+    // U 盘。
+    c.fill_round_rect(bx1, y, mw, mh, m.dp(13.33), t.pal.card);
+    c.stroke_round_rect(bx1, y, mw, mh, m.dp(13.33), hair, edge);
+    let ux = bx1 + m.dp(21.33);
+    let uy = y + m.dp(22.67);
+    c.fill_circle(ux, uy, m.dp(14.0), crate::color::mix(t.pal.card, PURPLE, if t.dark { 0.22 } else { 0.13 }));
+    icons::glyph(&mut c, Icon::UsbDrive, ux, uy, m.dp(15.33), PURPLE);
+    chevron_at(&mut c, t, bx1 + mw - m.dp(12.0), y + m.dp(20.0), t.pal.chevron);
+    c.text_vc(&f.strong, install_title(l, Source::File(Place::UsbDrive)), bx1 + m.dp(10.67), y + m.dp(46.67), m.dp(11.33), t.pal.text, Some(mw - m.dp(30.0)));
+    c.text_vc(&f.body, usb, bx1 + m.dp(10.67), y + m.dp(60.0), m.dp(8.33), t.pal.subtitle, Some(mw - m.dp(21.33)));
+    // adb sideload。
+    c.fill_round_rect(bx2, y, mw, mh, m.dp(13.33), t.pal.card);
+    c.stroke_round_rect(bx2, y, mw, mh, m.dp(13.33), hair, edge);
+    let sx = bx2 + m.dp(21.33);
+    let sy2 = y + m.dp(22.67);
+    c.fill_circle(sx, sy2, m.dp(14.0), crate::color::mix(t.pal.card, GREEN, if t.dark { 0.22 } else { 0.13 }));
+    icons::glyph(&mut c, Icon::Usb, sx, sy2, m.dp(15.33), GREEN);
+    chevron_at(&mut c, t, bx2 + mw - m.dp(12.0), y + m.dp(20.0), t.pal.chevron);
+    c.text_vc(&f.strong, install_title(l, Source::Computer), bx2 + m.dp(10.67), y + m.dp(46.67), m.dp(11.33), t.pal.text, Some(mw - m.dp(30.0)));
+    c.text_vc(&f.body, sideload, bx2 + m.dp(10.67), y + m.dp(60.0), m.dp(8.33), t.pal.subtitle, Some(mw - m.dp(21.33)));
+
+    out.push(Hit { rect: Rect::new(bx1, y, mw, mh), action: Action::Open(Screen::Choose(Place::UsbDrive)) });
+    out.push(Hit { rect: Rect::new(bx2, y, mw, mh), action: Action::Sideload });
+    y += mh + m.dp(9.33);
+
+    if let Some(note) = fmt::snapshot_note(l, &i.snapshot) {
+        let row = Row::new(fmt::snapshot(l, &i.snapshot)).icon(ORANGE, Icon::Layers).subtitle(note).trail(Trail::None);
+        let snap = widgets::list(&mut c, t, f, y, &[row]);
+        y = snap.bottom + m.card_gap;
+    }
+
+    // ===== 安装包格式卡：包说明自动换行 + 右上角格式标签 =====
+    let what = l.pick(match s.dual_boot {
+        true => [
+            "支持安装 A/B 完整更新包、带安装脚本的刷机包和第二系统的安装包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。系统更新将安装到另一个槽位，重启后从该槽位启动；第二系统安装在 data 分区中，可在「双系统」中切换。选择文件时仅列出文件夹以及 .zip、.img 文件。",
+            "支援安裝 A/B 完整更新檔、帶有安裝指令碼的刷機包和第二系統的安裝檔，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動；第二系統安裝在 data 分割區中，可在「雙系統」中切換。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
+            "Installs A/B full OTA packages, flashable zips with an install script and second systems' packages, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. A system update installs to the other slot, which starts after a reboot; a second system installs into the data partition, and Dual boot switches to it. Choosing a file lists only folders and .zip and .img files.",
+        ],
+        false => [
+            "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。系统更新将安装到另一个槽位，重启后从该槽位启动。选择文件时仅列出文件夹以及 .zip、.img 文件。",
+            "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
+            "Installs A/B full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. A system update installs to the other slot, which starts after a reboot. Choosing a file lists only folders and .zip and .img files.",
+        ],
+    });
+    let body_px = m.dp(8.0);
+    let text_x = x + m.dp(13.33);
+    let max_w = w - m.dp(26.67);
+    let lines = widgets::wrap(&c, &f.body, what, body_px, max_w);
+    let fmt_h = m.dp(37.0) + lines.len() as f32 * m.dp(13.0);
+    let fmt_bg = if t.dark { crate::color::mix(t.pal.card, Rgba::rgb(0, 0, 0), 0.25) } else { t.pal.card };
+    c.fill_round_rect(x, y, w, fmt_h, m.dp(13.33), fmt_bg);
+    c.stroke_round_rect(x, y, w, fmt_h, m.dp(13.33), hair, edge);
+    c.text_vc(&f.heading, l.pick(["安装包格式", "安裝包格式", "Package formats"]), text_x, y + m.dp(15.33), m.dp(9.33), crate::color::mix(t.pal.text, t.pal.subtitle, 0.2), None);
+    let chip_px = m.dp(6.67);
+    let chip_h = m.dp(14.0);
+    let mut chip_x = x + w - m.dp(13.33);
+    for label in ["SPARSE", "IMG", "ZIP"] {
+        let cw = c.text_width(&f.body, label, chip_px) + m.dp(10.0);
+        chip_x -= cw;
+        c.stroke_round_rect(chip_x, y + m.dp(12.0), cw, chip_h, chip_h / 2.0, hair, accent.with_alpha(170));
+        c.text_center(&f.body, label, chip_x + cw / 2.0, y + m.dp(12.0) + chip_h / 2.0, chip_px, accent);
+        chip_x -= m.dp(3.33);
+    }
+    let mut line_y = y + m.dp(33.0);
+    for line in &lines {
+        c.text_top(&f.body, line, text_x, line_y, body_px, if t.dark { t.pal.text } else { t.pal.info }, None);
+        line_y += m.dp(13.0);
+    }
+    y += fmt_h + m.dp(16.0);
+
+    // ===== 选项卡：验证签名 / 自动重新刷入 Skyward / 电量门槛 =====
+    let opt_label = y + m.dp(12.0);
+    c.text_vc(&f.heading, l.pick(["选项", "選項", "Options"]), x, opt_label, m.dp(9.33), crate::color::mix(t.pal.text, t.pal.subtitle, 0.2), None);
+    y = opt_label + m.dp(12.67);
+    let floor = format!("{}%", s.min_battery);
+    let mut rows: Vec<(String, String, Option<bool>, Option<String>, Action)> = Vec::new();
+    rows.push((
+        l.pick(["验证刷机包签名", "驗證刷機包簽章", "Verify zip signatures"]).to_string(),
+        l.pick(["开启后，仅安装带有本机官方签名的刷机包。", "開啟後，僅安裝帶有本機官方簽章的刷機包。", "When on, only zips signed with this phone's official keys install."]).to_string(),
+        Some(s.check_signature),
+        None,
+        Action::Toggle(Switch::Signature),
+    ));
+    if s.recovery_partitions {
+        rows.push((
+            l.pick(["自动重新刷入 Skyward", "自動重新刷入 Skyward", "Flash Skyward again"]).to_string(),
+            l.pick([
+                "开启后，安装系统更新或刷机包时被覆盖的 recovery 分区将重新刷入 Skyward。",
+                "開啟後，安裝系統更新或刷機包時被覆寫的 recovery 分割區將重新刷入 Skyward。",
+                "When on, Skyward goes back into the recovery partitions a system update or flashable zip writes over.",
+            ])
+            .to_string(),
+            Some(s.keep_recovery),
+            None,
+            Action::Toggle(Switch::KeepRecovery),
+        ));
+    }
+    rows.push((
+        l.pick(["电量门槛", "電量門檻", "Battery floor"]).to_string(),
+        l.pick(["低于这一档电量时，不开始安装或刷入", "低於這一檔電量時，不開始安裝或刷入", "Below this charge, an install or flash does not start"]).to_string(),
+        None,
+        Some(floor),
+        Action::BatteryFloor,
+    ));
+    let oy = y;
+    let row_h = m.dp(54.0);
+    let oh = row_h * rows.len() as f32 + m.dp(8.0);
+    c.fill_round_rect(x, oy, w, oh, r_card, t.pal.card);
+    c.stroke_round_rect(x, oy, w, oh, r_card, hair, edge);
+    for (k, (title, note, sw, value, action)) in rows.iter().enumerate() {
+        let ry = oy + row_h * k as f32;
+        if k > 0 {
+            c.fill_rect(x + m.dp(13.33), ry, w - m.dp(26.67), hair, hairline);
+        }
+        c.text_vc(&f.heading, title, x + m.dp(13.33), ry + m.dp(17.0), m.dp(10.67), t.pal.text, Some(w - m.dp(64.0)));
+        c.text_vc(&f.body, note, x + m.dp(13.33), ry + m.dp(33.0), m.dp(8.0), t.pal.subtitle, Some(w - m.dp(64.0)));
+        if let Some(on) = sw {
+            madrid_switch(&mut c, t, x + w - m.dp(13.33) - m.dp(34.67), ry + m.dp(25.0), *on);
+        } else if let Some(value) = value {
+            let vw = c.text_width(&f.body, value, m.dp(9.0));
+            c.text_vc(&f.body, value, x + w - m.dp(13.33) - vw, ry + m.dp(25.0), m.dp(9.0), t.pal.subtitle, None);
+        }
+        out.push(Hit { rect: Rect::new(x, ry, w, row_h), action: *action });
+    }
+    y = oy + oh;
+
+    // ===== 备份提示卡：点它进备份页 =====
+    let ry = y + m.dp(10.67);
+    let rh = m.dp(48.0);
+    c.fill_round_rect(x, ry, w, rh, m.dp(12.0), t.pal.card);
+    c.stroke_round_rect(x, ry, w, rh, m.dp(12.0), hair, edge);
+    let rcx = x + m.dp(23.33);
+    let rcy = ry + rh / 2.0;
+    c.fill_circle(rcx, rcy, m.dp(11.33), crate::color::mix(t.pal.card, accent, 0.18));
+    c.text_center(&f.strong, "i", rcx, rcy, m.dp(13.33), accent);
+    let rtx = x + m.dp(42.0);
+    c.text_vc(&f.heading, l.pick(["安装前建议先备份当前系统", "安裝前建議先備份目前系統", "Back up the current system first"]), rtx, ry + m.dp(18.0), m.dp(10.0), t.pal.text, Some(w - m.dp(62.0)));
+    c.text_vc(&f.body, l.pick(["回到备份页保存分区与数据，出问题时可以恢复。", "回到備份頁儲存分區與資料，出問題時可以還原。", "Backup keeps the partitions and data, so a problem can be set right."]), rtx, ry + m.dp(34.67), m.dp(8.0), t.pal.subtitle, Some(w - m.dp(62.0)));
+    chevron_at(&mut c, t, x + w - m.dp(14.0), rcy, t.pal.chevron);
+    out.push(Hit { rect: Rect::new(x, ry, w, rh), action: Action::Open(Screen::Backup) });
+
+    let footer_y = ry + rh + m.dp(42.0);
+    c.text_center(&f.body, &format!("Skyward Recovery {RUNNING}"), x + w / 2.0, footer_y, m.dp(8.0), t.pal.value);
+    let bottom = footer_y + m.dp(10.0);
+    Frame::new(t, fit(c, t, bottom), out, l.pick(["安装", "安裝", "Install"]), top)
+}
+
 pub fn install(cx: &Ctx) -> Frame {
+    // Madrid 皮肤的安装页是 v2 那一套（2026-12-28，M2）；经典皮肤走下面原有的。
+    if cx.state.skin == crate::theme::Skin::Madrid {
+        return install_madrid(cx);
+    }
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let mut c = long_page(cx);
     let top = t.m.content_top;
@@ -2696,6 +4027,72 @@ const GETTING_READY: Text = ["正在准备", "正在準備", "Getting ready"];
 
 /// Installing a package step by step: receiving what the computer sends
 /// with `adb sideload`, or reading the file chosen, then installing it.
+/// Madrid 安装进度环旁边的四步：检查包、写入分区、校验、完成；0 等待、1 进行中、
+/// 2 已完成（照 madrid 的 install_steps，2026-12-28）。
+fn madrid_install_steps(l: Lang, s: &State) -> [(&'static str, u8); 4] {
+    let labels = [
+        l.pick(["检查包", "檢查包", "Check"]),
+        l.pick(["写入分区", "寫入分割區", "Write"]),
+        l.pick(["校验", "校驗", "Verify"]),
+        l.pick(["完成", "完成", "Done"]),
+    ];
+    let now: usize = match &s.install {
+        Install::Checking { .. } => 0,
+        Install::Updating { stage, .. } => match stage {
+            None => 0,
+            Some(Stage::Allocating { .. }) | Some(Stage::Writing { .. }) | Some(Stage::Root { .. }) => 1,
+            Some(Stage::Verifying { .. }) => 2,
+            Some(Stage::Reflashing { .. }) | Some(Stage::Finishing) | Some(Stage::Storing) => 3,
+            _ => 1,
+        },
+        Install::Merging { .. } => 2,
+        Install::Rooting { .. } => 2,
+        Install::Flashing { stage, .. } => match stage {
+            None => 0,
+            Some(Stage::Flashing { done, total }) => {
+                if done * 2 < *total {
+                    1
+                } else {
+                    2
+                }
+            }
+            _ => 1,
+        },
+        Install::Systeming { stage, .. } => match stage {
+            None => 0,
+            Some(Stage::Allocating { .. }) | Some(Stage::Writing { .. }) => 1,
+            Some(Stage::Verifying { .. }) => 2,
+            Some(Stage::Storing) | Some(Stage::Finishing) => 3,
+            _ => 1,
+        },
+        Install::Scripting { stage, .. } => match stage {
+            None | Some(Stage::Signature { .. }) => 0,
+            _ => 1,
+        },
+        Install::Moduleing { .. } => 1,
+        Install::Wiping => 1,
+        _ => 0,
+    };
+    std::array::from_fn(|i| {
+        let state = match i.cmp(&now) {
+            std::cmp::Ordering::Less => 2,
+            std::cmp::Ordering::Equal => 1,
+            std::cmp::Ordering::Greater => 0,
+        };
+        (labels[i], state)
+    })
+}
+
+/// 安装进度卡片：经典皮肤画进度条，Madrid 皮肤画带四步的进度环（2026-12-28）。
+fn install_card(cx: &Ctx, c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, detail: &str, done: Option<f32>) -> f32 {
+    if cx.state.skin == crate::theme::Skin::Madrid {
+        let steps = madrid_install_steps(cx.state.lang, cx.state);
+        widgets::ring_card(c, t, f, top, title, detail, done, &steps)
+    } else {
+        widgets::progress_card(c, t, f, top, title, detail, done)
+    }
+}
+
 pub fn installing(cx: &Ctx) -> Frame {
     let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
     let mut c = long_page(cx);
@@ -2775,7 +4172,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let read = share(*done, *total);
             let p = percent(read);
             let detail = tr!(l, "已读取 {p}%", "已讀取 {p}%", "{p}% read");
-            let y = widgets::progress_card(&mut c, t, f, top, l.pick(["正在验证签名", "正在驗證簽章", "Verifying the signature"]), &detail, Some(read));
+            let y = install_card(cx, &mut c, t, f, top, l.pick(["正在验证签名", "正在驗證簽章", "Verifying the signature"]), &detail, Some(read));
             let note = l.pick(match s.source {
                 Source::Computer => [
                     "读取完成前，请不要断开数据线。返回将取消安装，并结束电脑上的 adb sideload。",
@@ -2930,7 +4327,7 @@ pub fn installing(cx: &Ctx) -> Frame {
                 None => l.pick(["正在安装系统更新", "正在安裝系統更新", "Installing the system update"]).into(),
             };
             let (detail, done) = update_stage(l, stage.as_ref(), Some(s.install_share));
-            let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
+            let y = install_card(cx, &mut c, t, f, top, &title, &detail, done);
             // 已写入多少、多快，放进下面那块终端的第一行。
             let pace = match stage {
                 Some(Stage::Writing { done: written, total }) if *total > 0 => Some(write_pace(l, *written, *total, s.install_rate)),
@@ -2962,7 +4359,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let p = percent(*merged);
             let detail = tr!(l, "已完成 {p}%", "已完成 {p}%", "{p}% done");
             let title = l.pick(["正在合并更新", "正在合併更新", "Merging the update"]);
-            let y = widgets::progress_card(&mut c, t, f, top, title, &detail, Some(*merged));
+            let y = install_card(cx, &mut c, t, f, top, title, &detail, Some(*merged));
             let note = l.pick([
                 "合并完成前，请不要关机。合并完成后会停在这一页，由你手动重启进入新系统。",
                 "合併完成前，請不要關機。合併完成後會停在這一頁，由你手動重新啟動進入新系統。",
@@ -2977,7 +4374,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             // (2026-11-21).
             let (detail, share) = root_stage(l, *story, *done, *total, slot.letter());
             let title = l.pick(["正在把 root 写回启动分区", "正在把 root 寫回啟動分割區", "Putting root back into the boot image"]);
-            let y = widgets::progress_card(&mut c, t, f, top, title, &detail, share);
+            let y = install_card(cx, &mut c, t, f, top, title, &detail, share);
             let note = l.pick([
                 "写回的是新系统自己的启动镜像，重启后仍然是 root。请不要关机。",
                 "寫回的是新系統自己的啟動映像檔，重新啟動後仍然是 root。請不要關機。",
@@ -2999,7 +4396,7 @@ pub fn installing(cx: &Ctx) -> Frame {
                 _ => (l.pick(GETTING_READY).into(), None),
             };
             let title = tr!(l, "正在刷入 {partition}", "正在刷入 {partition}", "Flashing {partition}");
-            let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
+            let y = install_card(cx, &mut c, t, f, top, &title, &detail, done);
             let keep = l.pick(match s.source {
                 Source::Computer | Source::Rescue => ["刷入完成前，请不要断开数据线。", "刷入完成前，請不要拔除傳輸線。", "Keep the cable in until it's flashed."],
                 Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } => {
@@ -3044,7 +4441,7 @@ pub fn installing(cx: &Ctx) -> Frame {
         Install::Systeming { name, stage } => {
             let title = tr!(l, "正在安装 {name}", "正在安裝 {name}", "Installing {name}");
             let (detail, done) = system_stage(l, stage.as_ref());
-            let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
+            let y = install_card(cx, &mut c, t, f, top, &title, &detail, done);
             widgets::footnote(&mut c, t, f, y, until_installed(l, s.source))
         }
         Install::ConfirmingModule { name, version, .. } => {
@@ -3073,7 +4470,7 @@ pub fn installing(cx: &Ctx) -> Frame {
                 None => l.pick(["正在解开模块", "正在解開模組", "Unpacking the module"]).to_string(),
             };
             let share = if *total > 0 { Some(*done as f32 / *total as f32) } else { None };
-            let y = widgets::progress_card(&mut c, t, f, top, id, &detail, share);
+            let y = install_card(cx, &mut c, t, f, top, id, &detail, share);
             widgets::footnote(&mut c, t, f, y, l.pick(KEEP_POWER))
         }
         Install::ConfirmingScript => {
@@ -3095,12 +4492,12 @@ pub fn installing(cx: &Ctx) -> Frame {
         }
         Install::Scripting { stage, .. } => {
             let (detail, done) = script_stage(l, stage.as_ref(), &s.script_output);
-            let y = widgets::progress_card(&mut c, t, f, top, l.pick(["正在安装", "正在安裝", "Installing"]), detail, done);
+            let y = install_card(cx, &mut c, t, f, top, l.pick(["正在安装", "正在安裝", "Installing"]), detail, done);
             let y = widgets::footnote(&mut c, t, f, y, until_installed(l, s.source));
             script_output(&mut c, cx, y, &mut rows)
         }
         Install::Wiping => {
-            let y = widgets::progress_card(&mut c, t, f, top, l.pick(WIPING), &capitalized(l, &factory_reset(s)), None);
+            let y = install_card(cx, &mut c, t, f, top, l.pick(WIPING), &capitalized(l, &factory_reset(s)), None);
             widgets::footnote(&mut c, t, f, y, l.pick(KEEP_POWER))
         }
         Install::Wiped(Ok(())) => {
@@ -3117,6 +4514,38 @@ pub fn installing(cx: &Ctx) -> Frame {
             widgets::footnote(&mut c, t, f, y, l.pick(MORE_COMMANDS))
         }
         Install::Finished { outcome, damage } => finished(&mut c, cx, top, outcome, *damage, &mut out, &mut rows),
+    };
+    // Madrid 皮肤：写盘时底部再加一张断电警告卡与取消按钮，照 madrid 的安装页
+    // （2026-12-28）。取消就是返回，与顶部的箭头同一条路。
+    let bottom = if s.skin == crate::theme::Skin::Madrid
+        && matches!(
+            s.install,
+            Install::Updating { .. }
+                | Install::Merging { .. }
+                | Install::Rooting { .. }
+                | Install::Flashing { .. }
+                | Install::Systeming { .. }
+                | Install::Scripting { .. }
+                | Install::Moduleing { .. }
+                | Install::Wiping
+        )
+    {
+        let y = widgets::danger_card(
+            &mut c,
+            t,
+            f,
+            bottom + t.m.card_gap,
+            l.pick(["不要断电", "不要斷電", "Don't lose power"]),
+            &[
+                l.pick(["写入分区时断电会留下未完成的引导。", "寫入分割區時斷電會留下未完成的引導。", "Losing power mid-write leaves an unfinished boot behind."]),
+                l.pick(["已写入的步骤不会自动回滚。", "已寫入的步驟不會自動回滾。", "Steps already written are not rolled back."]),
+            ],
+        );
+        let r = widgets::button(&mut c, t, f, y + t.m.dp(24.0), l.pick(["取消", "取消", "Cancel"]));
+        out.push(Hit { rect: r, action: Action::Back });
+        r.y + r.h
+    } else {
+        bottom
     };
     // What the system asked for says why, where it said.
     let bottom = match (s.source, &s.asked.reason) {

@@ -365,6 +365,7 @@ fn info() -> DeviceInfo {
             quick: false,
             plugged: true,
         }),
+        temperatures: Default::default(),
         slot: Some(Slot::B),
         snapshot: SnapshotState::None,
         boot: Boot { unlocked: None, verified: None },

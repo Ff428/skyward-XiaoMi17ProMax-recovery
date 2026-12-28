@@ -200,6 +200,14 @@ impl App {
     /// 切页时两页画布也要先铺这一层：页面自己不带底色，不铺的话滑过去那
     /// 几帧两页的空白处会把壁纸打掉，看着就是闪一下。
     pub(super) fn paint_backdrop(&self, out: &mut Canvas) {
+        // Madrid 皮肤不叠经典相册壁纸（照片若还留在设置里也不铺，不然切页/滑动
+        // 的过渡帧里会整张漏出来），但每帧仍要铺一层实心的 Madrid 底色：页面
+        // 画布的空白处、超长列表的行间都是透明的，不清底上一帧的字就留在屏幕上
+        // ——快速下滑时「残影」就是它（2026-12-28 真机）。
+        if self.state.skin == crate::theme::Skin::Madrid {
+            out.fill_rect(0.0, 0.0, out.w as f32, out.h as f32, self.theme().pal.bg);
+            return;
+        }
         let Some(paper) = self.state.wallpaper_paper.as_ref() else { return };
         // 压暗和薄纱一起算在壁纸的缓存里：每帧只剩一次 memcpy（2026-11-28）。
         let veil = self.theme().veil;
@@ -488,11 +496,20 @@ impl App {
         // 走（`Theme::recolour`）—— 深壁纸下它是白字，压在浅色面板上整片看不见：
         // 时钟、日期、磁贴名、「设备状态」、编辑态的候选圆圈与名字全中招
         // （2026-12-02 真机截图，四套主题里浅色与柔光都会）。
-        let (pane, ink) = match self.state.theme {
-            3 => (Rgba::rgb(30, 32, 44).with_alpha(244), white),
-            2 => (Rgba::rgb(224, 234, 250).with_alpha(244), Rgba::rgb(22, 26, 36)),
-            0 => (Rgba::rgb(246, 246, 248).with_alpha(244), Rgba::rgb(22, 26, 36)),
-            _ => (Rgba::rgb(20, 20, 26).with_alpha(244), white),
+        // Madrid 皮肤也走这套经典控制中心，面板深浅跟着 Madrid 配色走（浅色晨雾
+        // 用浅底，曜石/石墨/极夜用深底，2026-12-28）。
+        let (pane, ink) = if self.state.skin == crate::theme::Skin::Madrid {
+            match t.dark {
+                true => (Rgba::rgb(20, 20, 26).with_alpha(244), white),
+                false => (Rgba::rgb(246, 246, 248).with_alpha(244), Rgba::rgb(22, 26, 36)),
+            }
+        } else {
+            match self.state.theme {
+                3 => (Rgba::rgb(30, 32, 44).with_alpha(244), white),
+                2 => (Rgba::rgb(224, 234, 250).with_alpha(244), Rgba::rgb(22, 26, 36)),
+                0 => (Rgba::rgb(246, 246, 248).with_alpha(244), Rgba::rgb(22, 26, 36)),
+                _ => (Rgba::rgb(20, 20, 26).with_alpha(244), white),
+            }
         };
         let tall = shade_height(&t, &self.state.tiles, self.shade_editing);
         let sheet = tall * self.shade;
@@ -603,6 +620,17 @@ impl App {
             let reach = d + m.dp(12.0);
             let which = if editing { ShadeHit::TilesDone } else { ShadeHit::TilesEdit };
             hits.push((Rect::new(cx - reach / 2.0, cy - reach / 2.0, reach, reach), which));
+
+            // 固定在那支笔左边的一枚：切换主题（经典 ↔ 当前 Madrid），不占磁贴，
+            // 也不随编辑态消失（2026-12-28）。样式与笔一致：强调色圆底 + 白图标。
+            let tcx = cx - d - m.dp(10.0);
+            let tcy = cy;
+            out.fill_circle(tcx, tcy, d / 2.0, t.pal.accent.with_alpha(215));
+            Self::shade_contrast(out, tcx, tcy, d * 0.5, (d * 0.5 * 0.075).max(m.dp(1.6)), white);
+            hits.push((
+                Rect::new(tcx - reach / 2.0, tcy - reach / 2.0, reach, reach),
+                ShadeHit::ThemeToggle,
+            ));
         }
         // 一枚都没摆时，那一段空着：写一句话，免得看着像没画出来。
         if self.state.tiles.is_empty() {
@@ -798,6 +826,18 @@ impl App {
         self.shade_hits = hits;
     }
 
+    /// 明暗各半的圆盘：右半填实、左半留空（切换主题按钮上的图标）。
+    fn shade_contrast(out: &mut Canvas, cx: f32, cy: f32, size: f32, stroke: f32, ink: Rgba) {
+        let r = size * 0.42;
+        out.stroke_circle(cx, cy, r, stroke, ink);
+        let mut pts = Vec::with_capacity(13);
+        for k in 0..=12 {
+            let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * k as f32 / 12.0;
+            pts.push((cx + r * 0.9 * a.cos(), cy + r * 0.9 * a.sin()));
+        }
+        out.fill_convex(&pts, ink);
+    }
+
     /// The mark a tile or a slider carries.
     fn shade_glyph(out: &mut Canvas, t: &Theme, tile: Tile, lit: bool, cx: f32, cy: f32, size: f32, ink: Rgba) {
         let m = &t.m;
@@ -936,8 +976,9 @@ impl App {
         let t = self.theme();
         // 有壁纸时先把「壁纸 + 前景薄纱」铺到这一屏上：页面自己不带底色，
         // 不铺的话上一帧的字与卡片会留在屏幕上，滑起来就是「重影」
-        // （2026-11-28 真机）。
-        if self.state.wallpaper_paper.is_some() {
+        // （2026-11-28 真机）。Madrid 皮肤没有相册壁纸，但每帧同样要铺一层
+        // 实心底色清屏，不然快滑时上一帧的字会留在空白处（2026-12-28）。
+        if self.state.wallpaper_paper.is_some() || self.state.skin == crate::theme::Skin::Madrid {
             self.paint_backdrop(out);
         }
         if let Some((which, track)) = self.knob.take() {

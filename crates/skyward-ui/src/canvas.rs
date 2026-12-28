@@ -677,6 +677,13 @@ impl Canvas {
         // 全部就地做：只碰这块画布自己持有的像素，不 crop、不建中间层。
         // 画布是分带绘制的（只持有若干行），以前用 crop + lay 传绝对坐标，
         // 面板高过持有范围时就断言失败或越界读（2026-11-28 两次真机闪退）。
+        // 薄纱几乎不透明（alpha 244 以上）时，底下的模糊只透出 4% 不到，
+        // 肉眼看不出来：直接画实心圆角矩形，省掉每帧几百万像素的模糊与混合，
+        // 下拉/收起才能跟手（2026-12-28）。
+        if tint.a >= 235 {
+            self.fill_round_rect(x, y, w, h, r, tint.with_alpha(255));
+            return;
+        }
         let (held, cols) = (self.held(), self.cols());
         let x0 = (x.floor() as i32).max(cols.start as i32);
         let y0 = (y.floor() as i32).max(held.start as i32);
