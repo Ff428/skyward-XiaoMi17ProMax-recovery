@@ -2941,7 +2941,7 @@ impl<'a> Pages<'a> {
                             plug(&mut self.app, &self.info.battery, &battery, now)?;
                             let changed = shown(&self.info.battery) != shown(&battery);
                             self.info.battery = battery;
-                            if changed {
+                            if changed && self.app.page_reads_battery() {
                                 self.app.refresh();
                             } else {
                                 self.app.redraw();
@@ -2967,7 +2967,7 @@ impl<'a> Pages<'a> {
                         };
                         let changed = shown(&self.info.battery) != shown(&all.battery);
                         self.info = all;
-                        if changed {
+                        if changed && self.app.page_reads_battery() {
                             self.app.refresh();
                         } else {
                             self.app.redraw();

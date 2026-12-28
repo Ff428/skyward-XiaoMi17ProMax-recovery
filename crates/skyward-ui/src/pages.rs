@@ -869,22 +869,53 @@ pub fn all_entries(cx: &Ctx) -> Frame {
 /// 编辑首页（2026-12-28）：Madrid 皮肤的三张行动卡与八个工具格，各一列。
 /// 点一条拎起来，再点同列另一条放到它前面，再点自己放下；右侧圆钮移除；
 /// 下面「可添加」里点一条加到该列末尾（行动卡最多 3、工具格最多 8）。
+///
+/// V6.1 性能：拎起状态不再改行高（用标题旁的「拎起中」标签 + 顶部固定提示条），
+/// 拎起/放下时版式不变，只重画顶部这一条带（`App::refresh_edit_top`）；
+/// 画布按实际行数估算，候选列表长时不再被三屏截断；候选条目只筛一次，
+/// 两列共用同一份结果；其余行带仍由主循环按屏懒渲染。
 pub fn madrid_edit(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let m = &t.m;
-    let mut c = long_page(cx);
+    let accent = t.pal.accent;
+    // 这台机上能用、可摆到首页的全部功能；两列的「可添加」都从这一份筛。
+    let offers: Vec<Entry> = crate::app::ALL_ORDER.iter().copied().filter(|entry| home_offers(cx, *entry)).collect();
+    let candidate_count = |chosen: &[Entry]| offers.iter().filter(|entry| !chosen.contains(entry)).count();
+    let rows = s.madrid_actions.len() + s.madrid_tools.len() + candidate_count(&s.madrid_actions) + candidate_count(&s.madrid_tools) + 9;
+    let mut c = long_page_rows(cx, rows);
     let mut out = Vec::new();
     let top = m.content_top;
+    // 顶部固定高度的提示条：拎起/放下只换字，不改变高度（V6.1）。
     let hint = l.pick([
-        "点一条拎起来，再点同列另一条放到它前面；再点自己放下。右侧圆钮移除。",
-        "點一條拎起來，再點同列另一條放到它前面；再點自己放下。右側圓鈕移除。",
-        "Tap an entry to pick it up, tap another in the same list to put it before it; tap itself to drop it. The round button removes it.",
+        "点一条拎起，再点同列另一条放它前面；点自己放下。",
+        "點一條拎起，再點同列另一條放它前面；點自己放下。",
+        "Tap an entry, then tap another here to move it before that.",
     ]);
+    let banner = m.dp(30.0);
+    let x = m.margin;
+    let w = m.w as f32 - m.margin * 2.0;
+    let (line, ink) = match s.madrid_pick {
+        Some((_, entry)) => {
+            let name = entry.shown(l, &s.entry_names);
+            (
+                tr!(
+                    l,
+                    "已拎起 {name}：点同列另一条放它前面，点自己放下",
+                    "已拎起 {name}：點同列另一條放它前面，點自己放下",
+                    "Picked {name}: tap another entry to move it before that"
+                ),
+                accent,
+            )
+        }
+        None => (hint.to_owned(), t.pal.subtitle),
+    };
+    c.fill_round_rect(x, top, w, banner, m.dp(9.0), t.pal.card);
+    c.text_vc(&f.value, &line, x + m.inner, top + banner / 2.0, m.sub_px, ink, Some(w - m.inner * 2.0));
+    let mut y = top + banner + m.dp(2.0);
     let lists: [(u8, Vec<Entry>, usize, Text); 2] = [
         (0, s.madrid_actions.clone(), 3, ["行动卡", "行動卡", "Action cards"]),
         (1, s.madrid_tools.clone(), 8, ["工具格", "工具格", "Tools"]),
     ];
-    let mut y = top;
     for (which, chosen, max, title) in lists {
         let label = format!("{} · {}/{}", l.pick(title), chosen.len(), max);
         y = widgets::section_bar(&mut c, t, f, y, &label);
@@ -896,7 +927,8 @@ pub fn madrid_edit(cx: &Ctx) -> Frame {
                 .map(|entry| {
                     let mut row = Row::new(entry.shown(l, &s.entry_names)).icon(home_color(*entry), entry.icon()).trail(Trail::Button);
                     if s.madrid_pick == Some((which, *entry)) {
-                        row = row.subtitle(hint);
+                        // 拎起的那条：小标签 + 强调色标题，行高不变（V6.1）。
+                        row = row.tag(l.pick(["拎起中", "拎起中", "Picked"])).tint(accent);
                     }
                     row
                 })
@@ -928,7 +960,7 @@ pub fn madrid_edit(cx: &Ctx) -> Frame {
         if chosen.len() >= max {
             y = widgets::footnote(&mut c, t, f, y, l.pick(["已选满：先移除一个，再从下面换别的", "已選滿：先移除一個，再從下面換別的", "Full: remove one before adding another"]));
         } else {
-            let candidates: Vec<Entry> = crate::app::ALL_ORDER.iter().copied().filter(|entry| home_offers(cx, *entry) && !chosen.contains(entry)).collect();
+            let candidates: Vec<Entry> = offers.iter().copied().filter(|entry| !chosen.contains(entry)).collect();
             let label = format!("{} · {}", l.pick(["可添加", "可新增", "Add"]), l.pick(title));
             y = widgets::section(&mut c, t, f, y, &label);
             if candidates.is_empty() {

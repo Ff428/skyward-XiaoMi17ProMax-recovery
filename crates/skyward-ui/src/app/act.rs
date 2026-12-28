@@ -1177,12 +1177,13 @@ impl App {
             Action::MadridPick(list, entry) => {
                 let here = (list, entry);
                 self.state.madrid_pick = if self.state.madrid_pick == Some(here) { None } else { Some(here) };
-                self.refresh();
+                // 拎起不改行高与行数：只重画顶部这一条带，候选列表照用缓存（V6.1）。
+                self.refresh_edit_top();
             }
             Action::MadridPlace(list, entry) => {
                 let Some((picked_list, picked)) = self.state.madrid_pick.take() else { return Vec::new() };
                 if picked_list != list || picked == entry {
-                    self.refresh();
+                    self.refresh_edit_top();
                     return Vec::new();
                 }
                 let items = madrid_list_mut(&mut self.state, list);
@@ -1191,7 +1192,7 @@ impl App {
                     let to = items.iter().position(|e| *e == entry).unwrap_or(items.len());
                     items.insert(to, picked);
                 }
-                self.refresh();
+                self.refresh_edit_top();
             }
             Action::MadridAdd(list, entry) => {
                 let max = if list == 0 { 3 } else { 8 };

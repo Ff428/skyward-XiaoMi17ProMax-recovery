@@ -3328,6 +3328,30 @@ impl App {
         self.dirty = true;
     }
 
+    /// 编辑首页「拎起 / 放下」后只重画顶部这一条带：版式没变（行数与高度固定，
+    /// 见 `pages::madrid_edit`），下面的候选列表与页脚照旧用缓存的帧（V6.1）。
+    pub(super) fn refresh_edit_top(&mut self) {
+        let end = (self.h as f32 * 1.3) as u32;
+        self.refresh_rows(0, end);
+    }
+
+    /// 这一页的画布会不会画到电池读数（电量 / 充电状态 / 健康 / 温度）。
+    /// 电池每秒读数抖动时只有这些页面需要整页重画；其它页面（比如编辑首页）
+    /// 缓存的帧照用，只重画状态栏，省掉每秒一次 30–50 ms 的整页重排（V6.1）。
+    pub fn page_reads_battery(&self) -> bool {
+        matches!(
+            self.screen(),
+            Screen::Home
+                | Screen::About
+                | Screen::Specs
+                | Screen::Charge
+                | Screen::Install
+                | Screen::Update
+                | Screen::SkywardUpdate
+                | Screen::Reboot
+        )
+    }
+
     /// What the page shows changed only in rows `first..end`: draw those
     /// again, and the rest stays as drawn.
     fn refresh_rows(&mut self, first: u32, end: u32) {
