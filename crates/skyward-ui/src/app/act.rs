@@ -2089,9 +2089,9 @@ impl App {
         self.state.layer = if shown == Layer::Letters || self.state.layer == shown { letters } else { shown };
     }
 
-    /// 按 Shift：中文模式的键面一直大写（落下去仍是小写拼音）；英文模式
-    /// 单击是一次性大写，400 毫秒内连点两下锁住大写，锁着时再点一下解锁。
-    /// 密码、网址、路径这些只落小写的页不锁。
+    /// 按 Shift：中文模式的键面一直大写（落下去仍是小写拼音）；其余页一次
+    /// 性大写，400 毫秒内连点两下锁住大写，锁着时再点一下解锁。网址、路径
+    /// 这些只落小写的页只切键面，不锁。
     pub(super) fn press_shift(&mut self, now: u64) {
         if self.typing_chinese() {
             self.state.caps_lock = false;
@@ -2159,6 +2159,26 @@ impl App {
     /// 这一页此刻是不是按中文在输（输入法开着而且这一页收汉字）。
     pub(super) fn typing_chinese(&self) -> bool {
         self.state.pinyin.on && self.takes_chinese()
+    }
+
+    /// 这一页的 Shift 是不是真的大写：收汉字的页在英文模式下是；密码栏
+    /// （锁屏混合密码、WLAN 密码）大小写敏感，也是。中文模式的拼音与
+    /// 网址、路径这些页不上大写，只落小写字母。
+    pub(super) fn shift_caps(&self) -> bool {
+        match self.takes_chinese() {
+            true => !self.typing_chinese(),
+            false => self.takes_capital(),
+        }
+    }
+
+    /// 这一页此刻收的是不是大小写敏感的密码：锁屏页、WLAN 的密码输入，
+    /// 以及手动添加网络时停在密码那一格。
+    pub(super) fn takes_capital(&self) -> bool {
+        match self.screen() {
+            Screen::Decrypt | Screen::WlanPassword => true,
+            Screen::WlanAdd => self.state.adding.as_ref().is_some_and(|a| a.field == Field::Password),
+            _ => false,
+        }
     }
 
     /// 第一次用（设置里没有任何分栏）时，内置的「刷机与备份」只活在显示层；
@@ -2263,10 +2283,10 @@ impl App {
                 self.refresh();
             }
             Cap::Char(ch) => {
-                // 不收汉字的页（密码、网址、路径）始终小写，不管状态里是哪一层；
-                // 收汉字的页英文模式按 Shift 才出大写（一次一个），双击锁住的
-                // 大写则一直变大写、不回落小写层。
-                let shifted = self.state.layer == Layer::Shifted && self.takes_chinese();
+                // 能上大写的页（收汉字页的英文模式、密码页）按 Shift 落真大写，
+                // 一次一个，双击锁住的则一直大写、不回落小写层；中文模式的
+                // 拼音和网址、路径这些页始终小写，不管状态里是哪一层。
+                let shifted = self.state.layer == Layer::Shifted && self.shift_caps();
                 self.typing().push(if shifted { ch.to_ascii_uppercase() } else { ch });
                 self.edits += 1;
                 if shifted && !self.state.caps_lock {

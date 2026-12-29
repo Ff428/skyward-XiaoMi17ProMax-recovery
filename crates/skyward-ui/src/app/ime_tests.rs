@@ -187,15 +187,16 @@ fn keyboard_layer_shows_shift_and_lowercase_where_it_should() {
     let mut s = State::default();
     s.pinyin.on = true;
     s.layer = Layer::Shifted;
-    assert_eq!(crate::pages::keyboard_layer(&s, true), Layer::Shifted, "中文模式键面大写");
+    assert_eq!(crate::pages::keyboard_layer(&s, true, false), Layer::Shifted, "中文模式键面大写");
     s.layer = Layer::Letters;
-    assert_eq!(crate::pages::keyboard_layer(&s, true), Layer::Shifted, "中文模式不管状态都给大写键面");
-    assert_eq!(crate::pages::keyboard_layer(&s, false), Layer::Letters, "不收汉字的页始终小写");
+    assert_eq!(crate::pages::keyboard_layer(&s, true, false), Layer::Shifted, "中文模式不管状态都给大写键面");
+    assert_eq!(crate::pages::keyboard_layer(&s, false, false), Layer::Letters, "网址、路径这些页始终小写");
     s.pinyin.on = false;
     s.layer = Layer::Shifted;
-    assert_eq!(crate::pages::keyboard_layer(&s, true), Layer::Shifted, "英文模式按了 Shift 键面要大写");
+    assert_eq!(crate::pages::keyboard_layer(&s, true, false), Layer::Shifted, "英文模式按了 Shift 键面要大写");
+    assert_eq!(crate::pages::keyboard_layer(&s, false, true), Layer::Shifted, "密码栏按了 Shift 键面要大写");
     s.layer = Layer::Letters;
-    assert_eq!(crate::pages::keyboard_layer(&s, true), Layer::Letters);
+    assert_eq!(crate::pages::keyboard_layer(&s, true, false), Layer::Letters);
 }
 
 #[test]
@@ -367,4 +368,57 @@ fn caps_lock_is_dropped_when_the_page_changes() {
     app.arrive();
     assert!(!app.state.caps_lock, "换页放掉大写锁定");
     assert_eq!(app.state.layer, Layer::Letters, "新页面不带着大写层");
+}
+
+#[test]
+fn the_decrypt_page_types_a_capital_after_shift() {
+    let (f, i) = (fonts(), info());
+    let mut app = App::new(Screen::Decrypt, W, H, PPD);
+    let _ = app.arrive();
+    app.data_waiting(Some((0, Keys::Letters)));
+    app.frame(&f, &i);
+    assert!(!app.state.pinyin.on, "混合密码页是英文键盘");
+    assert_eq!(app.state.layer, Layer::Letters);
+    tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+    assert_eq!(app.state.layer, Layer::Shifted, "按 Shift 键面进大写层");
+    let _ = tap_text(&mut app, &f, &i, "a");
+    let _ = tap_text(&mut app, &f, &i, "b");
+    assert_eq!(app.state.code, "Ab", "密码页 Shift 落一个大写字母，下一个回小写");
+    assert_eq!(app.state.layer, Layer::Letters, "一次性大写用完回小写层");
+    // 数字与大写字母混排：123 层回字母层不带上大写。
+    tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Digits)));
+    let _ = tap_text(&mut app, &f, &i, "1");
+    tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Letters)));
+    assert_eq!(app.state.code, "Ab1");
+    assert_eq!(app.state.layer, Layer::Letters);
+}
+
+#[test]
+fn a_wlan_password_takes_a_capital_after_shift() {
+    let (f, i) = (fonts(), info());
+    let mut app = App::new(Screen::Home, W, H, PPD);
+    app.state.adding = Some(Adding { name: String::new(), security: Security::Psk, field: Field::Name, choosing: false });
+    app.open(Screen::WlanAdd);
+    app.arrive();
+    app.act(Action::TypeInto(Field::Password), 0);
+    app.act(Action::Keys(true), 0);
+    app.frame(&f, &i);
+    assert!(!app.state.pinyin.on, "密码格是英文键盘");
+    tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+    assert_eq!(app.state.layer, Layer::Shifted, "WLAN 密码格 Shift 也上大写层");
+    let _ = tap_text(&mut app, &f, &i, "k");
+    let _ = tap_text(&mut app, &f, &i, "9");
+    assert_eq!(app.state.password, "K9", "WLAN 密码大小写敏感，大写字母照落");
+}
+
+#[test]
+fn a_url_page_still_types_lowercase_after_shift() {
+    let (f, i) = (fonts(), info());
+    let mut app = arrived(Screen::Fetch, &f, &i);
+    app.act(Action::Keys(true), 0);
+    app.state.fetch_url.clear();
+    tap(&mut app, &f, &i, Action::Type(Cap::Shift));
+    let _ = tap_text(&mut app, &f, &i, "a");
+    assert_eq!(app.state.fetch_url, "a", "网址、路径这些页仍只落小写");
+    assert_eq!(app.state.layer, Layer::Shifted, "只切键面，不落大写");
 }

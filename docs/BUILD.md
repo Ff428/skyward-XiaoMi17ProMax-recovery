@@ -74,7 +74,7 @@ python scripts/local_build.py --zip             # 额外压一份 zip
 python scripts/local_build.py --keep-old        # 不归档旧包
 ```
 
-- 产物名默认读 workflow 里的 `NAME`（当前 `skyward-V6.2-XiaoMi17ProMax.img`，对外 `V6.2`，Cargo 里 `6.2.0`）。
+- 产物名默认读 workflow 里的 `NAME`（当前 `skyward-V6.2.1-XiaoMi17ProMax.img`，对外 `V6.2.1`，Cargo 里 `6.2.1`）。
   出新版要同时改四处：`Cargo.toml` 的 `version`、workflow 里的 `NAME`、`docs/whats-new.md`、
   `docs/CHANGELOG.md`，再 `cargo update --offline --workspace` 同步 `Cargo.lock`。
 - 同树同机重出逐字节相同；本机与 CI 的 ramdisk 压缩数据长度会差一点（`lz4` 1.10 与 ubuntu 的
@@ -227,6 +227,6 @@ python scripts/bump_stock.py --version OS4.0.7.0.XPBCNXM
 ## 版本号
 
 `crates/skyward-info/build.rs` 把 git 描述写进二进制，关于页的版本行来自这里；workspace 版本
-在 `Cargo.toml` 的 `[workspace.package] version`（当前 `6.2.0`，对外 tag `V6.2`）。改它要跟着跑
+在 `Cargo.toml` 的 `[workspace.package] version`（当前 `6.2.1`，对外 tag `V6.2.1`）。改它要跟着跑
 一次 `cargo update --offline --workspace`，`Cargo.lock` 里各成员包的版本才会一起上去，否则
-CI 的 `--locked` 会直接红。对外发布另有 tag（`V6.2`），两处一起改。
+CI 的 `--locked` 会直接红。对外发布另有 tag（`V6.2.1`），两处一起改。

@@ -1799,7 +1799,7 @@ pub fn home_section(cx: &Ctx) -> Frame {
         out.extend(hits(&gone.rows, &[Action::HomeDeleteSection(i)]));
         bottom = gone.bottom;
     }
-    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, false, &mut out);
     let _ = bottom;
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
@@ -1847,7 +1847,7 @@ pub fn entry_name(cx: &Ctx) -> Frame {
             "Only the words on the home page change, not what the entry does; left empty it wears its own name again.",
         ]),
     );
-    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, false, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
 
@@ -1877,7 +1877,7 @@ pub fn home_title(cx: &Ctx) -> Frame {
             "This is the large word at the top of the home page; left empty it stays as it ships. A long one is set smaller to fit one line.",
         ]),
     );
-    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), true, false, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
 
@@ -5061,8 +5061,9 @@ fn pinyin_bar_shown(s: &State) -> bool {
 }
 
 /// 键盘此刻该画哪一层：中文模式的键面是大写 26 键（落下去的是小写拼音），
-/// 不收汉字的页始终小写，其余照用户切的那一层。
-pub(crate) fn keyboard_layer(s: &State, chinese: bool) -> widgets::Layer {
+/// 网址、路径这些不收汉字也不上大写的页始终小写；密码栏（`capital`）和收
+/// 汉字页的英文模式照用户切的那一层。
+pub(crate) fn keyboard_layer(s: &State, chinese: bool, capital: bool) -> widgets::Layer {
     let chinese_here = s.pinyin.on && chinese;
     if chinese_here {
         return match s.layer {
@@ -5070,9 +5071,7 @@ pub(crate) fn keyboard_layer(s: &State, chinese: bool) -> widgets::Layer {
             other => other,
         };
     }
-    // 不收汉字的页（密码、网址、路径）始终小写；收汉字的页在英文模式下
-    // 照用户按的 Shift 显示大写。
-    if !chinese && s.layer == widgets::Layer::Shifted {
+    if !chinese && s.layer == widgets::Layer::Shifted && !capital {
         return widgets::Layer::Letters;
     }
     s.layer
@@ -5080,13 +5079,12 @@ pub(crate) fn keyboard_layer(s: &State, chinese: bool) -> widgets::Layer {
 
 /// A page laid out above the on-screen keyboard: where the keyboard's top
 /// is, and its keys as touch targets.
-fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, chinese: bool, out: &mut Vec<Hit>) -> f32 {
+fn keyboard_hits(c: &mut Canvas, t: &Theme, f: &Fonts, s: &State, enter: &str, chinese: bool, capital: bool, out: &mut Vec<Hit>) -> f32 {
     let top = t.m.h as f32 - widgets::keyboard_height(t);
     // 键盘是哪一套：默认看这一页收不收汉字（`chinese`），但用户按过「中/英」
     // 就按他切的那一套（2026-11-24）。中文是 26 键大写，英文是 26 键小写。
-    // 只有收汉字的页面才摆中文那一套（大写 26 键）：密码、网址这些页面始终
-    // 小写，字母直接落（2026-11-24）。
-    let layer = keyboard_layer(s, chinese);
+    // 密码栏（`capital`）大小写敏感，Shift 层照实画出大写键面。
+    let layer = keyboard_layer(s, chinese, capital);
     // 拼音条只在正在打拼音时出现：条上是候选，打的字母在输入框里。
     let page = match pinyin_bar_shown(s) {
         true => s.pinyin_page(),
@@ -5264,7 +5262,7 @@ pub fn search(cx: &Ctx) -> Frame {
     if keys {
         // 这一页默认英文 26 键、不攒拼音；要打汉字可按「中/英」切到中文键盘，
         // 搜索同时认拼音、首字母与汉字标题（2026-11-21，2026-12-15 补汉字匹配）。
-        keyboard_hits(&mut c, t, f, s, find, true, &mut out);
+        keyboard_hits(&mut c, t, f, s, find, true, false, &mut out);
     }
     if let Some(rect) = field.clear {
         out.push(Hit { rect, action: Action::ClearSearch });
@@ -6252,7 +6250,7 @@ pub fn fetch(cx: &Ctx) -> Frame {
     // 键盘收着时先给整页：点网址框才叫出来，手指上下划一把收回去；键盘上的
     // 「开始下载」只管下载（2026-11-30 用户要求）。
     if s.keys_up {
-        keyboard_hits(&mut c, t, f, s, enter, false, &mut out);
+        keyboard_hits(&mut c, t, f, s, enter, false, false, &mut out);
     } else {
         out.push(Hit { rect: field.field, action: Action::Keys(true) });
     }
@@ -7699,7 +7697,7 @@ pub fn wallpaper_folder(cx: &Ctx) -> Frame {
             "Then open Accent colour → Choose a picture and tap one; the file is remembered and shown at every start.",
         ]),
     );
-    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), false, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(["完成", "完成", "Done"]), false, false, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, title, top) }
 }
 
@@ -8760,7 +8758,7 @@ pub fn wlan_password(cx: &Ctx) -> Frame {
     let (y, caret) = widgets::text_field(&mut c, t, f, y, &shown);
     let show = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(SHOW_PASSWORD)).trail(Trail::Switch(s.show_password))]);
     out.extend(hits(&show.rows, &[Action::Toggle(Switch::ShowPassword)]));
-    keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), false, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), false, true, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(["输入密码", "輸入密碼", "Enter password"]), top) }
 }
 
@@ -8817,7 +8815,7 @@ pub fn wlan_static(cx: &Ctx) -> Frame {
     // 键盘收着时先给整页：点哪一格才叫出来，手指上下划或点空白收回去；
     // 键盘上的「应用」只管应用（2026-11-30 用户要求）。
     if s.keys_up {
-        keyboard_hits(&mut c, t, f, s, l.pick(["应用", "套用", "Apply"]), false, &mut out);
+        keyboard_hits(&mut c, t, f, s, l.pick(["应用", "套用", "Apply"]), false, false, &mut out);
     }
     Frame { caret, ..Frame::new(t, fit(c, t, note), out, l.pick(["手动 IP", "手動 IP", "Manual IP"]), top) }
 }
@@ -8858,7 +8856,7 @@ pub fn wlan_add(cx: &Ctx) -> Frame {
     // 键盘收着时不画：点哪一格才叫出来，手指上下划一把又收回去，键盘上的
     // 「连接」只管连接（2026-11-30 用户要求）。保护类型的选择列表打开时也让开。
     if s.keys_up && !a.choosing {
-        keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), a.field == Field::Name, &mut out);
+        keyboard_hits(&mut c, t, f, s, l.pick(CONNECT_KEY), a.field == Field::Name, a.field == Field::Password, &mut out);
     }
     if !a.choosing {
         return Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(ADD_NETWORK), top) };
@@ -9512,7 +9510,7 @@ pub fn rename(cx: &Ctx) -> Frame {
         _ => l.pick(["名称不能包含\"/\"。点击「完成」保存。", "名稱不能包含「/」。點選「完成」儲存。", "A name can't hold “/”. Tap Done to save it."]),
     };
     widgets::footnote(&mut c, t, f, y, note);
-    keyboard_hits(&mut c, t, f, s, l.pick(DONE), true, &mut out);
+    keyboard_hits(&mut c, t, f, s, l.pick(DONE), true, false, &mut out);
     Frame { caret: Some(caret), ..Frame::new(t, c, out, l.pick(RENAME), top) }
 }
 
@@ -9664,7 +9662,7 @@ pub fn terminal(cx: &Ctx) -> Frame {
     // 一把又收回去（2026-11-30 用户要求，与搜索页同一套）。
     let keys = s.keys_up;
     if keys {
-        keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), true, &mut out);
+        keyboard_hits(&mut c, t, f, s, s.lang.pick(["回车", "Enter", "Enter"]), true, false, &mut out);
     }
     let l = term::layout(t, f, top, keys);
     term::draw(&mut c, t, f, &l, cx.term);
@@ -9686,7 +9684,7 @@ pub fn editor(cx: &Ctx) -> Frame {
     let ed = s.editor.as_ref().expect("the editor page shows a file");
     let mut c = page(cx);
     let mut out = Vec::new();
-    keyboard_hits(&mut c, t, f, s, s.lang.pick(["换行", "換行", "Return"]), true, &mut out);
+    keyboard_hits(&mut c, t, f, s, s.lang.pick(["换行", "換行", "Return"]), true, false, &mut out);
     editor::caption(&mut c, t, f, &ed.path);
     let l = editor::layout(t, f);
     let caret = editor::draw(&mut c, t, f, &l, ed);
